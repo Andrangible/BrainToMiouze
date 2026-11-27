@@ -1,0 +1,46 @@
+import { formatPitch } from './model/pitch'
+import type { Event, Id, NoteHead, Score, Staff } from './model/types'
+
+export interface Location {
+  staff: Staff
+  /** 0-based measure index. */
+  measureIndex: number
+  event: Event
+  /** Set when the id is a note head. */
+  head?: NoteHead
+}
+
+/** Finds the event or note head with this id (as found on SVG elements rendered by Verovio). */
+export function locate(score: Score, id: Id): Location | undefined {
+  for (const staff of score.staves) {
+    for (const [measureIndex, measure] of staff.measures.entries()) {
+      for (const event of measure.events) {
+        if (event.id === id) return { staff, measureIndex, event }
+        if (event.kind !== 'note') continue
+        const head = event.heads.find((candidate) => candidate.id === id)
+        if (head) return { staff, measureIndex, event, head }
+      }
+    }
+  }
+  return undefined
+}
+
+const VALUE_NAMES_FR: Record<Event['value'], string> = {
+  whole: 'ronde',
+  half: 'blanche',
+  quarter: 'noire',
+  eighth: 'croche',
+  '16th': 'double croche',
+  '32nd': 'triple croche',
+}
+
+/** Short French description of an element, e.g. "Flûte, mesure 1 : G5, ronde". */
+export function describe(location: Location): string {
+  const { staff, measureIndex, event, head } = location
+  const where = `${staff.name}, mesure ${measureIndex + 1}`
+  if (event.kind === 'rest') return `${where} : silence`
+  const pitches = head ? formatPitch(head.pitch) : event.heads.map((h) => formatPitch(h.pitch)).join('+')
+  const dots = event.dots > 0 ? ' pointée' : ''
+  const tuplet = event.tuplet ? ` (n-olet ${event.tuplet.actual}:${event.tuplet.normal})` : ''
+  return `${where} : ${pitches}, ${VALUE_NAMES_FR[event.value]}${dots}${tuplet}`
+}

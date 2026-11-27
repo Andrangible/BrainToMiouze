@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { toMusicXml } from '../engine/export/musicxml'
+import { buildTestScore } from '../engine/fixtures/testScore'
+import { renderMusicXml } from './verovio'
+
+describe('Verovio rendering', () => {
+  it('renders the test score and keeps the model ids in the SVG', { timeout: 60_000 }, async () => {
+    const score = buildTestScore()
+    const pages = await renderMusicXml(toMusicXml(score), { width: 1200 })
+    expect(pages.length).toBeGreaterThan(0)
+    const svg = pages.join('')
+
+    const svgIds = (cls: string) =>
+      [...svg.matchAll(new RegExp(`<g id="([^"]+)" class="${cls}"`, 'g'))].map((m) => m[1])
+    const headIds = score.staves.flatMap((staff) =>
+      staff.measures.flatMap((m) => m.events.flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
+    )
+    const restIds = score.staves.flatMap((staff) =>
+      staff.measures.flatMap((m) => m.events.filter((e) => e.kind === 'rest').map((e) => e.id)),
+    )
+    expect(svgIds('note').sort()).toEqual([...headIds].sort())
+    expect(svgIds('rest').sort()).toEqual([...restIds].sort())
+
+    const spannerIds = (kind: string) => score.spanners.filter((s) => s.kind === kind).map((s) => s.id)
+    expect(svgIds('slur').sort()).toEqual(spannerIds('slur').sort())
+    expect(svgIds('hairpin').sort()).toEqual(spannerIds('hairpin').sort())
+    const measureIds = score.staves[0].measures.map((m) => m.id)
+    expect(svgIds('measure')).toEqual(measureIds)
+  })
+})
