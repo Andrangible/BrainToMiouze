@@ -274,7 +274,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ?
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Claude et Gemma 4 en local restent à mesurer ; les 16 commandes du J3 trancheront.
 
 ## Développement
 
@@ -283,10 +283,17 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 **État**
 
 - **Jalon 1 validé** : la partition de test s'affiche avec Verovio et s'ouvre dans MuseScore Studio avec le même contenu (une limite de MuseScore notée plus bas).
-- **Jalon 2 implémenté, validation en attente** :
-  - les 4 outils, la boucle d'agent et les fournisseurs Claude et compatible OpenAI (Gemini, Ollama) sont en place ;
-  - les commandes 1 à 3 du corpus passent avec les appels de référence (fournisseur scripté) ;
-  - reste à les faire passer avec un vrai modèle (Gemini en premier) : `npm run corpus`.
+- **Jalon 2 validé avec Gemini** (27 nov. 2026) : les commandes 1 à 3 du corpus réussissent avec un vrai modèle, en script (`npm run corpus`) comme dans l'application, depuis le navigateur. Le MusicXML obtenu est valide pour la XSD.
+
+| Modèle (Google AI Studio, tier gratuit) | Corpus 1–3 | Requêtes | Remarques |
+| --- | --- | --- | --- |
+| `gemini-3.5-flash` | 2 passages sur 2 réussis | 6 par passage | Un tour d'outils par commande, résumés en français avec les défauts choisis. Modèle Gemini par défaut |
+| `gemini-3.1-flash-lite` | 1 sur 1 en script, 1 sur 1 dans le navigateur | 6 | Rapide (2 à 3 s par commande dans le navigateur) |
+| `gemma-4-26b-a4b-it` | 2 sur 2 | 6 à 8 | Appels corrects ; la réflexion `<thought>` écrite dans le texte est retirée par l'adaptateur. Service souvent surchargé (503/429) |
+| `gemini-3.8-flash` | non mesuré | — | Bons appels sur la commande 1, puis 503 en série, puis quota quotidien épuisé |
+| `gemini-flash-latest` | non mesuré | — | 503 « forte demande » pendant tout l'essai |
+
+Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un passage du corpus 1 à 3 en coûte 6 : il faut éviter les essais répétés sur un même modèle.
 
 **Commandes**
 
@@ -296,7 +303,7 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 | `npm run check` | svelte-check + TypeScript strict |
 | `npm test` | Tests Vitest : moteur, vue texte, boucle d'agent, adaptateurs (`fetch` simulé), corpus scripté, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
-| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model <modèle> --upto 3`. Options : `--provider gemini\|claude\|ollama\|openai`, `--list-models`, `--base-url`, `--effort`. Écrit transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
+| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash --upto 3`. Affiche chaque requête et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--list-models`, `--base-url`, `--effort`. Écrit transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
 | `npm run build` | Build statique dans `dist/` |
@@ -347,6 +354,12 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
 - Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, outils `strict`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
+- Adaptateur compatible OpenAI :
+  - une requête sans réponse est abandonnée après 120 s ;
+  - 429, 503 et délais dépassés donnent jusqu'à 6 nouvelles tentatives, avec une attente au moins exponentielle ;
+  - une attente demandée de plus de 60 s (quota quotidien) échoue tout de suite avec le message du fournisseur ;
+  - les blocs `<thought>`/`<think>` écrits dans le texte sont retirés du résumé.
+- Gemini (AI Studio) refuse `additionalProperties` dans les schémas : le préréglage le retire. Les noms de modèles changent souvent (`gemini-2.5-flash` n'est plus ouvert aux nouveaux comptes) ; « Charger la liste » donne la liste à jour.
 - Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
 
 **Limites connues (à traiter aux jalons suivants)**
