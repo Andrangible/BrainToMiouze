@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import type { LLMProvider } from '../src/agent/provider'
 import { availableModels, createProvider, type ProviderKind, type ProviderSettings } from '../src/agent/providers/index'
 import type { ClaudeEffort } from '../src/agent/providers/claude'
 import { corpusUpTo } from '../src/corpus/commands'
@@ -60,7 +61,25 @@ if (values['list-models']) {
   process.exit(0)
 }
 
-const provider = createProvider(settings)
+const base = createProvider(settings, {
+  onRetry: ({ reason, attempt, delayMs }) =>
+    console.log(
+      `    retry ${attempt} after ${reason === 'timeout' ? 'a timeout' : `HTTP ${reason}`}, waiting ${(delayMs / 1000).toFixed(0)} s`,
+    ),
+})
+let requestCount = 0
+// Logs every request, so that slow models and rate-limit waits are visible while the corpus runs.
+const provider: LLMProvider = {
+  label: base.label,
+  async send(request, signal) {
+    const started = Date.now()
+    const number = ++requestCount
+    const response = await base.send(request, signal)
+    const calls = response.toolCalls.map((call) => call.name).join(', ') || 'no tool call'
+    console.log(`  · request ${number}: ${calls} (${((Date.now() - started) / 1000).toFixed(1)} s)`)
+    return response
+  },
+}
 const entries = corpusUpTo(Number(values.upto))
 console.log(`Corpus 1–${entries.length} with ${provider.label}\n`)
 

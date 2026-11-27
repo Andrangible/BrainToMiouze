@@ -1,6 +1,6 @@
 import type { LLMProvider } from '../provider'
 import { CLAUDE_MODELS, ClaudeProvider, type ClaudeEffort } from './claude'
-import { OPENAI_PRESETS, OpenAICompatibleProvider } from './openai'
+import { OPENAI_PRESETS, OpenAICompatibleProvider, type RetryInfo } from './openai'
 
 export type ProviderKind = 'gemini' | 'ollama' | 'openai' | 'claude'
 
@@ -44,7 +44,13 @@ export function settingsProblem(settings: ProviderSettings): string | undefined 
   return undefined
 }
 
-function openAIProvider(settings: ProviderSettings, fetchFn?: typeof fetch): OpenAICompatibleProvider {
+export interface ProviderOptions {
+  fetch?: typeof fetch
+  /** OpenAI-compatible providers: called before each retry after a 429, a 503 or a timeout. */
+  onRetry?: (retry: RetryInfo) => void
+}
+
+function openAIProvider(settings: ProviderSettings, options: ProviderOptions = {}): OpenAICompatibleProvider {
   const preset = OPENAI_PRESETS[settings.kind as Exclude<ProviderKind, 'claude'>]
   const model = settings.model.trim() || ('defaultModel' in preset ? preset.defaultModel : '')
   return new OpenAICompatibleProvider({
@@ -53,11 +59,12 @@ function openAIProvider(settings: ProviderSettings, fetchFn?: typeof fetch): Ope
     model,
     label: `${preset.label} · ${model}`,
     dropSchemaKeywords: preset.dropSchemaKeywords,
-    fetch: fetchFn,
+    fetch: options.fetch,
+    onRetry: options.onRetry,
   })
 }
 
-export function createProvider(settings: ProviderSettings, fetchFn?: typeof fetch): LLMProvider {
+export function createProvider(settings: ProviderSettings, options: ProviderOptions = {}): LLMProvider {
   const problem = settingsProblem(settings)
   if (problem) throw new Error(problem)
   if (settings.kind === 'claude') {
@@ -65,14 +72,14 @@ export function createProvider(settings: ProviderSettings, fetchFn?: typeof fetc
       apiKey: settings.apiKey.trim(),
       model: settings.model.trim() || CLAUDE_MODELS[0],
       effort: settings.effort,
-      fetch: fetchFn,
+      fetch: options.fetch,
     })
   }
-  return openAIProvider(settings, fetchFn)
+  return openAIProvider(settings, options)
 }
 
 /** Models to offer in the settings: fixed list for Claude, asked to the server otherwise. */
 export async function availableModels(settings: ProviderSettings, fetchFn?: typeof fetch): Promise<string[]> {
   if (settings.kind === 'claude') return [...CLAUDE_MODELS]
-  return openAIProvider({ ...settings, model: settings.model || 'list' }, fetchFn).listModels()
+  return openAIProvider({ ...settings, model: settings.model || 'list' }, { fetch: fetchFn }).listModels()
 }

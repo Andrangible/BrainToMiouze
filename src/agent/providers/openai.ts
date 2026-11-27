@@ -29,7 +29,11 @@ export const OPENAI_PRESETS = {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     needsKey: true,
     dropSchemaKeywords: ['additionalProperties'],
-    help: 'Clé créée sur aistudio.google.com. Au tier gratuit, Google peut utiliser les requêtes pour améliorer ses produits.',
+    // Passed corpus 1–3 twice in a row (Nov 2026); the model list changes often, "Charger la liste" shows the current one.
+    defaultModel: 'gemini-3.5-flash',
+    help:
+      'Clé créée sur aistudio.google.com. Tier gratuit : environ 20 requêtes par jour et par modèle, et Google peut ' +
+      'utiliser les requêtes pour améliorer ses produits.',
   },
   ollama: {
     label: 'Ollama (local)',
@@ -56,8 +60,20 @@ export interface OpenAICompatibleOptions {
   dropSchemaKeywords?: string[]
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
-  /** Retries after 429 or 503 responses (free tiers hit rate limits quickly). */
+  /** Retries after 429 or 503 responses and timeouts (free tiers hit rate limits quickly). */
   maxRetries?: number
+  /** Time allowed for one request before it is abandoned and retried (default 120 s). */
+  timeoutMs?: number
+  /** Longest wait before a retry (default 60 s). A longer wait, such as a daily quota, fails at once. */
+  maxRetryDelayMs?: number
+  /** Called before each retry, e.g. to show that the provider is overloaded. */
+  onRetry?: (retry: RetryInfo) => void
+}
+
+export interface RetryInfo {
+  reason: 429 | 503 | 'timeout'
+  attempt: number
+  delayMs: number
 }
 
 /** Chat completions message, kept loose: assistant messages are replayed exactly as received. */
@@ -110,13 +126,29 @@ interface ChatResponse {
   }[]
 }
 
-/** Retry delay from Retry-After or from Google's RetryInfo ("retryDelay": "17s"), in ms. */
+/**
+ * Retry delay in ms: Retry-After or Google's RetryInfo ("retryDelay": "17s") when given, but never
+ * less than an exponential backoff (Google sometimes answers "0s", which would burn the quota).
+ */
 function retryDelay(response: Response, body: string, attempt: number): number {
+  const backoff = Math.min(60_000, 2000 * 2 ** attempt)
   const header = Number(response.headers.get('retry-after'))
-  if (header > 0) return header * 1000
+  if (header > 0) return Math.max(header * 1000, backoff)
   const google = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/)
-  if (google) return Math.ceil(Number(google[1]) * 1000)
-  return Math.min(60_000, 2000 * 2 ** attempt)
+  if (google) return Math.max(Math.ceil(Number(google[1]) * 1000), backoff)
+  return backoff
+}
+
+const THOUGHT_TAG = /<\/?(?:thought|think)>/g
+
+/**
+ * Visible answer of models that write their reasoning in the content, such as Gemma
+ * ("<thought>…</thought>answer") or Qwen through Ollama ("<think>…</think>answer").
+ */
+export function stripThoughts(content: string): string {
+  if (!/<\/(?:thought|think)>/.test(content)) return content.replace(THOUGHT_TAG, '').trim()
+  const segments = content.split(/<\/(?:thought|think)>/).map((segment) => segment.replace(THOUGHT_TAG, '').trim())
+  return [...segments].reverse().find((segment) => segment.length > 0) ?? ''
 }
 
 function errorMessage(body: string): string {
@@ -155,19 +187,42 @@ export class OpenAICompatibleProvider implements LLMProvider {
   }
 
   private async request(path: string, init: RequestInit, signal?: AbortSignal): Promise<string> {
-    const maxRetries = this.options.maxRetries ?? 4
+    const maxRetries = this.options.maxRetries ?? 6
+    const timeoutMs = this.options.timeoutMs ?? 120_000
     for (let attempt = 0; ; attempt++) {
+      // A request that hangs (overloaded server) is abandoned after timeoutMs and retried.
+      const timeout = AbortSignal.timeout(timeoutMs)
+      const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
       let response: Response
+      let body: string
       try {
-        response = await this.fetchFn(`${this.baseUrl}${path}`, { ...init, headers: this.headers(), signal })
+        response = await this.fetchFn(`${this.baseUrl}${path}`, {
+          ...init,
+          headers: this.headers(),
+          signal: attemptSignal,
+        })
+        body = await response.text()
       } catch (error) {
         if (signal?.aborted) throw error
+        if (timeout.aborted) {
+          if (attempt < maxRetries) {
+            this.options.onRetry?.({ reason: 'timeout', attempt: attempt + 1, delayMs: 0 })
+            continue
+          }
+          throw new ProviderError('network', `Pas de réponse de ${this.baseUrl} après ${timeoutMs / 1000} s.`)
+        }
         throw new ProviderError('network', `Impossible de joindre ${this.baseUrl} (réseau, adresse ou CORS).`)
       }
-      const body = await response.text()
       if (response.ok) return body
-      if ((response.status === 429 || response.status === 503) && attempt < maxRetries) {
-        await this.sleep(retryDelay(response, body, attempt))
+      const delayMs = retryDelay(response, body, attempt)
+      const status = response.status
+      if (
+        (status === 429 || status === 503) &&
+        attempt < maxRetries &&
+        delayMs <= (this.options.maxRetryDelayMs ?? 60_000)
+      ) {
+        this.options.onRetry?.({ reason: status, attempt: attempt + 1, delayMs })
+        await this.sleep(delayMs)
         continue
       }
       const detail = errorMessage(body)
@@ -175,8 +230,9 @@ export class OpenAICompatibleProvider implements LLMProvider {
         throw new ProviderError('auth', `Clé API refusée par ${this.baseUrl} : ${detail}`)
       }
       if (response.status === 429) throw new ProviderError('rate_limit', `Limite de débit atteinte : ${detail}`)
-      if (response.status >= 500)
+      if (response.status >= 500) {
         throw new ProviderError('server', `Erreur du serveur (${response.status}) : ${detail}`)
+      }
       throw new ProviderError('bad_request', `Requête refusée (${response.status}) : ${detail}`)
     }
   }
@@ -225,7 +281,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
         : {}),
     }
     const stopReason = toolCalls.length > 0 ? 'tool_use' : (FINISH_REASONS[choice?.finish_reason ?? ''] ?? 'other')
-    return { text: message.content ?? '', toolCalls, stopReason, raw }
+    return { text: stripThoughts(message.content ?? ''), toolCalls, stopReason, raw }
   }
 
   /** Model ids offered by the provider (Gemini's "models/" prefix removed). */

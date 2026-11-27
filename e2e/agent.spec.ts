@@ -44,6 +44,7 @@ test('asks for an API key before sending to a real provider', async ({ page }) =
   const dialog = page.getByRole('dialog', { name: 'Réglages de l’agent' })
   await expect(dialog).toBeVisible()
   await dialog.getByLabel('Clé API').fill('test-key')
+  await expect(dialog.getByLabel('Modèle')).toHaveAttribute('placeholder', 'gemini-3.5-flash')
   await dialog.getByLabel('Modèle').fill('gemini-test')
   await dialog.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(dialog).toBeHidden()

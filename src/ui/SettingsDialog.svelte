@@ -112,9 +112,9 @@
             list="model-list"
             placeholder={draft.active === 'claude'
               ? CLAUDE_MODELS[0]
-              : draft.active === 'ollama'
-                ? OPENAI_PRESETS.ollama.defaultModel
-                : 'Choisir un modèle'}
+              : draft.active === 'openai'
+                ? 'Choisir un modèle'
+                : OPENAI_PRESETS[draft.active].defaultModel}
             spellcheck="false"
           />
           {#if draft.active !== 'claude'}

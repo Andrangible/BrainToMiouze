@@ -4,7 +4,7 @@ import { ProviderError } from '../provider'
 import { toolSpecs } from '../tools'
 import { ClaudeProvider } from './claude'
 import { availableModels, createProvider, DEFAULT_SETTINGS, settingsProblem } from './index'
-import { OpenAICompatibleProvider, OPENAI_PRESETS } from './openai'
+import { OpenAICompatibleProvider, OPENAI_PRESETS, stripThoughts } from './openai'
 
 interface Captured {
   url: string
@@ -140,14 +140,27 @@ describe('OpenAI-compatible adapter (Gemini preset)', () => {
 
   it('waits and retries on rate limits, then maps errors', async () => {
     const waits: number[] = []
+    const retries: unknown[] = []
     const { fn } = fakeFetch([
       [429, [{ error: { message: 'quota', details: [{ retryDelay: '7s' }] } }]],
       [429, { error: { message: 'quota' } }, { 'retry-after': '2' }],
       [200, { choices: [{ message: { content: 'ok' } }] }],
     ])
-    const response = await gemini(fn, async (ms) => void waits.push(ms)).send(request)
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: OPENAI_PRESETS.gemini.baseUrl,
+      model: 'gemini-test',
+      fetch: fn,
+      sleep: async (ms) => void waits.push(ms),
+      onRetry: (retry) => retries.push(retry),
+    })
+    const response = await provider.send(request)
     expect(response.text).toBe('ok')
-    expect(waits).toEqual([7000, 2000])
+    // At least the exponential backoff (2 s, 4 s…), even when the server asks for less.
+    expect(waits).toEqual([7000, 4000])
+    expect(retries).toEqual([
+      { reason: 429, attempt: 1, delayMs: 7000 },
+      { reason: 429, attempt: 2, delayMs: 4000 },
+    ])
 
     const auth = fakeFetch([[400, [{ error: { message: 'API key not valid' } }]]])
     await expect(gemini(auth.fn).send(request)).rejects.toMatchObject({
@@ -160,6 +173,74 @@ describe('OpenAI-compatible adapter (Gemini preset)', () => {
       throw new TypeError('Failed to fetch')
     }) as typeof fetch
     await expect(gemini(offline).send(request)).rejects.toBeInstanceOf(ProviderError)
+  })
+
+  it('removes reasoning written in the content (Gemma, Qwen)', () => {
+    expect(stripThoughts('<thought>The user wants…</thought>J’ai ajouté la flûte.')).toBe('J’ai ajouté la flûte.')
+    expect(stripThoughts('<thought><thought>Plan.\nSummary:\nFait.\n</thought>Fait.</thought>')).toBe('Fait.')
+    expect(stripThoughts('<think>hmm</think>\n\nOK')).toBe('OK')
+    expect(stripThoughts('Pas de balise.')).toBe('Pas de balise.')
+    expect(stripThoughts('<thought>never closed')).toBe('never closed')
+  })
+
+  it('fails at once when the quota resets in hours', async () => {
+    const waits: number[] = []
+    const { fn, captured } = fakeFetch([
+      [
+        429,
+        [
+          {
+            error: {
+              message: 'Quota exceeded: requests per day. Please retry in 10h19m5s.',
+              details: [{ retryDelay: '37145s' }],
+            },
+          },
+        ],
+      ],
+    ])
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://x/v1',
+      model: 'm',
+      fetch: fn,
+      sleep: async (ms) => void waits.push(ms),
+    })
+    await expect(provider.send(request)).rejects.toMatchObject({
+      kind: 'rate_limit',
+      message: /requests per day.*10h19m/,
+    })
+    expect(waits).toEqual([])
+    expect(captured).toHaveLength(1)
+  })
+
+  it('abandons a hanging request after the timeout and retries it', async () => {
+    let attempts = 0
+    const hanging = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      attempts += 1
+      if (attempts === 2) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }),
+        )
+      }
+      return new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+      )
+    }) as typeof fetch
+    const provider = new OpenAICompatibleProvider({ baseUrl: 'http://x/v1', model: 'm', fetch: hanging, timeoutMs: 20 })
+    expect((await provider.send(request)).text).toBe('ok')
+    expect(attempts).toBe(2)
+
+    const never = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+      )) as typeof fetch
+    const stuck = new OpenAICompatibleProvider({
+      baseUrl: 'http://x/v1',
+      model: 'm',
+      fetch: never,
+      timeoutMs: 20,
+      maxRetries: 1,
+    })
+    await expect(stuck.send(request)).rejects.toMatchObject({ kind: 'network', message: /Pas de réponse.*0.02 s/ })
   })
 
   it('lists models without the "models/" prefix', async () => {
@@ -235,10 +316,14 @@ describe('Claude adapter', () => {
 describe('provider settings', () => {
   it('explains what is missing', () => {
     expect(settingsProblem(DEFAULT_SETTINGS)).toMatch(/clé API Gemini/)
-    expect(settingsProblem({ ...DEFAULT_SETTINGS, apiKey: 'k' })).toMatch(/modèle/)
+    expect(settingsProblem({ ...DEFAULT_SETTINGS, apiKey: 'k' })).toBeUndefined()
+    expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'openai' })).toMatch(/modèle/)
     expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'ollama' })).toBeUndefined()
     expect(() => createProvider(DEFAULT_SETTINGS)).toThrow(/clé API/)
     expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'claude', apiKey: 'k' }).label).toBe('Claude · claude-opus-5-5')
     expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'ollama' }).label).toBe('Ollama (local) · gemma4:e4b')
+    expect(createProvider({ ...DEFAULT_SETTINGS, apiKey: 'k' }).label).toBe(
+      'Gemini (Google AI Studio) · gemini-3.5-flash',
+    )
   })
 })

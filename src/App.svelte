@@ -22,7 +22,7 @@
 
   let score = $state.raw<Score>(createEmptyScore())
   let history = $state<HistoryItem[]>([])
-  let pending = $state<{ command: string; calls: ToolCallLog[] } | undefined>()
+  let pending = $state<{ command: string; calls: ToolCallLog[]; notice?: string } | undefined>()
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
   let selectedId = $state<string | undefined>()
@@ -47,7 +47,13 @@
 
   function provider(): LLMProvider {
     if (scripted) return referenceProvider((command) => CORPUS.find((entry) => entry.command === command)?.reference)
-    return createProvider(settings)
+    return createProvider(settings, {
+      onRetry: ({ reason, delayMs }) => {
+        if (!pending) return
+        const why = reason === 429 ? 'Quota atteint' : reason === 503 ? 'Fournisseur surchargé' : 'Pas de réponse'
+        pending.notice = `${why}, nouvel essai${delayMs > 0 ? ` dans ${Math.round(delayMs / 1000)} s` : ''}…`
+      },
+    })
   }
 
   async function submit(command: string): Promise<void> {
@@ -74,7 +80,9 @@
       selection: usedSelection,
       signal: controller.signal,
       onToolCall: (call) => {
-        if (pending) pending.calls.push(call)
+        if (!pending) return
+        pending.calls.push(call)
+        pending.notice = undefined
       },
     })
     pending = undefined

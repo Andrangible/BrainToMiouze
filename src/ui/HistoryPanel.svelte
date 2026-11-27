@@ -5,7 +5,7 @@
   interface Props {
     items: HistoryItem[]
     /** The command being run, with the tool calls made so far. */
-    pending?: { command: string; calls: ToolCallLog[] }
+    pending?: { command: string; calls: ToolCallLog[]; notice?: string }
   }
 
   let { items, pending }: Props = $props()
@@ -54,6 +54,7 @@
         <li class="pending" data-testid="history-pending">
           <p class="command">{pending.command}</p>
           <p class="summary"><span class="spinner" aria-hidden="true"></span> L’agent travaille…</p>
+          {#if pending.notice}<p class="warning">{pending.notice}</p>{/if}
           {#each pending.calls as call, index (index)}
             <p class="meta">{call.ok ? '→' : '✗'} {call.name}</p>
           {/each}
