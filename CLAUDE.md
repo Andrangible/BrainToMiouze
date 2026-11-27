@@ -280,16 +280,23 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 
 Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque jalon.
 
-**État** : jalon 1 (squelette sans IA) livré. La partition de test, écrite en dur, s'affiche avec Verovio et s'exporte en MusicXML 4.0 valide. Reste à vérifier : son ouverture dans MuseScore Studio.
+**État**
+
+- **Jalon 1 validé** : la partition de test s'affiche avec Verovio et s'ouvre dans MuseScore Studio avec le même contenu (une limite de MuseScore notée plus bas).
+- **Jalon 2 implémenté, validation en attente** :
+  - les 4 outils, la boucle d'agent et les fournisseurs Claude et compatible OpenAI (Gemini, Ollama) sont en place ;
+  - les commandes 1 à 3 du corpus passent avec les appels de référence (fournisseur scripté) ;
+  - reste à les faire passer avec un vrai modèle (Gemini en premier) : `npm run corpus`.
 
 **Commandes**
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | Serveur de développement Vite |
+| `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests unitaires Vitest, y compris le rendu Verovio sous Node et la validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur, vue texte, boucle d'agent, adaptateurs (`fetch` simulé), corpus scripté, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
+| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model <modèle> --upto 3`. Options : `--provider gemini\|claude\|ollama\|openai`, `--list-models`, `--base-url`, `--effort`. Écrit transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
 | `npm run build` | Build statique dans `dist/` |
@@ -299,31 +306,54 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 ```
 src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
   model/               types, fractions, durées, hauteurs (Tonal), instruments, ids
-  build.ts             constructeur interne pour écrire des partitions en code (pas les outils de l'agent)
+  ops/                 opérations appelées par les outils : addStaff, setKeyTime, insertNotes, insertPattern
+    timeline.ts        réécriture d'une zone de portée (découpe aux barres, liaisons, silences, ajout de mesures)
+  scoreView.ts         vue texte compacte de la partition, envoyée au LLM
+  build.ts             constructeur interne pour écrire des partitions en code (partition de test, tests)
   measure.ts           remplissage des mesures par des silences
   query.ts             retrouver un élément par id, le décrire
   export/musicxml.ts   sérialiseur MusicXML 4.0 (export et affichage)
   fixtures/            partition de test du jalon 1
+src/agent/
+  provider.ts          interface LLMProvider, format commun, nettoyage des schémas
+  providers/           claude.ts (SDK Anthropic), openai.ts (Gemini, Ollama, llama.cpp), scripted.ts (tests)
+  tools.ts             schémas Zod des outils : types, validation, JSON Schema
+  prompt.ts            prompt système (défauts de ce document) et message utilisateur
+  agent.ts             boucle d'une commande (transaction)
+src/corpus/            les 16 commandes de test, vérifications et exécuteur
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes)
+src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright
-scripts/               scripts Node (tsx)
+scripts/               scripts Node (tsx) : export de la partition de test, corpus
 ```
 
 **Règles**
 
 - Le moteur est la seule source de vérité. Seul le code de `src/engine` modifie un `Score` ; l'interface ne fait que lire et afficher.
 - Le modèle stocke les hauteurs réelles avec altérations explicites (`Eb3`). Le sérialiseur calcule les altérations affichées (armure, état de la mesure, liaisons de prolongation) et la hauteur écrite des instruments transpositeurs d'octave.
-- Les durées sont des fractions exactes de ronde, jamais des flottants. Chaque mesure est pleine ; `fillMeasure` ajoute les silences.
+- Les durées sont des fractions exactes de ronde, jamais des flottants. Chaque mesure est pleine ; `fillMeasure` et `timeline.ts` ajoutent les silences.
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
 - Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
 - Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
 - Le code, les noms, les commentaires et les commits sont en anglais ; les textes de l'interface et ce document, en français.
 
+**Règles de l'agent**
+
+- Un outil = un schéma Zod dans `src/agent/tools.ts` + une opération dans `src/engine/ops/`. Les schémas n'utilisent que des mots-clés acceptés partout (pas de bornes numériques ni de tailles de tableau) : le moteur valide les plages.
+- Une opération lève `EngineError` avec un message destiné au LLM : portée, mesure, raison, et si possible la correction.
+- Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte.
+- La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
+- La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
+- Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, outils `strict`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
+- Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
+
 **Limites connues (à traiter aux jalons suivants)**
 
 - Une seule voix par portée ; pas de piano à deux portées ni d'instruments transpositeurs autres qu'à l'octave.
 - Trémolo à une note seulement ; le trémolo à deux notes (cas « trille sol–fa# ») viendra avec `add_ornament`.
 - Ligature simple : par temps, et par groupe pour les n-olets.
+- MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
+- Les ornements autres que la trille, les nuances, les liaisons et les articulations n'ont pas encore d'outil (J3) ; la vue texte ne montre pas encore les nuances ni les liaisons.
+- L'ambitus de la flûte va jusqu'à C7 inclus : la commande 14 du corpus (« do7 », avertissement attendu) demandera de préciser la convention d'octave ou l'ambitus au J3.
