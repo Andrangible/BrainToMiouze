@@ -20,6 +20,7 @@ C'est une application web personnelle qui tourne entièrement dans le navigateur
 **Hors MVP**
 
 - Saisie au stylet et reconnaissance manuscrite
+- Entrée audio : chanter, jouer ou taper un rythme pour l'intégrer à la partition (jalon 5)
 - Lecture haute qualité intégrée : MuseScore Studio sert de lecteur externe
 - Mise en page fine, parties séparées, impression
 - Comptes, collaboration, hébergement public
@@ -206,6 +207,56 @@ La qualité de lecture dans MuseScore dépend de ce qui est noté : nuances, sou
 
 Le bouton « Exporter » télécharge le MusicXML, ou le partage sur téléphone, pour l'ouvrir dans MuseScore Studio.
 
+## Entrée audio (jalon 5, après le MVP)
+
+L'utilisateur chante, joue ou tape un rythme au micro, puis le décrit en langage naturel : « transcris ces notes en croches », « applique ce rythme aux arpèges des violoncelles ». Le LLM ne transcrit jamais l'audio : un module déterministe extrait les notes, le moteur les quantifie, le LLM interprète la consigne et appelle les outils.
+
+**Flux**
+
+```
+Micro (getUserMedia + AudioWorklet)
+  ──▶ Transcription dans le navigateur : hauteurs + attaques, ou attaques seules
+  ──▶ Capture brute dans le moteur : [{hauteur?, début_s, durée_s, confiance}]
+  ──▶ Vue texte de la capture pour le LLM (comme la vue ABC)
+  ──▶ LLM : choisit portée, position, grille ; appelle un outil
+  ──▶ Moteur : quantification en fractions exactes, mesures complétées par fillMeasure
+```
+
+**Transcription**
+
+| Besoin | Outil | Licence | Remarque |
+| --- | --- | --- | --- |
+| Voix ou instrument monophonique | Spotify Basic Pitch en TensorFlow.js | Apache 2.0 | < 1 Mo, WebGL, accepte la voix. Premier choix |
+| Voix, si Basic Pitch fragmente les notes tenues | Suivi de hauteur type pYIN ou CREPE-tiny | Selon l'implémentation | À évaluer seulement si besoin |
+| Rythme tapé ou martelé | Détection d'attaques (flux spectral) en TypeScript, ou Meyda | MIT | Pas de modèle nécessaire |
+| Polyphonie (piano, enregistrement de groupe) | MuScriptor, MT3 / YourMT3+ | Poids MuScriptor CC BY-NC | Hors portée : lourd, et licence incompatible avec le partage |
+
+À écarter : Essentia.js (AGPL) et les poids non commerciaux, pour garder des dépendances permissives ou LGPL.
+
+**Modèle et outils**
+
+- Une capture est un objet nommé du moteur (`c1`, `c2`…), adressable d'une commande à l'autre (« le rythme de tout à l'heure »). Elle est sauvegardée avec la partition et entre dans l'instantané d'annulation.
+- La quantification se fait dans le moteur, jamais dans le LLM : tempo donné par un métronome pendant l'enregistrement, ou estimé ; grille choisie par l'agent.
+
+| Outil | Paramètres principaux | Exemple de commande |
+| --- | --- | --- |
+| `insert_capture` | capture, portée, position, grille (`eighth`, `sixteenth`, `eighth_triplet`…), `keep` (`pitches`, `rhythm`, `both`) | « transcris ces notes en croches » → `keep: pitches`, grille `eighth` |
+| `apply_rhythm` | capture rythmique, sélection cible | « applique ce rythme aux arpèges des violoncelles » |
+
+**Défauts et signalement**
+
+- « En croches » impose la grille et ne garde que les hauteurs ; sans précision, l'agent garde le rythme quantifié à la double croche.
+- Les notes à faible confiance sont écrites selon la lecture la plus probable et signalées dans le résumé (« 3ᵉ son entre fa# et sol, j'ai mis sol »).
+- Un rythme sans hauteurs s'applique à la sélection ; sans sélection ni hauteurs dans la commande, l'agent utilise `ask_user`.
+
+**Modèles**
+
+Le cerveau reste le même fournisseur que pour les autres commandes : il ne reçoit que la vue texte de la capture. Plus tard, l'audio brut pourrait aussi aller à un modèle qui l'accepte (Gemini, Gemma 4 E4B, 30 s maximum) pour l'intention de jeu (« plus legato »), jamais pour les hauteurs ni les durées.
+
+**Corpus audio**
+
+Des enregistrements de référence dans le dépôt, avec résultat attendu : mélodie chantée, mélodie fredonnée, rythme tapé avec métronome à 90, rythme tapé sans métronome, puis une commande qui combine capture et motif existant.
+
 ## Commandes de test
 
 Un corpus de commandes avec résultat attendu sert à mesurer chaque changement de prompt ou d'outil. Les commandes s'enchaînent sur une partition de départ vide ; objectif initial : 20, puis 50.
@@ -267,6 +318,7 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | 2 · Agent minimal | Boucle d'outils avec `add_staff`, `set_key_time`, `insert_notes` et `insert_pattern` | Commandes 1 à 3 du corpus réussies |
 | 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies | Les 16 commandes du corpus réussies |
 | 4 · Écoute et téléphone | Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : écrire, écouter, exporter, aussi sur téléphone |
+| 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture` et `apply_rhythm` | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
 Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, export fonctionne avant d'y brancher l'agent.
