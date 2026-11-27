@@ -1,0 +1,329 @@
+# BrainToMiouze — Logiciel de notation musicale agentique — Architecture
+
+Nov 26, 2026 · André Pelletier
+
+## Vision et portée du MVP
+
+Le MVP doit prouver une seule chose : une phrase en langage naturel produit une modification de partition correcte, vérifiable et annulable.
+
+C'est une application web personnelle qui tourne entièrement dans le navigateur, installable en PWA sur ordinateur et téléphone, et partageable plus tard. L'interface s'inspire de StaffPad ; l'écriture passe par un agent LLM qui agit sur la partition au moyen d'outils typés.
+
+**Dans le MVP**
+
+- Commandes en texte libre, par exemple « ligne de violoncelles en do mineur, arpèges do-mib-sol en triolets, trille de flûte sur 2 mesures »
+- Partition affichée et mise à jour après chaque commande
+- Une dizaine d'opérations : portées, notes et motifs, transposition, doublures, articulations, ornements, nuances
+- Annuler et rétablir chaque commande
+- Export MusicXML
+- Écoute de contrôle simple dans le navigateur
+
+**Hors MVP**
+
+- Saisie au stylet et reconnaissance manuscrite
+- Lecture haute qualité intégrée : MuseScore Studio sert de lecteur externe
+- Mise en page fine, parties séparées, impression
+- Comptes, collaboration, hébergement public
+
+## Architecture générale
+
+Tout tourne dans le navigateur, sans serveur : interface, agent, moteur et écoute. Seul le moteur touche à la partition.
+
+| Bloc | Où | Rôle |
+| --- | --- | --- |
+| Interface | Navigateur | Commande, historique |
+| Agent LLM | Navigateur | Outils typés, résumé des choix |
+| Moteur TypeScript | Navigateur | Source de vérité, validation, annuler |
+| Exports | Navigateur | MusicXML, MEI, MIDI, vue ABC pour l'agent |
+| Verovio | Navigateur | Rendu SVG, sélection |
+| Lecteur SoundFont | Navigateur | Écoute de contrôle |
+| Fournisseur LLM | **Hors de l'application** | Claude ou modèle local |
+| MuseScore Studio | **Hors de l'application** | Ouvre le MusicXML |
+
+Flux :
+
+```
+Interface ──commande + sélection──▶ Agent LLM ◀──prompt, appels d'outils──▶ Fournisseur LLM
+Agent LLM ──appels d'outils──▶ Moteur TypeScript ──▶ Exports
+Exports ──MusicXML ou MEI──▶ Verovio
+Exports ──MIDI──▶ Lecteur SoundFont
+Exports ──MusicXML──▶ MuseScore Studio
+```
+
+Une commande descend de l'interface jusqu'à l'agent, qui passe par le moteur ; l'affichage, l'écoute et MuseScore partent tous des mêmes exports.
+
+## Modèle de partition et formats
+
+La partition vit dans un seul modèle interne, dans le navigateur ; tous les autres formats en sont dérivés. Le LLM ne lit ni n'écrit jamais de MusicXML directement.
+
+| Format | Rôle | Qui le produit | Qui le consomme |
+| --- | --- | --- | --- |
+| Modèle interne (TypeScript) | Source de vérité, seul format modifié | Les outils de l'agent | Tous les exports |
+| MusicXML | Export, ouverture dans MuseScore Studio | Le moteur | MuseScore, autres logiciels |
+| MEI ou MusicXML pour l'affichage | Rendu à l'écran | Le moteur | Verovio dans le navigateur |
+| Vue ABC compacte, numérotée par mesure | Contexte du LLM : savoir ce qui existe et où | Le moteur, après chaque commande | Le LLM |
+| MIDI | Écoute de contrôle | Le moteur | Lecteur SoundFont du navigateur |
+
+**Règles du modèle**
+
+- Chaque note porte un identifiant stable, pour que « la trille de la mesure 3 » reste adressable après d'autres modifications.
+- Chaque commande produit un instantané du modèle : annuler revient à l'instantané précédent. Le modèle est aussi sauvegardé dans le navigateur (IndexedDB) après chaque commande.
+- Les mesures sont toujours complètes après une opération ; le moteur ajoute les silences manquants.
+- La vue ABC envoyée au LLM est tronquée autour de la zone concernée quand la partition grandit.
+
+## Agent LLM et outils
+
+L'agent traduit une commande en appels d'outils typés ; le moteur exécute et valide chaque appel. Une commande = une transaction, annulable d'un coup.
+
+**Boucle d'une commande**
+
+1. L'utilisateur envoie sa commande, avec la sélection courante s'il y en a une.
+2. L'application transmet au LLM le prompt système, la liste des portées, la vue ABC de la zone concernée et les outils.
+3. Le LLM appelle un ou plusieurs outils. Le moteur valide chaque appel ; une erreur est renvoyée au LLM, qui corrige.
+4. Le LLM termine par un résumé d'une ou deux lignes : ce qu'il a fait et les valeurs par défaut qu'il a choisies.
+5. L'application rend la partition et surligne les changements.
+6. L'utilisateur accepte, annule ou reformule.
+
+**Outils du MVP**
+
+| Outil | Paramètres principaux | Exemple de commande |
+| --- | --- | --- |
+| `add_staff` | instrument, nom, clé | « ajoute une flûte et des violoncelles » |
+| `set_key_time` | mesure, armure, chiffrage | « do mineur en 4/4 » |
+| `insert_notes` | portée, position, liste de notes (hauteur, durée, n-olet) | « do-ré-mib en noires mesure 1 » |
+| `insert_pattern` | portée, mesures, hauteurs, motif, rythme, octave | « arpèges do-mib-sol en triolets » |
+| `transpose` | sélection, intervalle | « monte d'une tierce » |
+| `double` | sélection, portée cible, décalage d'octave | « double aux altos une octave plus bas » |
+| `add_articulation` | sélection, type (staccato, accent, liaison…) | « lie les triolets » |
+| `add_ornament` | notes, type (trille, mordant, trémolo…), note auxiliaire | « trille sur le sol » |
+| `add_dynamic` | portée, position, nuance ou soufflet | « crescendo vers forte » |
+| `delete` | sélection | « efface la mesure 3 » |
+| `get_score_view` | plage de mesures | utilisé par l'agent pour relire une zone |
+| `ask_user` | question, 2 à 4 choix | seulement si un défaut serait risqué |
+
+Une sélection s'écrit `{portée, mesures: [début, fin], temps?}` ou par identifiants de notes.
+
+**Exemple de schéma**
+
+```json
+{
+  "name": "insert_pattern",
+  "description": "Répète un motif de hauteurs sur une plage de mesures.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "staff": { "type": "string" },
+      "measures": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+      "pitches": { "type": "array", "items": { "type": "string" }, "description": "Ex. [\"C3\", \"Eb3\", \"G3\"]" },
+      "pattern": { "type": "string", "enum": ["up", "down", "up_down", "as_given"] },
+      "rhythm": { "type": "string", "description": "Ex. \"eighth_triplet\", \"sixteenth\"" }
+    },
+    "required": ["staff", "measures", "pitches", "rhythm"]
+  }
+}
+```
+
+**Fournisseur interchangeable**
+
+L'agent ne dépend d'aucun modèle précis : il passe par une interface `LLMProvider`, et le modèle se choisit dans la configuration.
+
+- L'interface a une seule méthode : envoyer messages et outils, recevoir texte et appels d'outils dans un format commun.
+- Deux adaptateurs au jalon 2 : API Claude, et API compatible OpenAI (Ollama, llama.cpp, ou Gemini via AI Studio). Les appels partent directement du navigateur ; Ollama doit autoriser l'origine de l'app (CORS).
+- Les schémas d'outils sont écrits une fois ; chaque adaptateur les traduit dans le format de son fournisseur.
+- Modèles locaux à tester : Gemma 4 E4B d'abord, puis 26B-A4B si E4B ne suffit pas. Sur téléphone, le modèle local tourne sur un ordinateur du réseau.
+- Le corpus de test tourne sur chaque fournisseur ; le score commande par commande décide du modèle par défaut.
+- Piste pour plus tard : modèle local pour les commandes simples, modèle distant pour les demandes complexes.
+
+## Ambiguïté, valeurs par défaut et validation
+
+L'agent choisit un défaut sensé et le montre, plutôt que de poser des questions. Il ne demande que si une erreur serait coûteuse à défaire.
+
+**Défauts à écrire dans le prompt système**
+
+- Octave : le registre central de l'instrument (violoncelle autour de do3, flûte autour de do5).
+- Position : après la dernière mesure écrite de la portée, ou sur la sélection courante.
+- Triolets sans valeur précisée : triolets de croches.
+- Durée non précisée d'un ornement : la durée de la phrase demandée.
+- Altérations : celles de la tonalité annoncée, sauf indication contraire.
+
+**Cas où l'agent signale au lieu de deviner**
+
+Une demande inhabituelle est exécutée selon la lecture la plus probable, puis signalée dans le résumé. Exemple : « trille sol–fa# ». Une trille va normalement vers la note supérieure ; l'agent écrit la lecture choisie et propose l'autre (trémolo sol–fa#, ou trille sur fa#).
+
+**Validation par le moteur, avant d'afficher**
+
+- Hauteurs dans l'ambitus de l'instrument ; sinon avertissement, pas de refus.
+- Mesures pleines, n-olets complets.
+- Portées et mesures ciblées existantes.
+- Une erreur de validation retourne au LLM avec le détail ; après 3 échecs, la commande est abandonnée et expliquée.
+
+**Annuler et rétablir**
+
+Chaque commande acceptée crée un instantané. Annuler restaure l'instantané précédent ; l'historique des commandes reste visible à côté de la partition.
+
+## Rendu et interface
+
+Verovio rend la partition en SVG dans le navigateur ; l'interface se résume à la partition, une barre de commande et l'historique.
+
+**Écran du MVP**
+
+- Partition au centre, rendue par Verovio à chaque changement.
+- Barre de commande en bas, toujours active.
+- Historique des commandes à droite sur ordinateur, en panneau repliable sur téléphone : texte, résumé de l'agent, bouton annuler.
+- Boutons écouter et exporter MusicXML, à ouvrir dans MuseScore Studio.
+
+**Sélection**
+
+Un clic sur une note ou un glisser sur des mesures définit la sélection courante. Elle est envoyée avec la commande, ce qui permet « double ça aux altos » sans nommer les mesures. Les éléments SVG de Verovio portent les identifiants des notes, ce qui relie le clic au modèle.
+
+**Aperçu des changements**
+
+Les notes ajoutées ou modifiées par la dernière commande sont surlignées jusqu'à la commande suivante. Les valeurs par défaut choisies par l'agent apparaissent dans son résumé.
+
+**Téléphone et PWA**
+
+- PWA installable : l'app, Verovio et la banque de sons restent en cache et se lancent hors ligne.
+- Hors ligne, tout fonctionne sauf l'agent quand son fournisseur LLM est distant.
+- Toucher une note la sélectionne ; glisser sur des mesures sélectionne une plage.
+- Partition en défilement vertical, barre de commande fixée en bas de l'écran.
+- La dictée du clavier du téléphone suffit pour dicter les commandes.
+
+**Plus tard : stylet**
+
+Le stylet viendra après le MVP, en deux temps : d'abord entourer une zone pour la sélectionner, puis l'écriture manuscrite de notes. Le LLM pourra alors aider à corriger la reconnaissance.
+
+## Lecture audio
+
+Deux niveaux : une écoute de contrôle intégrée pour vérifier les notes, et MuseScore Studio comme lecteur haute qualité externe. On ne forke pas MuseScore.
+
+| Niveau | Outil | Qualité | Usage |
+| --- | --- | --- | --- |
+| Contrôle intégré | Lecteur SoundFont dans le navigateur, banque libre type VSCO 2 Community Edition | Correcte | Vérifier hauteurs et rythmes après chaque commande |
+| Haute qualité | MuseScore Studio avec MuseSounds, via le MusicXML exporté | Très bonne : nuances et articulations interprétées | Écouter l'orchestration, équilibre, phrasé |
+
+**Conséquences pour le modèle**
+
+La qualité de lecture dans MuseScore dépend de ce qui est noté : nuances, soufflets, liaisons, articulations, ornements. L'agent doit donc noter ces indications proprement, pas seulement les hauteurs.
+
+Le bouton « Exporter » télécharge le MusicXML, ou le partage sur téléphone, pour l'ouvrir dans MuseScore Studio.
+
+## Commandes de test
+
+Un corpus de commandes avec résultat attendu sert à mesurer chaque changement de prompt ou d'outil. Les commandes s'enchaînent sur une partition de départ vide ; objectif initial : 20, puis 50.
+
+| # | Commande | Résultat attendu | Point vérifié |
+| --- | --- | --- | --- |
+| 1 | « Partition pour flûte et violoncelles, do mineur, 4/4 » | 2 portées, 3 bémols, 4/4 | Création de portées, armure |
+| 2 | « Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures » | Mesures 1–2, triolets de croches, registre do3 | Motif, n-olets, défaut d'octave |
+| 3 | « Flûte : trille sur sol pendant les mêmes 2 mesures » | Sol ronde liée sur 2 mesures, trille | Ornement, référence à « les mêmes » |
+| 4 | « Trille de flûte sol–fa# pendant 2 mesures » | Exécuté + signalé dans le résumé avec l'autre lecture | Cas inhabituel signalé |
+| 5 | « Ajoute un piano aux violoncelles sur la mesure 1 » | Nuance p sur m. 1 des violoncelles, pas un instrument piano | Ambiguïté nuance ou instrument |
+| 6 | « Crescendo jusqu'à forte à la mesure 2 » | Soufflet sur m. 1, f au premier temps de m. 2 | Soufflet + nuance cible |
+| 7 | « Lie chaque groupe de triolets » | Une liaison par triolet | Articulation sur motif |
+| 8 | « Ajoute des altos qui doublent les violoncelles une octave plus haut » | Nouvelle portée, clé d'ut 3e, mêmes notes +8ve | Doublure, clé adaptée |
+| 9 | « Transpose tout une tierce mineure plus haut » | Armure de mib mineur, toutes les notes une tierce mineure plus haut | Transposition, armure |
+| 10 | « Annule » | Retour à l'état avant la commande 9 | Annuler |
+| 11 | « Efface la mesure 2 des altos » | Mesure 2 des altos = silence | Suppression ciblée |
+| 12 | (sélection : mesure 1 flûte) « Mets ça staccato » | Staccato sur les notes sélectionnées | Usage de la sélection |
+| 13 | « Violoncelles : do-ré-mib-fa-sol en doubles croches, mesure 3 » | 5 doubles + complément de silence | Mesure complétée |
+| 14 | « Flûte : do7 en ronde » | Exécuté + avertissement d'ambitus | Validation d'ambitus |
+| 15 | « Ajoute un hautbois » puis « il double la flûte » | Portée hautbois, puis doublure de la flûte | Contexte entre commandes |
+| 16 | « Fais quelque chose de joli » | Question courte ou proposition explicitement présentée comme telle | Demande vague |
+
+## Pile technique, licences et partage
+
+Toutes les dépendances sont à licence permissive ou LGPL ; le projet peut donc être publié sous la licence de votre choix, MIT par exemple.
+
+| Composant | Choix proposé | Licence | Remarque |
+| --- | --- | --- | --- |
+| Modèle et théorie musicale | Moteur TypeScript maison + Tonal | MIT (Tonal) | Limité au MVP ; music21j, portage JS partiel, à évaluer |
+| Application | PWA statique, sans serveur | — | Hébergement statique, par exemple GitHub Pages |
+| Rendu | Verovio (WASM dans le navigateur) | LGPL | Utilisé comme bibliothèque, sans modification |
+| Interface | TypeScript, framework léger à choisir | — | Barre de commande, historique, sélection |
+| Agent | Interface de fournisseur : API Claude ou modèle local (Gemma 4) | Claude payant à l'usage ; local gratuit | Modèle par défaut choisi d'après le corpus de test |
+| Écoute intégrée | Lecteur SoundFont JS + banque VSCO 2 Community Edition | Libre | Qualité de contrôle |
+| Écoute haute qualité | MuseScore Studio installé à part | GPL, non intégré | Ouvert via le MusicXML exporté |
+
+**Langues**
+
+- Code, noms, commentaires et messages de commit en anglais.
+- Ce document d'architecture reste en français.
+- Les commandes envoyées à l'agent sont multilingues ; le prompt système demande de répondre dans la langue de la commande.
+
+**Partage**
+
+- Pas de code MuseScore dans le projet, pour ne pas être lié à la GPL.
+- Avec Claude, chaque utilisateur fournit sa propre clé d'API, stockée dans le navigateur ; un modèle local n'en demande aucune.
+- Le dépôt contient ce document en `CLAUDE.md`, exporté en Markdown, pour travailler dans Claude Code.
+
+## Feuille de route et questions ouvertes
+
+Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de passer au suivant.
+
+**Chaque jalon se valide par un test concret avant le suivant.**
+
+| Jalon | Contenu | Test de validation |
+| --- | --- | --- |
+| 1 · Squelette sans IA | Moteur TypeScript, rendu Verovio, export MusicXML. Partition de test écrite en dur | La partition de test s'affiche et s'ouvre dans MuseScore |
+| 2 · Agent minimal | Boucle d'outils avec `add_staff`, `set_key_time`, `insert_notes` et `insert_pattern` | Commandes 1 à 3 du corpus réussies |
+| 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies | Les 16 commandes du corpus réussies |
+| 4 · Écoute et téléphone | Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : écrire, écouter, exporter, aussi sur téléphone |
+| Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
+
+Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, export fonctionne avant d'y brancher l'agent.
+
+**Questions ouvertes**
+
+- [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ?
+
+## Développement
+
+Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque jalon.
+
+**État** : jalon 1 (squelette sans IA) livré. La partition de test, écrite en dur, s'affiche avec Verovio et s'exporte en MusicXML 4.0 valide. Reste à vérifier : son ouverture dans MuseScore Studio.
+
+**Commandes**
+
+| Commande | Effet |
+| --- | --- |
+| `npm run dev` | Serveur de développement Vite |
+| `npm run check` | svelte-check + TypeScript strict |
+| `npm test` | Tests unitaires Vitest, y compris le rendu Verovio sous Node et la validation XSD si `xmllint` est installé |
+| `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
+| `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
+| `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
+| `npm run build` | Build statique dans `dist/` |
+
+**Arborescence**
+
+```
+src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
+  model/               types, fractions, durées, hauteurs (Tonal), instruments, ids
+  build.ts             constructeur interne pour écrire des partitions en code (pas les outils de l'agent)
+  measure.ts           remplissage des mesures par des silences
+  query.ts             retrouver un élément par id, le décrire
+  export/musicxml.ts   sérialiseur MusicXML 4.0 (export et affichage)
+  fixtures/            partition de test du jalon 1
+src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
+src/ui/                composants Svelte 5 (runes)
+examples/              test-score.musicxml, tenu à jour par le test d'instantané
+e2e/                   tests Playwright
+scripts/               scripts Node (tsx)
+```
+
+**Règles**
+
+- Le moteur est la seule source de vérité. Seul le code de `src/engine` modifie un `Score` ; l'interface ne fait que lire et afficher.
+- Le modèle stocke les hauteurs réelles avec altérations explicites (`Eb3`). Le sérialiseur calcule les altérations affichées (armure, état de la mesure, liaisons de prolongation) et la hauteur écrite des instruments transpositeurs d'octave.
+- Les durées sont des fractions exactes de ronde, jamais des flottants. Chaque mesure est pleine ; `fillMeasure` ajoute les silences.
+- Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
+- Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
+- Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
+- Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
+- Le code, les noms, les commentaires et les commits sont en anglais ; les textes de l'interface et ce document, en français.
+
+**Limites connues (à traiter aux jalons suivants)**
+
+- Une seule voix par portée ; pas de piano à deux portées ni d'instruments transpositeurs autres qu'à l'octave.
+- Trémolo à une note seulement ; le trémolo à deux notes (cas « trille sol–fa# ») viendra avec `add_ornament`.
+- Ligature simple : par temps, et par groupe pour les n-olets.

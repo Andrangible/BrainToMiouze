@@ -1,0 +1,39 @@
+{
+  "name": "braintomiouze",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "export:test-score": "tsx scripts/export-test-score.ts examples/test-score.musicxml",
+    "validate:xml": "npm run export:test-score && xmllint --noout --nonet --schema tools/musicxml-xsd/musicxml.xsd examples/test-score.musicxml"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.6",
+    "prettier": "^3.10.1",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.59.1",
+    "svelte-check": "^4.7.8",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "tonal": "^6.16.0",
+    "verovio": "^6.4.1"
+  },
+  "description": "Logiciel de notation musicale agentique, dans le navigateur",
+  "license": "MIT"
+}

@@ -1,0 +1,7 @@
+package-lock.json
+CLAUDE.md
+examples/
+tools/musicxml-xsd/
+dist/
+test-results/
+playwright-report/
