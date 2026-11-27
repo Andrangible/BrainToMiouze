@@ -1,0 +1,180 @@
+/**
+ * The command loop: one command = one transaction. The LLM calls tools; the engine validates and
+ * applies each call on a draft; errors go back to the LLM; the draft is committed only at the end.
+ */
+import { EngineError } from '../engine/ops/errors'
+import type { Score } from '../engine/model/types'
+import { scoreView } from '../engine/scoreView'
+import { SYSTEM_PROMPT, userMessage } from './prompt'
+import { type AgentMessage, type LLMProvider, ProviderError, type ToolCall, type ToolResult } from './provider'
+import { findTool, toolSpecs } from './tools'
+
+export interface HistoryEntry {
+  command: string
+  summary: string
+  status: 'done' | 'failed'
+}
+
+export interface ToolCallLog {
+  name: string
+  input: unknown
+  ok: boolean
+  result: string
+}
+
+export interface CommandOutcome {
+  status: 'done' | 'failed'
+  /** The new score when done; the unchanged score when failed. */
+  score: Score
+  /** The agent's summary, or the reason of the failure. */
+  summary: string
+  changedIds: string[]
+  warnings: string[]
+  calls: ToolCallLog[]
+  turns: number
+}
+
+export interface RunCommandOptions {
+  score: Score
+  command: string
+  provider: LLMProvider
+  /** Previous commands of the session, oldest first (gives context for "the same measures"). */
+  history?: HistoryEntry[]
+  /** Description of the current selection, if any. */
+  selection?: string
+  maxTurns?: number
+  /** The command is abandoned after this many failed tool calls. */
+  maxFailures?: number
+  signal?: AbortSignal
+}
+
+const HISTORY_LIMIT = 12
+
+function historyMessages(history: HistoryEntry[]): AgentMessage[] {
+  return history.slice(-HISTORY_LIMIT).flatMap((entry): AgentMessage[] => [
+    { role: 'user', text: `Command: ${entry.command}` },
+    {
+      role: 'assistant',
+      text: entry.status === 'done' ? entry.summary : `(Command failed and was not applied: ${entry.summary})`,
+      toolCalls: [],
+    },
+  ])
+}
+
+function formatResult(summary: string, warnings: string[], extra: string[] = []): string {
+  return [`OK. ${summary}.`, ...warnings.map((w) => `Warning: ${w}`), ...extra].join('\n')
+}
+
+/** Runs one tool call on a copy of the draft, so that a failing call leaves the draft untouched. */
+function execute(
+  draft: Score,
+  call: ToolCall,
+): { score: Score; result: ToolResult; changedIds: string[]; warnings: string[] } {
+  const tool = findTool(call.name)
+  const fail = (message: string) => ({
+    score: draft,
+    result: { callId: call.id, name: call.name, content: `Error: ${message}`, isError: true },
+    changedIds: [],
+    warnings: [],
+  })
+  if (!tool) return fail(`unknown tool "${call.name}"`)
+  const parsed = tool.schema.safeParse(call.input)
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
+    return fail(`invalid arguments: ${issues.join('; ')}`)
+  }
+  const attempt = structuredClone(draft)
+  try {
+    const outcome = tool.run(attempt, parsed.data)
+    return {
+      score: attempt,
+      result: {
+        callId: call.id,
+        name: call.name,
+        content: formatResult(outcome.summary, outcome.warnings),
+        isError: false,
+      },
+      changedIds: outcome.changedIds,
+      warnings: outcome.warnings,
+    }
+  } catch (error) {
+    if (error instanceof EngineError) return fail(error.message)
+    return fail(`internal engine error: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+export async function runCommand(options: RunCommandOptions): Promise<CommandOutcome> {
+  const { provider, command } = options
+  const maxTurns = options.maxTurns ?? 12
+  const maxFailures = options.maxFailures ?? 3
+  let draft = structuredClone(options.score)
+  const tools = toolSpecs()
+  const messages: AgentMessage[] = [
+    ...historyMessages(options.history ?? []),
+    { role: 'user', text: userMessage({ view: scoreView(draft), command, selection: options.selection }) },
+  ]
+  const calls: ToolCallLog[] = []
+  const changedIds = new Set<string>()
+  const warnings = new Set<string>()
+  let failures = 0
+
+  const failed = (summary: string, turns: number): CommandOutcome => ({
+    status: 'failed',
+    score: options.score,
+    summary,
+    changedIds: [],
+    warnings: [...warnings],
+    calls,
+    turns,
+  })
+
+  for (let turn = 1; turn <= maxTurns; turn++) {
+    let response
+    try {
+      response = await provider.send({ system: SYSTEM_PROMPT, messages, tools }, options.signal)
+    } catch (error) {
+      const message = error instanceof ProviderError || error instanceof Error ? error.message : String(error)
+      return failed(`Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
+    }
+    if (response.stopReason === 'refusal') return failed('Le modèle a refusé cette demande.', turn)
+    messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
+
+    if (response.toolCalls.length === 0) {
+      if (response.stopReason === 'max_tokens')
+        return failed('La réponse du modèle a été tronquée (limite de longueur).', turn)
+      return {
+        status: 'done',
+        score: draft,
+        summary: response.text.trim() || 'Commande exécutée.',
+        changedIds: [...changedIds],
+        warnings: [...warnings],
+        calls,
+        turns: turn,
+      }
+    }
+
+    const results: ToolResult[] = []
+    let lastError = ''
+    for (const call of response.toolCalls) {
+      const outcome = execute(draft, call)
+      draft = outcome.score
+      results.push(outcome.result)
+      calls.push({ name: call.name, input: call.input, ok: !outcome.result.isError, result: outcome.result.content })
+      if (outcome.result.isError) {
+        failures += 1
+        lastError = outcome.result.content
+      } else {
+        outcome.changedIds.forEach((id) => changedIds.add(id))
+        outcome.warnings.forEach((warning) => warnings.add(warning))
+      }
+    }
+    messages.push({ role: 'tool', results })
+    if (failures >= maxFailures) {
+      return failed(
+        `Commande abandonnée après ${failures} erreurs du moteur. Dernière : ${lastError.replace(/^Error: /, '')}`,
+        turn,
+      )
+    }
+  }
+  return failed(`Commande abandonnée : pas de réponse finale après ${maxTurns} tours.`, maxTurns)
+}
