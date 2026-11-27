@@ -1,0 +1,162 @@
+import { dottedLength } from '../model/duration'
+import { add, compare, equals, type Fraction, frac, mul, ZERO } from '../model/fraction'
+import { newId } from '../model/ids'
+import { midiNumber, samePitch } from '../model/pitch'
+import type { Event, NoteEvent, NoteValue, Score, Staff, TupletRef } from '../model/types'
+import { EngineError, type OpResult } from './errors'
+import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
+import { beatOffset, measureIndex } from './position'
+import { findStaff } from './staves'
+import { staffEvents, writeEvents } from './timeline'
+
+export interface NoteInput {
+  /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the instrument's center is used. */
+  pitch?: string
+  /** Several pitches for a chord. */
+  pitches?: string[]
+  /** A rest instead of a note. */
+  rest?: boolean
+  duration: NoteValue
+  dots?: number
+  /** Tie to the next note (same pitch). */
+  tie?: boolean
+  /** Consecutive notes with the same tuplet form groups, e.g. {actual: 3, normal: 2} for triplets. */
+  tuplet?: { actual: number; normal: number }
+  ornament?: { type: 'trill'; auxiliary?: string }
+}
+
+export interface InsertNotesParams {
+  staff: string
+  /** 1-based measure; the measure right after the last one extends the score. */
+  measure: number
+  /** 1-based beat in the measure (default 1); decimals for off-beats, e.g. 2.5. */
+  beat?: number
+  notes: NoteInput[]
+}
+
+/** Assigns tuplet groups: consecutive notes with the same ratio, closed once they fill `actual` units. */
+function tupletRefs(score: Score, notes: NoteInput[], where: string): (TupletRef | undefined)[] {
+  const refs: (TupletRef | undefined)[] = []
+  let current: { ref: TupletRef; written: Fraction; unit: Fraction } | undefined
+  notes.forEach((input, index) => {
+    const ratio = input.tuplet
+    if (!ratio) {
+      if (current) throw new EngineError(`Incomplete tuplet before note ${index + 1} in ${where}`)
+      refs.push(undefined)
+      return
+    }
+    if (
+      !Number.isInteger(ratio.actual) ||
+      !Number.isInteger(ratio.normal) ||
+      ratio.actual < 2 ||
+      ratio.normal < 1 ||
+      ratio.actual === ratio.normal
+    ) {
+      throw new EngineError(`Invalid tuplet ${ratio.actual}:${ratio.normal} on note ${index + 1}`)
+    }
+    if (current && (current.ref.actual !== ratio.actual || current.ref.normal !== ratio.normal)) {
+      throw new EngineError(
+        `Incomplete ${current.ref.actual}:${current.ref.normal} tuplet before note ${index + 1} in ${where}`,
+      )
+    }
+    const length = dottedLength(input.duration, input.dots ?? 0)
+    if (!current) {
+      current = {
+        ref: { id: newId(score, 't'), actual: ratio.actual, normal: ratio.normal },
+        written: ZERO,
+        unit: length,
+      }
+    }
+    current.written = add(current.written, length)
+    if (compare(length, current.unit) < 0) current.unit = length
+    refs.push(current.ref)
+    const full = mul(current.unit, frac(ratio.actual))
+    if (equals(current.written, full)) current = undefined
+    else if (compare(current.written, full) > 0) {
+      throw new EngineError(
+        `The ${ratio.actual}:${ratio.normal} tuplet ending at note ${index + 1} does not add up to ${ratio.actual} equal units`,
+      )
+    }
+  })
+  if (current)
+    throw new EngineError(
+      `Incomplete ${current.ref.actual}:${current.ref.normal} tuplet at the end of the notes in ${where}`,
+    )
+  return refs
+}
+
+export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], where: string): Event[] {
+  if (notes.length === 0) throw new EngineError('No notes given')
+  const refs = tupletRefs(score, notes, where)
+  const reference = centerMidi(staff)
+  return notes.map((input, index): Event => {
+    const dots = input.dots ?? 0
+    if (!Number.isInteger(dots) || dots < 0 || dots > 2)
+      throw new EngineError(`Invalid dots ${dots} on note ${index + 1}`)
+    const base = { id: newId(score, 'e'), value: input.duration, dots, ...(refs[index] ? { tuplet: refs[index] } : {}) }
+    const names = input.pitches?.length ? input.pitches : input.pitch ? [input.pitch] : []
+    if (input.rest || names.length === 0) {
+      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "pitches", or rest: true`)
+      return { kind: 'rest', ...base }
+    }
+    const event: NoteEvent = {
+      kind: 'note',
+      ...base,
+      heads: names.map((name) => ({
+        id: newId(score, 'n'),
+        pitch: resolvePitch(name, reference),
+        tieToNext: input.tie ?? false,
+      })),
+      articulations: [],
+    }
+    if (input.ornament?.type === 'trill') {
+      const main = event.heads[event.heads.length - 1].pitch
+      event.ornament = input.ornament.auxiliary
+        ? { type: 'trill', auxiliary: resolvePitch(input.ornament.auxiliary, midiNumber(main) + 1) }
+        : { type: 'trill' }
+    }
+    return event
+  })
+}
+
+/** A trill on a note tied to the next ones gets a wavy line up to the end of the tie chain. */
+export function extendTrillLines(staff: Staff, placed: Event[]): void {
+  const flat = staffEvents(staff).map((entry) => entry.event)
+  for (const event of placed) {
+    if (event.kind !== 'note' || event.ornament?.type !== 'trill') continue
+    let index = flat.indexOf(event)
+    while (index >= 0 && index < flat.length - 1) {
+      const current = flat[index]
+      const next = flat[index + 1]
+      if (current.kind !== 'note' || next.kind !== 'note') break
+      const tied = current.heads.some(
+        (head) => head.tieToNext && next.heads.some((h) => samePitch(h.pitch, head.pitch)),
+      )
+      if (!tied) break
+      index += 1
+    }
+    const end = flat[index]
+    if (end !== event) event.ornament.lineEnd = end.id
+  }
+}
+
+export function changedIdsOf(events: Event[]): string[] {
+  return events.flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id]))
+}
+
+/** Writes notes on a staff from a measure and beat, overwriting what was there. */
+export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
+  const staff = findStaff(score, params.staff)
+  const index = measureIndex(score, params.measure, { allowAppend: true })
+  const offset = beatOffset(score, index, params.beat ?? 1)
+  const where = `measure ${params.measure} of ${staff.name}`
+  const events = buildEvents(score, staff, params.notes, where)
+  const { placed, lastMeasure } = writeEvents(score, staff, index, offset, events)
+  extendTrillLines(staff, placed)
+  const notes = placed.filter((event) => event.kind === 'note').length
+  return {
+    changedIds: changedIdsOf(placed),
+    warnings: rangeWarnings(staff, placed),
+    summary: `Wrote ${notes} note(s) on ${staff.id} "${staff.name}", measures ${index + 1}–${lastMeasure + 1}`,
+  }
+}

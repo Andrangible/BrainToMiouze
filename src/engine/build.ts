@@ -4,10 +4,10 @@
  * Measure numbers in this API are 1-based, as printed on the score.
  */
 import { fillMeasure, onsets } from './measure'
+import { addStaff as addStaffOperation } from './ops/addStaff'
 import { measureLength } from './model/duration'
 import { compare, equals, type Fraction, toString } from './model/fraction'
 import { newId } from './model/ids'
-import { getInstrument } from './model/instruments'
 import { parsePitch } from './model/pitch'
 import type {
   Anchor,
@@ -94,22 +94,7 @@ export function createScore(options: {
 
 /** Adds a staff at the bottom of the score, filled with whole-measure rests. */
 export function addStaff(score: Score, instrumentKey: string, options: { name?: string } = {}): Staff {
-  const instrument = getInstrument(instrumentKey)
-  const staff: Staff = {
-    id: newId(score, 'p'),
-    instrument: instrumentKey,
-    name: options.name ?? instrument.name,
-    abbreviation: instrument.abbreviation,
-    clef: instrument.clef,
-    measures: [],
-  }
-  staff.measures = score.measures.map((info): StaffMeasure => ({
-    id: newId(score, 'm'),
-    events: fillMeasure(score, [], info.time),
-    dynamics: [],
-  }))
-  score.staves.push(staff)
-  return staff
+  return addStaffOperation(score, { instrument: instrumentKey, name: options.name }).staff
 }
 
 function buildOrnament(spec: OrnamentSpec): Ornament {
