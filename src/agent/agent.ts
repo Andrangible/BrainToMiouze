@@ -22,8 +22,12 @@ export interface ToolCallLog {
   result: string
 }
 
+export type FailureKind = 'provider' | 'aborted' | 'refusal' | 'engine' | 'truncated' | 'turns'
+
 export interface CommandOutcome {
   status: 'done' | 'failed'
+  /** Why the command failed. */
+  failure?: FailureKind
   /** The new score when done; the unchanged score when failed. */
   score: Score
   /** The agent's summary, or the reason of the failure. */
@@ -46,6 +50,8 @@ export interface RunCommandOptions {
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
   signal?: AbortSignal
+  /** Called after each tool call, to show progress. */
+  onToolCall?: (call: ToolCallLog) => void
 }
 
 const HISTORY_LIMIT = 12
@@ -118,8 +124,9 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   const warnings = new Set<string>()
   let failures = 0
 
-  const failed = (summary: string, turns: number): CommandOutcome => ({
+  const failed = (failure: FailureKind, summary: string, turns: number): CommandOutcome => ({
     status: 'failed',
+    failure,
     score: options.score,
     summary,
     changedIds: [],
@@ -133,15 +140,17 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     try {
       response = await provider.send({ system: SYSTEM_PROMPT, messages, tools }, options.signal)
     } catch (error) {
+      if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
       const message = error instanceof ProviderError || error instanceof Error ? error.message : String(error)
-      return failed(`Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
+      return failed('provider', `Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
     }
-    if (response.stopReason === 'refusal') return failed('Le modèle a refusé cette demande.', turn)
+    if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
+    if (response.stopReason === 'refusal') return failed('refusal', 'Le modèle a refusé cette demande.', turn)
     messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
 
     if (response.toolCalls.length === 0) {
       if (response.stopReason === 'max_tokens')
-        return failed('La réponse du modèle a été tronquée (limite de longueur).', turn)
+        return failed('truncated', 'La réponse du modèle a été tronquée (limite de longueur).', turn)
       return {
         status: 'done',
         score: draft,
@@ -159,7 +168,9 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
       const outcome = execute(draft, call)
       draft = outcome.score
       results.push(outcome.result)
-      calls.push({ name: call.name, input: call.input, ok: !outcome.result.isError, result: outcome.result.content })
+      const log = { name: call.name, input: call.input, ok: !outcome.result.isError, result: outcome.result.content }
+      calls.push(log)
+      options.onToolCall?.(log)
       if (outcome.result.isError) {
         failures += 1
         lastError = outcome.result.content
@@ -171,10 +182,11 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     messages.push({ role: 'tool', results })
     if (failures >= maxFailures) {
       return failed(
+        'engine',
         `Commande abandonnée après ${failures} erreurs du moteur. Dernière : ${lastError.replace(/^Error: /, '')}`,
         turn,
       )
     }
   }
-  return failed(`Commande abandonnée : pas de réponse finale après ${maxTurns} tours.`, maxTurns)
+  return failed('turns', `Commande abandonnée : pas de réponse finale après ${maxTurns} tours.`, maxTurns)
 }

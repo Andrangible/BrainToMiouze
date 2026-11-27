@@ -31,6 +31,8 @@ export async function runCorpus(
     const result: CorpusResult = { entry, outcome, problems, passed: problems ? problems.length === 0 : undefined }
     results.push(result)
     options.onResult?.(result)
+    // A provider error (key, network, quota) would repeat on every command: stop here.
+    if (outcome.failure === 'provider') break
     if (options.pauseMs) await new Promise((resolve) => setTimeout(resolve, options.pauseMs))
   }
   return { results, score }

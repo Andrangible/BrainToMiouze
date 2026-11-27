@@ -125,4 +125,25 @@ describe('runCommand', () => {
     ])
     expect(messages[2].role === 'user' && messages[2].text).toContain('Current selection: n5 (Flûte, mesure 1)')
   })
+
+  it('reports progress and can be interrupted', async () => {
+    const controller = new AbortController()
+    const seen: string[] = []
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'Fini.' },
+    ])
+    const outcome = await runCommand({
+      score: scoreWithFlute(),
+      command: 'x',
+      provider,
+      signal: controller.signal,
+      onToolCall: (call) => {
+        seen.push(call.name)
+        controller.abort()
+      },
+    })
+    expect(seen).toEqual(['insert_notes'])
+    expect(outcome).toMatchObject({ status: 'failed', failure: 'aborted', summary: 'Commande interrompue.' })
+  })
 })

@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "export:test-score": "tsx scripts/export-test-score.ts examples/test-score.musicxml",
-    "validate:xml": "npm run export:test-score && xmllint --noout --nonet --schema tools/musicxml-xsd/musicxml.xsd examples/test-score.musicxml"
+    "validate:xml": "npm run export:test-score && xmllint --noout --nonet --schema tools/musicxml-xsd/musicxml.xsd examples/test-score.musicxml",
+    "corpus": "tsx scripts/run-corpus.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
