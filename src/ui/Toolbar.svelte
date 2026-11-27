@@ -2,16 +2,22 @@
   interface Props {
     title: string
     musicXml: string
+    agentLabel: string
+    agentReady: boolean
+    busy: boolean
+    onNewScore: () => void
+    onTestScore: () => void
+    onSettings: () => void
   }
 
-  let { title, musicXml }: Props = $props()
+  let { title, musicXml, agentLabel, agentReady, busy, onNewScore, onTestScore, onSettings }: Props = $props()
 
   function exportMusicXml(): void {
     const blob = new Blob([musicXml], { type: 'application/vnd.recordare.musicxml+xml' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'test-score.musicxml'
+    link.download = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -22,7 +28,14 @@
     <span class="app-name">BrainToMiouze</span>
     <span class="score-title">{title}</span>
   </div>
-  <button type="button" onclick={exportMusicXml}>Exporter MusicXML</button>
+  <div class="actions">
+    <button type="button" class="secondary" onclick={onSettings} data-testid="agent-button">
+      <span class="dot" class:ready={agentReady}></span>{agentLabel}
+    </button>
+    <button type="button" class="secondary" onclick={onNewScore} disabled={busy}>Nouvelle partition</button>
+    <button type="button" class="secondary" onclick={onTestScore} disabled={busy}>Partition de test</button>
+    <button type="button" onclick={exportMusicXml} disabled={!musicXml}>Exporter MusicXML</button>
+  </div>
 </header>
 
 <style>
@@ -52,6 +65,12 @@
     font-size: 0.9rem;
   }
 
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   button {
     padding: 8px 14px;
     border: none;
@@ -59,9 +78,30 @@
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
+    font-size: 0.9rem;
   }
 
-  button:hover {
-    filter: brightness(1.08);
+  button.secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+    background: var(--danger);
+  }
+
+  .dot.ready {
+    background: var(--success);
   }
 </style>

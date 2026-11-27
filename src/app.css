@@ -7,6 +7,10 @@
   --accent: #2f6fde;
   --accent-text: #ffffff;
   --selected: #e0461f;
+  --panel: #fbfaf8;
+  --danger: #c2372b;
+  --warning: #9a6200;
+  --success: #2e8b57;
   font-family:
     system-ui,
     -apple-system,
@@ -26,6 +30,10 @@
     --border: #3f3f46;
     --accent: #5b8def;
     --selected: #e0461f;
+    --panel: #232327;
+    --danger: #ff6b5e;
+    --warning: #f0b44c;
+    --success: #4cc38a;
   }
 }
 

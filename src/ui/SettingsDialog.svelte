@@ -1,0 +1,254 @@
+<script lang="ts">
+  import { CLAUDE_EFFORTS, CLAUDE_MODELS } from '../agent/providers/claude'
+  import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
+  import { OPENAI_PRESETS } from '../agent/providers/openai'
+  import { settingsFor, type StoredSettings } from './settings'
+
+  interface Props {
+    open: boolean
+    stored: StoredSettings
+    onSave: (stored: StoredSettings) => void
+    onClose: () => void
+  }
+
+  let { open, stored, onSave, onClose }: Props = $props()
+
+  let dialog: HTMLDialogElement
+  let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
+  let models = $state<string[]>([])
+  let modelsError = $state<string | undefined>()
+  let loadingModels = $state(false)
+
+  const kinds = Object.keys(PROVIDER_LABELS) as ProviderKind[]
+
+  function ensure(kind: ProviderKind): void {
+    draft.byKind[kind] ??= settingsFor(draft, kind)
+  }
+
+  $effect(() => {
+    if (open && !dialog.open) {
+      draft = structuredClone($state.snapshot(stored))
+      ensure(draft.active)
+      models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
+      modelsError = undefined
+      dialog.showModal()
+    } else if (!open && dialog.open) {
+      dialog.close()
+    }
+  })
+
+  const current = $derived(draft.byKind[draft.active])
+  const help = $derived(
+    draft.active === 'claude'
+      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Opus 5.5.'
+      : OPENAI_PRESETS[draft.active].help,
+  )
+
+  function changeKind(): void {
+    ensure(draft.active)
+    models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
+    modelsError = undefined
+  }
+
+  async function loadModels(): Promise<void> {
+    if (!current) return
+    loadingModels = true
+    modelsError = undefined
+    try {
+      models = await availableModels($state.snapshot(current))
+      if (models.length === 0) modelsError = 'Aucun modèle renvoyé.'
+    } catch (error) {
+      modelsError = error instanceof Error ? error.message : String(error)
+    } finally {
+      loadingModels = false
+    }
+  }
+
+  function save(event: SubmitEvent): void {
+    event.preventDefault()
+    onSave($state.snapshot(draft))
+  }
+</script>
+
+<dialog bind:this={dialog} onclose={onClose} aria-labelledby="settings-title">
+  <form onsubmit={save}>
+    <h2 id="settings-title">Réglages de l’agent</h2>
+
+    <label>
+      Fournisseur
+      <select bind:value={draft.active} onchange={changeKind}>
+        {#each kinds as kind (kind)}
+          <option value={kind}>{PROVIDER_LABELS[kind]}</option>
+        {/each}
+      </select>
+    </label>
+    <p class="help">{help}</p>
+
+    {#if current}
+      {#if needsKey(draft.active) || draft.active === 'openai'}
+        <label>
+          Clé API{needsKey(draft.active) ? '' : ' (facultative)'}
+          <input type="password" bind:value={current.apiKey} autocomplete="off" spellcheck="false" />
+        </label>
+      {/if}
+
+      {#if draft.active !== 'gemini' && draft.active !== 'claude'}
+        <label>
+          URL de base
+          <input
+            type="url"
+            bind:value={current.baseUrl}
+            placeholder={OPENAI_PRESETS[draft.active].baseUrl}
+            spellcheck="false"
+          />
+        </label>
+      {/if}
+
+      <label>
+        Modèle
+        <div class="row">
+          <input
+            bind:value={current.model}
+            list="model-list"
+            placeholder={draft.active === 'claude'
+              ? CLAUDE_MODELS[0]
+              : draft.active === 'ollama'
+                ? OPENAI_PRESETS.ollama.defaultModel
+                : 'Choisir un modèle'}
+            spellcheck="false"
+          />
+          {#if draft.active !== 'claude'}
+            <button type="button" class="secondary" onclick={loadModels} disabled={loadingModels}>
+              {loadingModels ? 'Chargement…' : 'Charger la liste'}
+            </button>
+          {/if}
+        </div>
+        <datalist id="model-list">
+          {#each models as model (model)}
+            <option value={model}></option>
+          {/each}
+        </datalist>
+      </label>
+      {#if modelsError}<p class="error">{modelsError}</p>{/if}
+      {#if models.length > 0 && draft.active !== 'claude'}
+        <p class="help">{models.length} modèles disponibles : choisissez-en un dans la liste du champ.</p>
+      {/if}
+
+      {#if draft.active === 'claude'}
+        <label>
+          Effort
+          <select bind:value={current.effort}>
+            {#each CLAUDE_EFFORTS as effort (effort)}
+              <option value={effort}>{effort}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+    {/if}
+
+    <p class="help">
+      Les clés restent dans ce navigateur et partent directement vers le fournisseur, sans passer par un serveur.
+    </p>
+
+    <div class="actions">
+      <button type="button" class="secondary" onclick={onClose}>Annuler</button>
+      <button type="submit">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  dialog {
+    width: min(480px, calc(100vw - 32px));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0;
+    background: var(--panel);
+    color: var(--text);
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  input,
+  select {
+    font: inherit;
+    font-weight: 400;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    min-width: 0;
+  }
+
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .row input {
+    flex: 1;
+  }
+
+  .help {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.85rem;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  button {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  button.secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+</style>
