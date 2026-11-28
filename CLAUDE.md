@@ -198,7 +198,7 @@ Deux niveaux : une écoute de contrôle intégrée pour vérifier les notes, et 
 
 | Niveau | Outil | Qualité | Usage |
 | --- | --- | --- | --- |
-| Contrôle intégré | Lecteur SoundFont dans le navigateur, banque libre type VSCO 2 Community Edition | Correcte | Vérifier hauteurs et rythmes après chaque commande |
+| Contrôle intégré | Lecteur SoundFont dans le navigateur (spessasynth), banque libre GeneralUser GS réduite aux instruments du moteur | Correcte | Vérifier hauteurs et rythmes après chaque commande |
 | Haute qualité | MuseScore Studio avec MuseSounds, via le MusicXML exporté | Très bonne : nuances et articulations interprétées | Écouter l'orchestration, équilibre, phrasé |
 
 **Conséquences pour le modèle**
@@ -291,7 +291,7 @@ Toutes les dépendances sont à licence permissive ou LGPL ; le projet peut donc
 | Rendu | Verovio (WASM dans le navigateur) | LGPL | Utilisé comme bibliothèque, sans modification |
 | Interface | TypeScript, framework léger à choisir | — | Barre de commande, historique, sélection |
 | Agent | Interface de fournisseur : API Claude ou modèle local (Gemma 4) | Claude payant à l'usage ; local gratuit | Modèle par défaut choisi d'après le corpus de test |
-| Écoute intégrée | Lecteur SoundFont JS + banque VSCO 2 Community Edition | Libre | Qualité de contrôle |
+| Écoute intégrée | spessasynth_lib (synthétiseur SF2/SF3 en AudioWorklet) + GeneralUser GS réduite (1 Mo) | Apache 2.0 ; licence GeneralUser GS v2.0 (usage et modification libres) | Qualité de contrôle. VSCO 2 CE n'existe qu'en SFZ : écartée pour l'instant |
 | Écoute haute qualité | MuseScore Studio installé à part | GPL, non intégré | Ouvert via le MusicXML exporté |
 
 **Langues**
@@ -358,12 +358,19 @@ Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un pas
 
 Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série). **Reste à faire** : un passage complet avec un seul modèle (Claude, ou Gemini 3.5 Flash sur plusieurs jours), et l'ouverture du MusicXML final dans MuseScore. La clé Claude ajoutée à l'environnement n'était pas visible dans la session du J3 (variable `ANTHROPIC_API_KEY` absente ; le script lit aussi `BTM_ANTHROPIC_API_KEY`).
 
+- **Jalon 4 implémenté** (28 nov. 2026), en attendant la validation du J3 (clé Claude toujours absente de la session : ni `ANTHROPIC_API_KEY` ni `BTM_ANTHROPIC_API_KEY`) :
+  - Export MIDI (`src/engine/export/midi.ts`) : la partition est d'abord « jouée » (liaisons de prolongation fusionnées, staccato et liaisons sur la durée, nuances et soufflets en vélocités, trilles, mordants, gruppettos et trémolos écrits en notes), puis écrite en fichier MIDI standard (format 1, une piste par portée, un canal par instrument). Le fichier est relu dans les tests par l'analyseur de spessasynth.
+  - Écoute : bouton « Écouter » (depuis la mesure sélectionnée), tempo réglable (♩ = 80 par défaut, mémorisé dans le navigateur), notes jouées surlignées en vert et gardées à l'écran. Le synthétiseur, son AudioWorklet et la banque ne se chargent qu'au premier « Écouter » (le bundle principal ne grossit que de 14 Ko). Un test Vitest rend l'audio hors ligne et vérifie que chaque instrument sonne.
+  - PWA : manifeste, icônes, service worker (vite-plugin-pwa, Workbox) qui précharge l'app, Verovio, le synthétiseur et la banque (environ 11 Mo). Testé hors ligne dans Chromium : rendu et écoute fonctionnent sans réseau.
+  - Téléphone (900 px et moins) : actions secondaires dans « Menu », historique en tiroir au-dessus de la barre de commande (dernier résumé visible, déplié à la demande), barre fixée en bas. Toucher une note ou une mesure la sélectionne ; glisser horizontalement sélectionne des mesures ; un appui long puis un glisser sélectionne aussi sur plusieurs systèmes (le défilement est bloqué pendant ce glisser, un balayage vertical rapide fait défiler). « Exporter » ouvre le partage du système sur un appareil tactile qui sait partager des fichiers, sinon télécharge.
+  - Testé en émulation Pixel 7 (Chromium), pas encore sur un vrai téléphone ni dans Safari iOS.
+
 **Prochaine session**
 
-1. Vérifier que la clé Claude est visible : `test -n "$ANTHROPIC_API_KEY$BTM_ANTHROPIC_API_KEY" && echo ok`. Si elle ne l'est pas, renommer la variable d'environnement en `BTM_ANTHROPIC_API_KEY`, que le script lit aussi : la session du J3 ne voyait pas `ANTHROPIC_API_KEY`.
-2. Lancer le corpus complet avec un seul modèle : `npm run corpus -- --provider claude --budget 4`. Coût estimé : 2 à 3 $ avec Opus 5.5 ; le budget arrête le passage avant 4 $. Recopier la trace dans `docs/corpus-runs/` et le résultat dans le tableau du J3.
-3. Faire ouvrir le MusicXML final dans MuseScore Studio par André.
-4. Si les deux sont bons, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
+1. Vérifier que la clé Claude est visible : `test -n "$ANTHROPIC_API_KEY$BTM_ANTHROPIC_API_KEY" && echo ok`. Les sessions du J3 et du J4 ne la voyaient pas. André doit l'ajouter comme variable d'environnement `BTM_ANTHROPIC_API_KEY` dans les réglages de l'environnement cloud (menu de l'environnement, Modifier) ; seule une nouvelle session la voit. Une clé Claude ne peut pas aller dans les « secrets réseau ».
+2. Lancer le corpus complet avec un seul modèle : `npm run corpus -- --provider claude --budget 4`. Coût estimé : 2 à 3 $ avec Opus 5.5 ; le budget arrête le passage avant 4 $. Recopier la trace dans `docs/corpus-runs/` et le résultat dans le tableau du J3. Sans clé Claude : Gemini 3.5 Flash sur deux jours (`--resume`, le quota se renouvelle à minuit, heure du Pacifique).
+3. André : ouvrir le MusicXML final dans MuseScore Studio (validation du J3), puis tester le J4 sur un vrai téléphone : installer la PWA, écrire une commande, écouter, exporter vers MuseScore, relancer en mode avion.
+4. Si tout est bon, les J3 et J4 sont validés : le MVP est terminé ; ensuite le J5 (entrée audio).
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
@@ -373,13 +380,15 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | --- | --- |
 | `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 17 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 17 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé, export MIDI relu par spessasynth, rendu audio hors ligne avec la banque |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
-| `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
+| `npm run e2e` | Tests Playwright dans Chromium : rendu, sélection (clic, glisser), export, écoute, téléphone (`phone.spec.ts`, Pixel 7 émulé, vrais événements tactiles), et PWA hors ligne (`pwa.spec.ts`, projet `pwa` sur un build servi par `vite preview` au port 4322). Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
-| `npm run build` | Build statique dans `dist/` |
+| `npm run build` | Build statique dans `dist/`, avec le service worker et le manifeste de la PWA |
+| `npm run build:soundfont -- <GeneralUserGS.sf3>` | Régénère `public/sounds/orchestra.sf3` : GeneralUser GS réduite aux programmes General MIDI des instruments du moteur, échantillons Ogg gardés tels quels. Source : le SF3 publié avec SpessaSynth (adresse dans le script). À relancer après l'ajout d'un instrument |
+| `npm run build:icons` | Régénère les icônes de la PWA (`public/icons/`) à partir du dessin du favicon, avec Chromium |
 
 **Arborescence**
 
@@ -396,6 +405,7 @@ src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
   measure.ts           remplissage des mesures par des silences
   query.ts             retrouver un élément par id, le décrire
   export/musicxml.ts   sérialiseur MusicXML 4.0 (export et affichage)
+  export/midi.ts       interprétation (nuances, articulations, ornements) et fichier MIDI pour l'écoute
   fixtures/            partition de test du jalon 1
 src/agent/
   provider.ts          interface LLMProvider, format commun, nettoyage des schémas
@@ -407,10 +417,14 @@ src/session/           session : historique, annuler/rétablir (instantanés), �
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
 src/corpus/            les 16 commandes de test (17 entrées), vérifications, appels de référence, exécuteur reprenable
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages, sélection et surlignage
+src/audio/player.ts    lecteur : spessasynth en AudioWorklet, chargé au premier « Écouter »
+src/ui/                composants Svelte 5 (runes) : barre d'outils (écoute, tempo, menu), barre de commande,
+                       historique (tiroir sur téléphone), réglages, sélection (clic, glisser, appui long), surlignage
+public/sounds/         orchestra.sf3 (banque réduite) et licence de GeneralUser GS
+public/icons/          icônes de la PWA
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright
-scripts/               scripts Node (tsx) : export de la partition de test, corpus
+scripts/               scripts Node (tsx) : export de la partition de test, corpus, banque de sons, icônes
 ```
 
 **Règles**
@@ -421,7 +435,9 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
 - Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
-- Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
+- Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP. Si elle s'entend, l'export MIDI doit l'interpréter (test dans `midi.test.ts`).
+- Le MIDI est un export comme les autres, dérivé du modèle. Le tempo n'est pas dans le modèle : c'est un réglage d'écoute. Interprétation : vélocité par nuance (p = 49, mf = 80, f = 96…, mf par défaut), soufflet interpolé jusqu'à la nuance qui le termine (sinon deux niveaux), `sfz` et `fp` sur l'attaque seulement, accent +16, marcato +24 ; staccato = moitié (au plus une croche), staccatissimo = quart, tenuto et notes sous une liaison = durée pleine, sinon un léger détaché ; trille d'environ 11 notes par seconde commençant par la note principale, vers la note supérieure de la tonalité ou l'auxiliaire notée ; trémolo mesuré (1 barre = croches, 2 = doubles, 3 = triples).
+- Un nouvel instrument demande son programme General MIDI dans `instruments.ts` et une banque régénérée (`npm run build:soundfont`) ; le test de la banque vérifie que chaque instrument sonne.
 - Le code, les noms, les commentaires et les commits sont en anglais ; les textes de l'interface et ce document, en français.
 
 **Règles de l'agent**
@@ -450,6 +466,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Ligature simple : par temps, et par groupe pour les n-olets.
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
 - Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
-- La sélection se fait par clic sur une note ou sur une mesure d'une portée (Maj pour étendre) ; le glisser et le tactile viendront au J4.
+- Sélection : clic ou toucher sur une note ou une mesure (Maj pour étendre), glisser sur des mesures d'une même portée ; au doigt, un appui long avant de glisser d'un système à l'autre. Pas encore d'entourage au stylet.
+- Écoute : la vélocité est fixée à l'attaque ; un soufflet ne change pas le volume d'une note déjà tenue (une trille sous un crescendo, oui, note par note). Le tempo n'est pas exporté dans le MusicXML.
+- `npm audit` signale 4 failles modérées dans `workbox-build` (glob, minimatch) : outil de build seulement, rien n'arrive dans l'application.
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
