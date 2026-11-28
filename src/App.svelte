@@ -298,6 +298,11 @@
     align-items: start;
   }
 
+  /* History folded away: the score takes the width. */
+  main:has(> :global(.history.folded.wide)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   main > :global(.history) {
     position: sticky;
     top: 16px;
