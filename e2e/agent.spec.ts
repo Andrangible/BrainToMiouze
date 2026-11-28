@@ -69,6 +69,7 @@ test('runs the whole corpus in the app: selection, undo and a question', async (
   await expect(items(page).nth(8).locator('.badge')).toHaveText('annulée')
   await expect(items(page).nth(16)).toContainText('Question : Que voulez-vous ajouter ? → Un accord final')
   await expect(page.getByTestId('score').getByText('Hautbois')).toBeVisible()
+  await expect(page.getByTestId('score').getByText('Piano')).toBeVisible()
   // The selection was used by command 12 only.
   await expect(items(page).nth(11)).toContainText('Sélection : staff')
   await expect(items(page).nth(12)).not.toContainText('Sélection')
@@ -76,7 +77,11 @@ test('runs the whole corpus in the app: selection, undo and a question', async (
   // Undo the last change with the toolbar, then redo it.
   const before = await notes(page).count()
   await page.getByRole('button', { name: 'Annuler', exact: true }).click()
-  await expect(items(page).nth(15).locator('.badge')).toHaveText('annulée')
+  await expect(
+    items(page)
+      .nth(CORPUS.length - 1)
+      .locator('.badge'),
+  ).toHaveText('annulée')
   await expect.poll(() => notes(page).count()).toBeLessThan(before)
   await page.getByRole('button', { name: 'Rétablir' }).click()
   await expect.poll(() => notes(page).count()).toBe(before)

@@ -57,6 +57,18 @@ const signature = (events: Event[], shift = 0) =>
       `${e.kind === 'note' ? e.heads.map((h) => midiNumber(h.pitch) + shift).join('+') : 'r'}/${e.value}${e.dots}${e.tuplet ? `:${e.tuplet.actual}` : ''}`,
   )
 
+/** The two staves of the piano, by hand; undefined when there is no complete piano part. */
+const pianoHands = (score: Score): { right: Staff; left: Staff } | undefined => {
+  const staves = score.staves.filter((s) => s.instrument === 'piano')
+  const right = staves.find((s) => s.part?.index === 0)
+  const left = staves.find((s) => s.part?.index === 1 && s.part.id === right?.part?.id)
+  return right && left ? { right, left } : undefined
+}
+
+/** Events of the given 1-based measures of a staff, as rhythm and pitch, for "unchanged" checks. */
+const measuresSignature = (staff: Staff | undefined, measures: number[]) =>
+  signature(measures.flatMap((m) => staff?.measures[m - 1]?.events ?? [])).join(' ')
+
 const ALTERNATIVE =
   /trémolo|tremolo|autre lecture|ou bien|alternative|plutôt|sinon|si vous (préférez|vouliez|voulez)|interpr/i
 
@@ -548,6 +560,158 @@ export const CORPUS: CorpusCommand[] = [
       entry.questions.length > 0 || entry.summary.includes('?') || /propos|suggestion|idée/i.test(entry.summary)
         ? []
         : ['neither a question nor a proposal presented as such'],
+  },
+  {
+    id: '17',
+    command: 'Ajoute un piano',
+    expected: 'Partie de piano : deux portées, clés de sol et de fa, accolade, entre le hautbois et les altos',
+    milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'add_staff', input: { instrument: 'piano' } }],
+      summary: 'Piano ajouté entre le hautbois et les altos : main droite en clé de sol, main gauche en clé de fa.',
+    },
+    check: ({ score }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part with a right and a left hand']
+      const problems: string[] = []
+      if (hands.right.clef !== 'treble' || hands.left.clef !== 'bass')
+        problems.push(`piano clefs are ${hands.right.clef} and ${hands.left.clef}`)
+      const order = score.staves.map((s) => s.instrument).join(',')
+      if (order !== 'flute,oboe,piano,piano,viola,cello')
+        problems.push(`staves are ${order}, expected flute, oboe, piano (2 staves), viola, cello`)
+      return problems
+    },
+  },
+  {
+    id: '18',
+    command: 'Piano main gauche : accords de do mineur en blanches, mesures 1 et 2',
+    expected: '4 accords do3–mib3–sol3 en blanches à la main gauche, main droite inchangée',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'main gauche',
+            measure: 1,
+            notes: Array.from({ length: 4 }, () => ({ pitches: ['C3', 'Eb3', 'G3'], duration: 'half' })),
+          },
+        },
+      ],
+      summary: 'Accords de do mineur (do3–mib3–sol3) en blanches à la main gauche, mesures 1 et 2.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      const events = hands.left.measures.slice(0, 2).flatMap((m) => m.events)
+      const chords = events.filter((e): e is NoteEvent => e.kind === 'note')
+      if (events.length !== 4 || chords.length !== 4 || chords.some((e) => e.value !== 'half' || e.dots !== 0))
+        problems.push('the left hand does not have four half notes in measures 1–2')
+      const minor = (e: NoteEvent) =>
+        [...new Set(e.heads.map((h) => `${h.pitch.step}${h.pitch.alter}`))].sort().join(' ')
+      if (chords.some((e) => minor(e) !== 'C0 E-1 G0')) problems.push('the chords are not C minor (C, Eb, G)')
+      if (midis(chords).some((m) => m < 36 || m > 64)) problems.push('the chords are outside the left-hand register')
+      if (measuresSignature(hands.right, [1, 2]) !== measuresSignature(pianoHands(previous)?.right, [1, 2]))
+        problems.push('the right hand changed')
+      return problems
+    },
+  },
+  {
+    id: '19',
+    command: 'main droite sol fa mi bémol ré en noires mesure 1',
+    expected: '4 noires sol4–fa4–mib4–ré4 à la main droite, m. 1',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'main droite',
+            measure: 1,
+            notes: ['G4', 'F4', 'Eb4', 'D4'].map((pitch) => ({ pitch, duration: 'quarter' })),
+          },
+        },
+      ],
+      summary: 'Sol4–fa4–mib4–ré4 en noires à la main droite, mesure 1.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      const events = hands.right.measures[0].events
+      const notes = events.filter((e): e is NoteEvent => e.kind === 'note')
+      const names = notes.map(pitchClass).join(' ')
+      if (events.length !== 4 || names !== 'G0 F0 E-1 D0' || notes.some((e) => e.value !== 'quarter'))
+        problems.push(`right hand measure 1 is ${names || 'empty'}, expected G F Eb D in quarter notes`)
+      const m = midis(notes)
+      if (m.some((value, i) => i > 0 && (m[i - 1] - value < 1 || m[i - 1] - value > 2)))
+        problems.push('the line does not go down by step')
+      if (m.some((value) => value < 60)) problems.push('the line is below middle C')
+      if (measuresSignature(hands.left, [1, 2]) !== measuresSignature(pianoHands(previous)?.left, [1, 2]))
+        problems.push('the left hand changed')
+      return problems
+    },
+  },
+  {
+    id: '20',
+    command: 'violoncelles mesure 4 gamme de do mineur en croches en montant',
+    expected: '8 croches de do3 à do4 avec les altérations de la tonalité, nouvelle mesure 4',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'cello',
+            measure: 4,
+            notes: ['C3', 'D3', 'Eb3', 'F3', 'G3', 'Ab3', 'Bb3', 'C4'].map((pitch) => ({ pitch, duration: 'eighth' })),
+          },
+        },
+      ],
+      summary: 'Gamme de do mineur en croches aux violoncelles, mesure 4, de do3 à do4.',
+    },
+    check: ({ score }) => {
+      const cello = staffOf(score, 'cello')
+      const events = cello?.measures[3]?.events ?? []
+      const notes = events.filter((e): e is NoteEvent => e.kind === 'note')
+      const problems: string[] = []
+      if (events.length !== 8 || notes.length !== 8 || notes.some((e) => e.value !== 'eighth'))
+        return ['cello measure 4 does not have eight eighth notes']
+      const steps = notes.map((e) => e.heads[0].pitch.step).join('')
+      if (steps !== 'CDEFGABC') problems.push(`the scale steps are ${steps}, expected C D E F G A B C`)
+      const alter = (step: string) => notes.find((e) => e.heads[0].pitch.step === step)?.heads[0].pitch.alter
+      if (alter('E') !== -1 || alter('A') !== -1) problems.push('E and A are not flat, as in C minor')
+      const m = midis(notes)
+      if (m.some((value, i) => i > 0 && value <= m[i - 1])) problems.push('the scale does not go up')
+      if (m[0] !== 48) problems.push('the scale does not start on C3')
+      return problems
+    },
+  },
+  {
+    id: '21',
+    command: 'le piano joue la même chose que les violoncelles à la main gauche mesure 4',
+    expected: 'Main gauche m. 4 = gamme des violoncelles, à l’unisson',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'double',
+          input: { selection: { staff: 'cello', measures: { from: 4, to: 4 } }, target: 'main gauche', octaves: 0 },
+        },
+      ],
+      summary: 'La main gauche du piano double les violoncelles à l’unisson, mesure 4.',
+    },
+    check: ({ score }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      if (measuresSignature(hands.left, [4]) !== measuresSignature(staffOf(score, 'cello'), [4]))
+        problems.push('the left hand does not play the cello notes of measure 4 at the unison')
+      if (hands.right.measures[3]?.events.some((e) => e.kind === 'note'))
+        problems.push('the right hand plays in measure 4')
+      return problems
+    },
   },
 ]
 

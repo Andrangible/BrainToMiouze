@@ -149,7 +149,7 @@ L'agent choisit un défaut sensé et le montre, plutôt que de poser des questio
 - Durée non précisée d'un ornement : la durée de la phrase demandée.
 - Altérations : celles de la tonalité annoncée, sauf indication contraire.
 - Piano : la mélodie à la main droite, la basse et les accords d'accompagnement à la main gauche, sauf indication ; « main droite » et « main gauche » désignent les portées du piano.
-- Commandes dictées : sans ponctuation, nombres en chiffres ou en lettres, homophones (« ré » et « raie », « do » et « dos », « si » et « 6 ») ; l'agent les lit comme de la musique.
+- Commandes dictées : sans ponctuation, nombres en chiffres ou en lettres, homophones (« ré » et « raie », « do » et « dos », « si » et « scie ») ; l'agent les lit comme de la musique.
 
 **Cas où l'agent signale au lieu de deviner**
 
