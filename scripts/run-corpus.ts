@@ -147,6 +147,8 @@ const summarize = ({ entry, session, problems, passed }: CorpusResult) => ({
   calls: session.calls,
   usage: session.usage,
   provider: session.provider,
+  durationMs: session.durationMs,
+  requests: session.requests,
 })
 const results: ReturnType<typeof summarize>[] = previousResults as ReturnType<typeof summarize>[]
 // A resumed run counts the commands already done with the same provider, so that the cost and the

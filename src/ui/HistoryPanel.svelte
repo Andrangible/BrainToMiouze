@@ -14,6 +14,16 @@
 
   let { items, pending, undoableId, onUndo }: Props = $props()
   let list: HTMLOListElement | undefined = $state()
+  let now = $state(Date.now())
+
+  // While a command runs, the elapsed time is updated every second.
+  $effect(() => {
+    if (!pending) return
+    now = Date.now()
+    const timer = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
+  const elapsed = $derived(pending ? Math.max(0, Math.round((now - pending.startedAt) / 1000)) : 0)
 
   // Keep the latest entry in view.
   $effect(() => {
@@ -24,6 +34,15 @@
   })
 
   const describeCall = (call: ToolCallLog) => `${call.name} ${JSON.stringify(call.input)}`
+
+  /** « 2 requêtes · 3,4 s », to see where the time goes. */
+  function timing(item: SessionEntry): string | undefined {
+    if (item.durationMs === undefined) return undefined
+    const seconds = (item.durationMs / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+    const requests = item.requests ?? 0
+    const waited = item.questions.length > 0 ? ' (réponse à la question comprise)' : ''
+    return `${requests} requête${requests > 1 ? 's' : ''} · ${seconds} s${waited}`
+  }
 </script>
 
 <aside class="history" aria-label="Historique des commandes">
@@ -46,6 +65,7 @@
           {#each item.warnings as warning (warning)}
             <p class="warning">⚠ {warning}</p>
           {/each}
+          {#if timing(item)}<p class="meta" data-testid="timing">{timing(item)}</p>{/if}
           {#if item.calls.length > 0}
             <details>
               <summary>{item.calls.length} appel(s) d’outils · {item.provider}</summary>
@@ -67,7 +87,7 @@
       {#if pending}
         <li class="pending" data-testid="history-pending">
           <p class="command">{pending.command}</p>
-          <p class="summary"><span class="spinner" aria-hidden="true"></span> L’agent travaille…</p>
+          <p class="summary"><span class="spinner" aria-hidden="true"></span> L’agent travaille… {elapsed} s</p>
           {#if pending.notice}<p class="warning">{pending.notice}</p>{/if}
           {#if pending.question}
             <div class="question" data-testid="ask-user">

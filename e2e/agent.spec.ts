@@ -17,6 +17,8 @@ test('runs corpus commands 1 to 3 with the scripted provider', async ({ page }) 
   await send(page, CORPUS[0].command)
   await expect(items(page)).toHaveCount(1)
   await expect(items(page).first()).toContainText(CORPUS[0].reference!.summary)
+  // The scripted provider answers with tool calls, then with the summary: two requests.
+  await expect(items(page).first().getByTestId('timing')).toHaveText(/^2 requêtes · [\d,]+ s$/)
   await expect(page.getByTestId('score').getByText('Violoncelles')).toBeVisible({ timeout: 30_000 })
 
   await send(page, CORPUS[1].command)

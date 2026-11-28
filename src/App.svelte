@@ -121,7 +121,7 @@
       return
     }
     controller = new AbortController()
-    pending = { command, calls: [] }
+    pending = { command, startedAt: Date.now(), calls: [] }
     const next = await runSessionCommand(session, command, {
       provider,
       selection: $state.snapshot(selection),
