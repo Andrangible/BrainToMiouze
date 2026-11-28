@@ -14,6 +14,10 @@ import { addOrnament } from '../engine/ops/addOrnament'
 import { deleteSelection } from '../engine/ops/delete'
 import { double } from '../engine/ops/double'
 import { transpose } from '../engine/ops/transpose'
+import { applyRhythm } from '../engine/ops/applyRhythm'
+import { insertCapture } from '../engine/ops/insertCapture'
+import { GRIDS } from '../engine/capture/quantize'
+import { KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
 import type { DynamicMark, Score } from '../engine/model/types'
 import { scoreView } from '../engine/scoreView'
@@ -214,9 +218,81 @@ const deleteInput = z.strictObject({
     ),
 })
 
+const captureRef = z
+  .string()
+  .describe('Capture id from the "Audio captures" list, e.g. "c1"; the last one listed is the most recent')
+
+const gridInput = z
+  .enum(GRIDS)
+  .describe(
+    'Rhythm grid. auto: sixteenths, or eighth-note triplets in the beats where they fit better (default for a rhythm kept as played). ' +
+      'eighth, sixteenth, eighth_triplet…: only that grid',
+  )
+
+const tempoInput = z
+  .number()
+  .optional()
+  .describe(
+    'Tempo of the recording in quarter notes per minute, only when the user gives it. Default: count-in or estimate',
+  )
+
+const insertCaptureInput = z.strictObject({
+  capture: captureRef,
+  staff: staffRef,
+  measure: z
+    .int()
+    .describe(
+      '1-based measure of the first note (of the count-in downbeat if there was one). The measure right after the last one extends the score',
+    ),
+  beat: z
+    .number()
+    .optional()
+    .describe('1-based beat of the first note (default 1), in units of the lower number of the time signature'),
+  grid: gridInput.describe(
+    'Rhythm grid. keep "both" or "rhythm": auto (sixteenths, or eighth-note triplets where they fit; the default), or one grid. ' +
+      'keep "pitches": the value given to every note, e.g. "eighth" for "en croches" (auto is not allowed)',
+  ),
+  keep: z
+    .enum(KEEPS)
+    .describe(
+      'both: pitches and rhythm as played; pitches: the pitches only, one grid value each ("transcris ces notes en croches"); ' +
+        'rhythm: the rhythm only, on the given pitches (for a tapped rhythm)',
+    ),
+  pitches: z
+    .array(z.string())
+    .optional()
+    .describe('keep "rhythm" only: pitches used in turn for the notes, e.g. ["C", "Eb", "G"] or ["C3"]'),
+  octave: z
+    .int()
+    .optional()
+    .describe('Octaves added to the pitches, e.g. 1 to bring a sung or hummed melody into the flute range'),
+  tempo: tempoInput,
+  voice: z
+    .enum(['all', 'top', 'bottom'])
+    .optional()
+    .describe(
+      'Chords played: all notes (default), only the highest (the melody, for a one-line instrument) or only the lowest',
+    ),
+})
+
+const applyRhythmInput = z.strictObject({
+  capture: captureRef,
+  selection: selectionInput.describe(
+    'ONE staff and its measures whose notes get the rhythm; their pitches and chords are used in turn',
+  ),
+  grid: gridInput,
+  tempo: tempoInput,
+})
+
 const scoreViewInput = z.strictObject({
   from: z.int().optional().describe('First measure (default 1)'),
   to: z.int().optional().describe('Last measure (default: the last one)'),
+})
+
+export const recordAudioInput = z.strictObject({
+  kind: z
+    .enum(['notes', 'rhythm'])
+    .describe('notes: the user plays or sings (pitches and rhythm); rhythm: the user taps or claps a rhythm'),
 })
 
 export const askUserInput = z.strictObject({
@@ -357,7 +433,32 @@ export const TOOLS: ToolDefinition[] = [
       summary: scoreView(score, { from: input.from, to: input.to, withIds: true }),
     }),
   }),
+  defineTool({
+    name: 'insert_capture',
+    description:
+      'Write an audio capture (what the user sang, played or tapped) on a staff: as played, its pitches only on one note value, ' +
+      'or its rhythm on given pitches. Overwrites what was there; the rhythm is quantized by the engine.',
+    schema: insertCaptureInput,
+    run: (score, input) => insertCapture(score, input),
+  }),
+  defineTool({
+    name: 'apply_rhythm',
+    description:
+      'Give the rhythm of a capture to existing notes ("applique ce rythme aux arpèges des violoncelles"): the rhythm is ' +
+      'repeated over the selected measures and the pitches of the selection are used in turn.',
+    schema: applyRhythmInput,
+    run: (score, input) => applyRhythm(score, input),
+  }),
 ]
+
+/** record_audio is answered by the person, who plays into the microphone: the agent loop handles it. */
+export const RECORD_AUDIO_TOOL = {
+  name: 'record_audio',
+  description:
+    'Record what the user is about to play, sing or tap, when the command announces it ("insère ce motif", "écoute", ' +
+    '"ce que je vais jouer") and no capture listed fits. Returns the new capture; then write it with insert_capture or apply_rhythm.',
+  schema: recordAudioInput,
+}
 
 /** ask_user is answered by the person, not by the engine: the agent loop handles it. */
 export const ASK_USER_TOOL = {
@@ -374,7 +475,7 @@ export function findTool(name: string): ToolDefinition | undefined {
 
 /** Tool specs for providers: JSON Schema generated from Zod, reduced to widely supported keywords. */
 export function toolSpecs(): ToolSpec[] {
-  return [...TOOLS, ASK_USER_TOOL].map((tool) => ({
+  return [...TOOLS, ASK_USER_TOOL, RECORD_AUDIO_TOOL].map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: sanitizeSchema(z.toJSONSchema(tool.schema)) as JsonSchema,

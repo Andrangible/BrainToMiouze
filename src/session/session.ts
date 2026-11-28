@@ -3,11 +3,12 @@
  * the last command. Pure TypeScript, shared by the app and the corpus runner. States are
  * replaced, never mutated, so that the UI can keep them in a plain reactive variable.
  */
-import { type AskedQuestion, type HistoryEntry, runCommand, type ToolCallLog } from '../agent/agent'
+import { type AskedQuestion, type HistoryEntry, type RecordRequest, runCommand, type ToolCallLog } from '../agent/agent'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
-import { formatPitch } from '../engine/model/pitch'
-import type { Score } from '../engine/model/types'
+import { formatPitch, spellMidi } from '../engine/model/pitch'
+import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
+import { addCapture } from '../engine/ops/captures'
 import type { SelectionInput } from '../engine/ops/selection'
 import { describe, locate } from '../engine/query'
 
@@ -18,8 +19,8 @@ export type UISelection =
 export interface SessionEntry {
   id: number
   command: string
-  /** agent: sent to the model; undo/redo: handled by the app. */
-  kind: 'agent' | 'undo' | 'redo'
+  /** agent: sent to the model; undo/redo: handled by the app; capture: a recording added to the score. */
+  kind: 'agent' | 'undo' | 'redo' | 'capture'
   /** undone: applied, then undone (a redo makes it done again). */
   status: 'done' | 'failed' | 'undone'
   summary: string
@@ -33,6 +34,8 @@ export interface SessionEntry {
   durationMs?: number
   /** Agent commands: number of requests to the model. */
   requests?: number
+  /** Ids of the captures recorded by this entry (capture entries, and agent commands that recorded). */
+  captures?: string[]
 }
 
 interface Snapshot {
@@ -212,11 +215,63 @@ export function selectionFocus(
   return measures.length > 0 ? { from: Math.min(...measures), to: Math.max(...measures) } : undefined
 }
 
+const FRENCH_STEPS: Record<Pitch['step'], string> = { C: 'do', D: 'ré', E: 'mi', F: 'fa', G: 'sol', A: 'la', B: 'si' }
+
+/** "sol4", "si♭3", "fa♯5". */
+export function frenchPitch(pitch: Pitch): string {
+  const accidental = pitch.alter > 0 ? '♯'.repeat(pitch.alter) : '♭'.repeat(-pitch.alter)
+  return `${FRENCH_STEPS[pitch.step]}${accidental}${pitch.octave}`
+}
+
+/** French description of a capture for the history: "c1 : 7 notes en 4,1 s (sol4 la4 si♭4…)". */
+export function captureSummary(score: Score, capture: Capture): string {
+  const seconds = capture.duration.toFixed(1).replace('.', ',')
+  const key = score.measures[score.measures.length - 1].key
+  if (capture.kind === 'rhythm') {
+    const tempo = capture.click ? `, décompte à ${Math.round(capture.click.qpm)}` : ''
+    return `${capture.id} : rythme de ${capture.notes.length} frappes en ${seconds} s${tempo}`
+  }
+  const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, key)))
+  const more = capture.notes.length > 8 ? '…' : ''
+  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s (${names.join(' ')}${more})`
+}
+
+/**
+ * Adds a recording to the score as a step of its own ("jouer d'abord, puis décrire"): it can be
+ * undone like a command, and the next commands can refer to it.
+ */
+export function recordCapture(state: SessionState, data: CaptureData, command = 'Enregistrement'): SessionState {
+  const score = structuredClone(state.score)
+  const capture = addCapture(score, data)
+  const pushed = pushEntry(state, {
+    command,
+    kind: 'capture',
+    status: 'done',
+    summary: captureSummary(score, capture),
+    warnings: [],
+    calls: [],
+    questions: [],
+    provider: '',
+    captures: [capture.id],
+  })
+  return {
+    ...state,
+    score,
+    entries: pushed.entries,
+    nextEntryId: pushed.nextEntryId,
+    undoStack: [...state.undoStack, { entryId: pushed.id, before: state.score, after: score }].slice(-UNDO_LIMIT),
+    redoStack: [],
+    lastChangedIds: [],
+  }
+}
+
 export interface SessionCommandOptions {
   /** Creates the provider; not called for undo/redo. Errors are recorded as a failed entry. */
   provider: () => LLMProvider
   selection?: UISelection
   askUser?: (question: string, choices: string[]) => Promise<string | undefined>
+  /** Records and transcribes what the user plays (record_audio). */
+  recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
 }
@@ -258,9 +313,11 @@ export async function runSessionCommand(
     selection: selectionText,
     focus: selectionFocus(state.score, options.selection),
     askUser: options.askUser,
+    recordAudio: options.recordAudio,
     signal: options.signal,
     onToolCall: options.onToolCall,
   })
+  const recorded = outcome.recorded.map((capture) => capture.id)
   const pushed = pushEntry(state, {
     command,
     kind: 'agent',
@@ -274,9 +331,16 @@ export async function runSessionCommand(
     usage: outcome.usage,
     durationMs: Date.now() - started,
     requests: outcome.turns,
+    ...(recorded.length > 0 ? { captures: recorded } : {}),
   })
   if (outcome.status !== 'done' || !outcome.changed) {
-    return { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId, lastChangedIds: [] }
+    let next: SessionState = { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId, lastChangedIds: [] }
+    // A failed command does not lose what the user played: its recordings stay, as steps of their own.
+    for (const capture of outcome.recorded) {
+      const { id: _id, ...data } = capture
+      next = recordCapture(next, data, `Enregistrement (${command})`)
+    }
+    return next
   }
   return {
     ...state,

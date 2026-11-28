@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyScore } from '../engine/empty'
+import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
+import { addCapture } from '../engine/ops/captures'
 import { runCommand } from './agent'
 import { commandOf, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
@@ -41,7 +43,10 @@ describe('runCommand', () => {
       'add_dynamic',
       'delete',
       'get_score_view',
+      'insert_capture',
+      'apply_rhythm',
       'ask_user',
+      'record_audio',
     ])
     expect(first.messages[0]).toMatchObject({ role: 'user' })
     expect(first.messages[0].role === 'user' && first.messages[0].text).toMatch(
@@ -193,6 +198,53 @@ describe('runCommand', () => {
     expect(outcome.calls.map((c) => c.ok)).toEqual([false, true])
     expect(outcome.calls[1].result).toMatch(/^No answer/)
     expect(outcome.questions).toEqual([{ question: 'Quel style ?', choices: ['Valse', 'Marche'], answer: undefined }])
+  })
+
+  it('records what the user plays and writes it (record_audio)', async () => {
+    const requests: string[] = []
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'record_audio', input: { kind: 'notes' } }] },
+      {
+        toolCalls: [
+          { name: 'insert_capture', input: { capture: 'c1', staff: 'p1', measure: 2, grid: 'auto', keep: 'both' } },
+        ],
+      },
+      { text: 'Motif écrit mesure 2.' },
+    ])
+    const score = scoreWithFlute()
+    const outcome = await runCommand({
+      score,
+      command: 'insère ce motif à la mesure 2 à la flûte',
+      provider,
+      recordAudio: async (request) => {
+        requests.push(request.kind)
+        return performance('C5q D5q E5h')
+      },
+    })
+    expect(requests).toEqual(['notes'])
+    expect(outcome).toMatchObject({ status: 'done', changed: true })
+    expect(outcome.recorded.map((capture) => capture.id)).toEqual(['c1'])
+    expect(outcome.score.captures).toHaveLength(1)
+    expect(score.captures).toBeUndefined()
+    expect(outcome.calls[0].result).toMatch(/^Recorded c1:\n- c1|^Recorded c1:\nc1: 3 pitched note/)
+    expect(outcome.calls[1].ok).toBe(true)
+    expect(outcome.score.staves[0].measures[1].events.map((e) => e.kind)).toEqual(['note', 'note', 'note'])
+  })
+
+  it('tells the model when nothing can be recorded, and lists captures in the message', async () => {
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'record_audio', input: { kind: 'rhythm' } }] },
+      { text: "Je n'ai rien pu enregistrer." },
+    ])
+    const score = scoreWithFlute()
+    addCapture(score, performance('G4q A4q'))
+    const outcome = await runCommand({ score, command: 'écoute ce rythme', provider })
+    expect(outcome).toMatchObject({ status: 'done', changed: false, recorded: [] })
+    expect(outcome.calls[0].result).toMatch(/^Recording is not available/)
+    const first = provider.requests[0].messages[0]
+    expect(first.role === 'user' && first.text).toMatch(
+      /Audio captures[\s\S]*- c1: 2 pitched note[\s\S]*Command: écoute/,
+    )
   })
 
   it('returns the detailed view as text and sums token usage', async () => {
