@@ -111,6 +111,11 @@ export function strictTools(tools: readonly ProviderRequest['tools'][number][]):
   })
 }
 
+/** Server-side refusal fallback exists for Opus, Sonnet and Fable, not for Haiku. */
+export function hasServerFallback(model: string): boolean {
+  return !model.startsWith('claude-haiku')
+}
+
 const STOP_REASONS: Partial<Record<string, StopReason>> = {
   end_turn: 'end',
   tool_use: 'tool_use',
@@ -144,10 +149,14 @@ export class ClaudeProvider implements LLMProvider {
         {
           model: this.model,
           max_tokens: 16000,
-          // On a policy refusal, the API retries on the model's default fallback.
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+          // On a policy refusal, the API retries on the model's default fallback. Haiku has none.
+          ...(hasServerFallback(this.model)
+            ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+            : {}),
           output_config: { effort: this.effort },
+          // Two cache breakpoints: tools and system prompt, the same for every request; and the end of
+          // the messages, so that the next request of the command reads the conversation from cache.
+          cache_control: { type: 'ephemeral' },
           system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
           tools: request.tools.map((tool, index) => ({
             name: tool.name,

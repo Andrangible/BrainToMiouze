@@ -289,6 +289,7 @@ describe('Claude adapter', () => {
       model: 'claude-opus-5-5',
       fallbacks: 'default',
       output_config: { effort: 'medium' },
+      cache_control: { type: 'ephemeral' },
       system: [{ type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral' } }],
     })
     const tools = call.body?.tools as { name: string; strict?: boolean }[]
@@ -330,6 +331,23 @@ describe('Claude adapter', () => {
     // The writing tools of the corpus's first commands come first, so they are strict.
     const names = request.tools.filter((_, index) => strict[index]).map((tool) => tool.name)
     expect(names).toEqual(expect.arrayContaining(['add_staff', 'set_key_time', 'insert_notes', 'insert_pattern']))
+  })
+
+  it('sends no fallback to Haiku, which has none', async () => {
+    const answer = {
+      id: 'msg_2',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-haiku-5-5',
+      content: [{ type: 'text', text: 'Fait.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }
+    const { fn, captured } = fakeFetch([[200, answer]])
+    await new ClaudeProvider({ apiKey: 'sk-test', model: 'claude-haiku-5-5', fetch: fn }).send(request)
+    expect(captured[0].body).not.toHaveProperty('fallbacks')
+    expect(captured[0].headers['anthropic-beta'] ?? '').not.toContain('server-side-fallback')
+    expect(captured[0].body).toMatchObject({ model: 'claude-haiku-5-5', cache_control: { type: 'ephemeral' } })
   })
 
   it('maps API errors to provider errors', async () => {
