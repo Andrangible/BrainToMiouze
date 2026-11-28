@@ -434,7 +434,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
-- Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, outils `strict`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
+- Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
+- Outils `strict` pour Claude dans la limite de l'API, comptée sur tous les outils stricts d'une requête : 24 paramètres optionnels (imbriqués compris), 16 unions, 20 outils. Les 12 outils en ont 44 : l'adaptateur rend stricts les outils dans l'ordre de `TOOLS` tant que la limite tient (`add_staff`, `set_key_time`, `insert_notes`, `insert_pattern`, `transpose`, `double`, `ask_user`) ; les autres restent validés par Zod. Un outil important se place donc tôt dans `TOOLS`, et un paramètre optionnel de plus peut faire sortir un outil du mode strict.
 - Adaptateur compatible OpenAI :
   - une requête sans réponse est abandonnée après 120 s ;
   - 429, 503 et délais dépassés donnent jusqu'à 6 nouvelles tentatives, avec une attente au moins exponentielle ;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentMessage, ProviderRequest } from '../provider'
 import { ProviderError } from '../provider'
 import { toolSpecs } from '../tools'
-import { ClaudeProvider } from './claude'
+import { ClaudeProvider, schemaComplexity, STRICT_LIMITS, strictTools } from './claude'
 import { availableModels, createProvider, DEFAULT_SETTINGS, settingsProblem } from './index'
 import { OpenAICompatibleProvider, OPENAI_PRESETS, stripThoughts } from './openai'
 
@@ -291,7 +291,9 @@ describe('Claude adapter', () => {
       output_config: { effort: 'medium' },
       system: [{ type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral' } }],
     })
-    expect((call.body?.tools as { strict: boolean }[]).every((tool) => tool.strict)).toBe(true)
+    const tools = call.body?.tools as { name: string; strict?: boolean }[]
+    expect(tools.map((tool) => tool.strict === true)).toEqual(strictTools(request.tools))
+    expect(tools.find((tool) => tool.name === 'insert_notes')?.strict).toBe(true)
     expect(call.body?.messages).toEqual([
       { role: 'user', content: 'Command: Flûte : do5' },
       {
@@ -303,6 +305,31 @@ describe('Claude adapter', () => {
         content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'Error: bad', is_error: true }],
       },
     ])
+  })
+
+  it('marks tools strict in order while the strict schema limits allow it', () => {
+    expect(schemaComplexity({ type: 'object', properties: { a: {}, b: {} }, required: ['a'] })).toEqual({
+      optional: 1,
+      unions: 0,
+    })
+    const nested = {
+      type: 'object',
+      properties: { x: { type: 'array', items: { type: 'object', properties: { y: { type: ['string', 'null'] } } } } },
+      required: ['x'],
+    }
+    expect(schemaComplexity(nested)).toEqual({ optional: 1, unions: 1 })
+
+    // All the tools together exceed the API's limit of 24 optional parameters (it answers 400).
+    const all = request.tools.map((tool) => schemaComplexity(tool.inputSchema))
+    expect(all.reduce((sum, c) => sum + c.optional, 0)).toBeGreaterThan(STRICT_LIMITS.optional)
+    const strict = strictTools(request.tools)
+    const chosen = all.filter((_, index) => strict[index])
+    expect(chosen.reduce((sum, c) => sum + c.optional, 0)).toBeLessThanOrEqual(STRICT_LIMITS.optional)
+    expect(chosen.reduce((sum, c) => sum + c.unions, 0)).toBeLessThanOrEqual(STRICT_LIMITS.unions)
+    expect(chosen.length).toBeLessThanOrEqual(STRICT_LIMITS.tools)
+    // The writing tools of the corpus's first commands come first, so they are strict.
+    const names = request.tools.filter((_, index) => strict[index]).map((tool) => tool.name)
+    expect(names).toEqual(expect.arrayContaining(['add_staff', 'set_key_time', 'insert_notes', 'insert_pattern']))
   })
 
   it('maps API errors to provider errors', async () => {
