@@ -594,7 +594,7 @@ export const CORPUS: CorpusCommand[] = [
           input: {
             staff: 'main gauche',
             measure: 1,
-            notes: Array.from({ length: 4 }, () => ({ pitches: ['C3', 'Eb3', 'G3'], duration: 'half' })),
+            notes: Array.from({ length: 4 }, () => ({ chord: ['C3', 'Eb3', 'G3'], duration: 'half' })),
           },
         },
       ],

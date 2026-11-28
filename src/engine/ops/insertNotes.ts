@@ -12,8 +12,11 @@ import { staffEvents, writeEvents } from './timeline'
 export interface NoteInput {
   /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the instrument's center is used. */
   pitch?: string
-  /** Several pitches for a chord. */
-  pitches?: string[]
+  /**
+   * Several pitches for a chord. Not named "pitches": with strict tool use, a key that extends another
+   * key ("pitch") could not be written by the model (Claude, November 2026).
+   */
+  chord?: string[]
   /** A rest instead of a note. */
   rest?: boolean
   duration: NoteValue
@@ -94,9 +97,9 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
     if (!Number.isInteger(dots) || dots < 0 || dots > 2)
       throw new EngineError(`Invalid dots ${dots} on note ${index + 1}`)
     const base = { id: newId(score, 'e'), value: input.duration, dots, ...(refs[index] ? { tuplet: refs[index] } : {}) }
-    const names = input.pitches?.length ? input.pitches : input.pitch ? [input.pitch] : []
+    const names = input.chord?.length ? input.chord : input.pitch ? [input.pitch] : []
     if (input.rest || names.length === 0) {
-      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "pitches", or rest: true`)
+      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "chord", or rest: true`)
       return { kind: 'rest', ...base }
     }
     // A chord without octaves is stacked up from its first note, placed near the central register.

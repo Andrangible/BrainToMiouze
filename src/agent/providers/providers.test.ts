@@ -75,6 +75,25 @@ describe('tool schemas', () => {
       expect(spec.inputSchema).toMatchObject({ type: 'object', additionalProperties: false })
     }
   })
+
+  it('have no property name that starts another one in the same object', () => {
+    // With strict tool use, Claude could not write "pitches" next to "pitch": it wrote other keys
+    // with made-up values instead (a trill, a 1:1 tuplet), in every run of corpus command 18.
+    const clashes: string[] = []
+    const visit = (node: unknown, path: string) => {
+      if (Array.isArray(node)) return node.forEach((item) => visit(item, path))
+      if (node === null || typeof node !== 'object') return
+      const properties = (node as { properties?: Record<string, unknown> }).properties ?? {}
+      const names = Object.keys(properties)
+      for (const a of names) for (const b of names) if (a !== b && b.startsWith(a)) clashes.push(`${path}: ${a}/${b}`)
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'properties') Object.entries(properties).forEach(([name, sub]) => visit(sub, `${path}.${name}`))
+        else visit(value, path)
+      }
+    }
+    for (const spec of toolSpecs()) visit(spec.inputSchema, spec.name)
+    expect(clashes).toEqual([])
+  })
 })
 
 describe('OpenAI-compatible adapter (Gemini preset)', () => {

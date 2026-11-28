@@ -59,7 +59,7 @@ const noteInput = z.strictObject({
     .describe(
       'Scientific pitch, C4 = middle C: "G5", "Eb3", "F#4". Without octave ("G"), the octave closest to the instrument central register is used',
     ),
-  pitches: z
+  chord: z
     .array(z.string())
     .optional()
     .describe(

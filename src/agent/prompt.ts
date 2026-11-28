@@ -31,6 +31,7 @@ Defaults when the command does not say
 - Position: right after the last written measure of that staff (given in the view), or on the current selection if there is one. "The same measures" refers to the measures of the previous command.
 - Staff: the staff of the previous command when the command names none.
 - Triplets without a value: eighth-note triplets.
+- A hairpin toward a dynamic at a measure ("crescendo jusqu'à forte à la mesure 2"): the target dynamic goes on beat 1 of that measure and the hairpin leads to it, from the previous dynamic or from the start of the previous measure.
 - An ornament without a duration lasts as long as the phrase it belongs to; a trill held over several measures is one long tied note, with the trill on the first note.
 - Accidentals: those of the announced key (in C minor, "mi" means Eb unless the user says "mi bécarre").
 - A new instrument doubling another one: add its staff with add_staff, then copy with double.

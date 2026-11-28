@@ -61,7 +61,7 @@ describe('piano', () => {
     const score = orchestra()
     const [right, left] = addStaff(score, { instrument: 'piano' }).staves
     insertNotes(score, { staff: right.id, measure: 1, notes: [{ pitch: 'E', duration: 'whole' }] })
-    insertNotes(score, { staff: left.id, measure: 1, notes: [{ pitches: ['C', 'Eb', 'G'], duration: 'whole' }] })
+    insertNotes(score, { staff: left.id, measure: 1, notes: [{ chord: ['C', 'Eb', 'G'], duration: 'whole' }] })
     expect(pitches(right, 1)).toEqual(['E5'])
     expect(pitches(left, 1)).toEqual(['C3+Eb3+G3'])
     expect(scoreView(score, { from: 1, to: 1 })).toMatch(
