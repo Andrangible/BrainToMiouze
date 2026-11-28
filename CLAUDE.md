@@ -402,14 +402,21 @@ Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramèt
 
 Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deux mains du piano, accords, liaison de prolongation et soufflet de la main gauche ; MuseScore colore le do7 de la flûte et du hautbois comme hors tessiture, ce que le moteur signale aussi. Le bécarre au-dessus de la trille de la flûte (m. 3 de la partition de test) manque, comme prévu (limite de MuseScore notée plus bas).
 
+- **Jalon 4 commencé : la voix** (28 nov. 2026). Bouton micro dans la barre de commande (Web Speech API derrière `SpeechInput`, en français) : la transcription remplit la barre au fil de la parole, puis la commande part 1,5 s après la fin de la phrase, sauf si l'on touche le texte pour le corriger. En option dans les réglages : envoi automatique (activé par défaut) et lecture à voix haute du résumé et des questions de l'agent ; une question se répond à la voix (« la deuxième », « 2 », ou les mots d'un choix). « Annule » dicté reste traité sans le modèle. Testé avec des API vocales simulées (Vitest et Playwright) ; **reste à essayer avec un vrai micro**.
+
 **Prochaine session**
+
+1. Faire essayer la voix par André, avec un vrai micro, sur ordinateur (Chrome ou Edge) et sur téléphone (Chrome sous Android ou Safari sous iOS) : autorisation du micro, qualité de la reconnaissance sur les commandes musicales (noms de notes, « mi bémol », nombres), délai d'envoi de 1,5 s, lecture des résumés à voix haute. L'application doit être servie en HTTPS ou sur `localhost` pour avoir le micro.
+2. Suite du J4 : lecteur SoundFont, PWA installable, interface tactile (glisser pour sélectionner).
+3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
+
+Étapes précédentes, faites :
 
 1. Faire ouvrir par André dans MuseScore Studio :
    - `examples/test-score.musicxml`, la partition de test, qui a maintenant un piano : accolade, nom « Piano », mélodie liée à la main droite, accords à la main gauche avec si bécarre en m. 2, liaison de prolongation m. 3–4 et soufflet p < f à la main gauche ;
    - `docs/corpus-runs/2026-11-28-j3-piano-claude-4/score.musicxml`, le corpus complet : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles, piano entre le hautbois et les altos, gamme des violoncelles doublée par la main gauche en m. 4.
    Vérifier aussi que MuseScore joue les deux mains avec un son de piano.
-2. Si c'est bon, le J3 est validé : passer au J4, en commençant par la voix (bouton micro avec la Web Speech API derrière `SpeechInput`, réponse parlée en option), puis lecteur SoundFont, PWA et interface tactile.
-3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
+2. Si c'est bon, le J3 est validé : passer au J4, en commençant par la voix. Fait : le J3 est validé et la voix est en place.
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
@@ -419,8 +426,9 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | --- | --- |
 | `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, voix (reconnaissance, synthèse et réponses parlées, avec des API simulées), rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
+| `npm run e2e` (voix) | `voice.spec.ts` remplace la reconnaissance et la synthèse vocales du navigateur par des simulations : commande dictée puis envoyée, correction avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, pas de micro sans reconnaissance |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
@@ -449,11 +457,12 @@ src/agent/
   tools.ts             schémas Zod des outils : types, validation, JSON Schema
   prompt.ts            prompt système (défauts de ce document) et message utilisateur
   agent.ts             boucle d'une commande (transaction)
+src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
 src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages, sélection et surlignage
+src/ui/                composants Svelte 5 (runes) : barre de commande et micro, historique, réglages (agent et voix), sélection et surlignage
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
@@ -495,6 +504,14 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Gemini (AI Studio) refuse `additionalProperties` dans les schémas : le préréglage le retire. Les noms de modèles changent souvent (`gemini-2.5-flash` n'est plus ouvert aux nouveaux comptes) ; « Charger la liste » donne la liste à jour.
 - Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
 
+**Règles de la voix**
+
+- La reconnaissance passe par `SpeechInput` (`src/speech/input.ts`) : une phrase par appui sur le micro, en `fr-FR`, résultats intermédiaires affichés dans la barre. Le reste de l'application ne connaît pas la Web Speech API, pour pouvoir la remplacer par Whisper.
+- Une commande dictée suit le même chemin qu'une commande tapée : mêmes intentions locales (« annule »), même agent. Le micro est désactivé pendant que l'agent travaille, sauf pour répondre à sa question.
+- Le texte lu à voix haute passe par `speechText` : pas de markdown, nuances en toutes lettres (*p* → « piano »), noms de notes avec altération ou octave épelés (mib4 → « mi bémol 4 »), « m. 3 » → « mesure 3 ». Le micro coupe la lecture en cours.
+- Une réponse parlée à `ask_user` se reconnaît d'abord aux mots d'un choix, puis aux ordinaux (« la deuxième », « 2 », « le dernier ») ; « ignorer » passe la question. Sinon la question reste ouverte et la barre l'explique.
+- Les tests ne touchent jamais un vrai micro : les modules prennent l'objet global en paramètre (Vitest), et Playwright remplace `SpeechRecognition` et `speechSynthesis` dans la page.
+
 **Limites connues (à traiter aux jalons suivants)**
 
 - Une seule voix par portée (au piano, une voix par main, avec des accords) ; pas d'instruments transpositeurs autres qu'à l'octave. Pas encore de pédale de piano ni de notes qui passent d'une main à l'autre.
@@ -503,5 +520,6 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
 - Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
 - La sélection se fait par clic sur une note ou sur une mesure d'une portée (Maj pour étendre) ; le glisser et le tactile viendront au J4.
+- Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
