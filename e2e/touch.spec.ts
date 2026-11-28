@@ -1,9 +1,10 @@
 import { devices, expect, test } from '@playwright/test'
+import { openTestScore } from './helpers'
 import { CORPUS } from '../src/corpus/commands'
 
 test('dragging across measures of a staff selects them', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Partition de test' }).click()
+  await openTestScore(page)
   const measures = page.getByTestId('score').locator('g.measure')
   await measures.first().waitFor({ timeout: 30_000 })
   // The flute's whole notes leave the right part of measures 1 and 2 empty.
@@ -47,5 +48,45 @@ test.describe('on a phone', () => {
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __shared: string[] }).__shared))
       .toEqual(['Sans-titre.musicxml'])
+  })
+})
+
+const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
+
+test.describe('on an Android phone', () => {
+  test.use(pixel)
+
+  test('a finger selects a note even a little off, and the score can still be pinch-zoomed', async ({ page }) => {
+    await page.goto('/')
+    await openTestScore(page)
+    const score = page.getByTestId('score')
+    await expect(score).toHaveCSS('touch-action', 'pan-y pinch-zoom')
+    const head = score.locator('g.note .notehead').first()
+    await head.waitFor({ timeout: 30_000 })
+    const box = (await head.boundingBox())!
+    // 18 pixels to the right of the note head: within reach of a finger, not of a mouse.
+    await page.touchscreen.tap(box.x + box.width + 18, box.y + box.height / 2)
+    await expect(page.getByTestId('selection')).toContainText('Flûte, mesure 1 : G5, ronde')
+  })
+
+  test('the toolbar fits on one row: every action visible without scrolling', async ({ page }) => {
+    await page.goto('/')
+    const width = page.viewportSize()!.width
+    for (const name of ['Annuler', 'Rétablir', 'Écouter', 'Exporter MusicXML', 'Plus d’actions']) {
+      const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!
+      expect(box.x + box.width, name).toBeLessThanOrEqual(width)
+    }
+    const agent = (await page.getByTestId('agent-button').boundingBox())!
+    expect(agent.x).toBeGreaterThanOrEqual(0)
+  })
+
+  test('without file sharing, the export is downloaded and the phone says where it is', async ({ page }) => {
+    await page.addInitScript(() => Object.assign(navigator, { canShare: () => false }))
+    await page.goto('/')
+    await openTestScore(page)
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Exporter MusicXML' }).click()
+    expect((await download).suggestedFilename()).toMatch(/\.musicxml$/)
+    await expect(page.getByTestId('export-notice')).toContainText('Téléchargements')
   })
 })

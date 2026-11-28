@@ -26,7 +26,8 @@
     const available = width
     if (available <= 0) return
     const timer = setTimeout(() => {
-      renderMusicXml(xml, { width: available })
+      // Phones: a larger zoom (fewer measures per line) keeps notes big enough for a finger.
+      renderMusicXml(xml, { width: available, scale: available < 600 ? 55 : 40 })
         .then((result) => {
           pages = result
           error = undefined
@@ -65,6 +66,9 @@
 
   /** Max distance, in CSS pixels, between a click and a note or rest for it to be picked. */
   const PICK_RADIUS = 12
+  /** A finger is less precise than a mouse. */
+  const TOUCH_PICK_RADIUS = 24
+  let pointerType = 'mouse'
 
   /** The note or rest under the pointer, or the nearest one within PICK_RADIUS (glyphs are small). */
   function pickNote(x: number, y: number, target: EventTarget | null): Element | undefined {
@@ -76,7 +80,8 @@
       const dx = Math.max(box.left - x, 0, x - box.right)
       const dy = Math.max(box.top - y, 0, y - box.bottom)
       const distance = Math.hypot(dx, dy)
-      if (distance <= PICK_RADIUS && (!best || distance < best.distance)) best = { element, distance }
+      const radius = pointerType === 'touch' ? TOUCH_PICK_RADIUS : PICK_RADIUS
+      if (distance <= radius && (!best || distance < best.distance)) best = { element, distance }
     }
     return best?.element
   }
@@ -99,10 +104,11 @@
   }
 
   // Dragging across measures of one staff selects them (mouse, finger or pen). The score keeps
-  // vertical scrolling on touch screens (touch-action: pan-y), so a drag is mostly horizontal.
+  // vertical scrolling and pinch-zoom on touch screens (touch-action), so a drag is mostly horizontal.
   let drag: { staffId: string; from: number; moved: boolean } | undefined
 
   function onpointerdown(event: PointerEvent): void {
+    pointerType = event.pointerType
     if (event.button !== 0 || pickNote(event.clientX, event.clientY, event.target)) return
     const hit = pickMeasure(event.clientX, event.clientY)
     drag = hit ? { staffId: hit.staffId, from: hit.number, moved: false } : undefined
@@ -173,7 +179,7 @@
 
 <style>
   .score-view {
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
