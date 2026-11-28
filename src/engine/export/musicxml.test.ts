@@ -26,8 +26,10 @@ function headIds(target: Score, staffIndex: number, measureNumber: number): stri
 }
 
 const FLUTE = 0
-const VIOLA = 1
-const CELLO = 2
+const PIANO_RIGHT = 1
+const PIANO_LEFT = 2
+const VIOLA = 3
+const CELLO = 4
 
 describe('MusicXML export', () => {
   it('matches the reviewed test score file', async () => {
@@ -116,7 +118,7 @@ describe('MusicXML export', () => {
   })
 
   it('adds the final barline once per part', () => {
-    expect(xml.match(/<bar-style>light-heavy<\/bar-style>/g)).toHaveLength(3)
+    expect(xml.match(/<bar-style>light-heavy<\/bar-style>/g)).toHaveLength(4)
   })
 
   it('writes octave-transposing instruments at written pitch', () => {
@@ -177,5 +179,47 @@ describe('beams', () => {
       ['continue', 'continue'],
       ['end', 'end'],
     ])
+  })
+
+  describe('piano', () => {
+    const right = score.staves[PIANO_RIGHT]
+    const left = score.staves[PIANO_LEFT]
+    const part = xml.match(new RegExp(`<part id="${right.id}">[\\s\\S]*?</part>`))![0]
+
+    it('writes the two hands as one part with a brace', () => {
+      expect(xml.match(/<score-part /g)).toHaveLength(4)
+      expect(xml).toContain(`<score-part id="${right.id}">\n      <part-name>Piano</part-name>`)
+      expect(xml).not.toContain(`<part id="${left.id}">`)
+      expect(part).toMatch(
+        /<staves>2<\/staves>\s*<part-symbol>brace<\/part-symbol>\s*<clef number="1">\s*<sign>G<\/sign>\s*<line>2<\/line>\s*<\/clef>\s*<clef number="2">\s*<sign>F<\/sign>/,
+      )
+    })
+
+    it('puts the left hand after a backup of one measure, on staff 2 and voice 5', () => {
+      const measure = part.match(/<measure number="1"[\s\S]*?<\/measure>/)![0]
+      expect(measure.match(/<backup>\s*<duration>48<\/duration>\s*<\/backup>/g)).toHaveLength(1)
+      const [top, bottom] = measure.split('<backup>')
+      expect(top).toContain(`<note id="${headIds(score, PIANO_RIGHT, 1)[0]}">`)
+      expect(top).not.toContain('<staff>2</staff>')
+      expect(bottom).toContain(`<note id="${headIds(score, PIANO_LEFT, 1)[0]}">`)
+      expect(bottom).not.toContain('<staff>1</staff>')
+      expect(noteXml(headIds(score, PIANO_LEFT, 1)[1])).toMatch(
+        /<chord\/>[\s\S]*<voice>5<\/voice>[\s\S]*<staff>2<\/staff>/,
+      )
+      expect(noteXml(headIds(score, PIANO_RIGHT, 1)[0])).toMatch(/<voice>1<\/voice>[\s\S]*<staff>1<\/staff>/)
+    })
+
+    it('gives directions their staff, and the left hand its own span numbers', () => {
+      expect(part).toMatch(/<dynamics>\s*<mp\/>\s*<\/dynamics>\s*<\/direction-type>\s*<staff>1<\/staff>/)
+      expect(part).toMatch(/<dynamics>\s*<p\/>\s*<\/dynamics>\s*<\/direction-type>\s*<staff>2<\/staff>/)
+      expect(part).toMatch(/<wedge type="crescendo" number="9" id="s\d+"\/>\s*<\/direction-type>\s*<staff>2<\/staff>/)
+      expect(part).toMatch(/<slur type="start" number="1"/)
+    })
+
+    it('ties the left hand across the barline and prints the B natural', () => {
+      expect(noteXml(headIds(score, PIANO_LEFT, 3)[0])).toContain('<tie type="start"/>')
+      expect(noteXml(headIds(score, PIANO_LEFT, 4)[0])).toContain('<tie type="stop"/>')
+      expect(noteXml(headIds(score, PIANO_LEFT, 2)[4])).toContain('<accidental>natural</accidental>')
+    })
   })
 })

@@ -2,11 +2,13 @@
  * Hard-coded test score for milestone 1. It follows corpus commands 1, 2, 3, 6, 7, 8 and 12 and
  * exercises every notation element the MVP exports: tuplets, slurs, ties, trills with a wavy line
  * and an auxiliary accidental, mordent, tremolo, chord, articulations, dynamics, hairpin, rests
- * added to complete measures, accidentals outside the key, alto clef.
+ * added to complete measures, accidentals outside the key, alto clef, and a piano: two braced staves
+ * with chords, a tie and directions on each hand (corpus commands 17 to 19).
  */
 import {
   addDynamic,
   addHairpin,
+  addInstrument,
   addSlur,
   addStaff,
   createScore,
@@ -92,6 +94,28 @@ export function buildTestScore(): Score {
     addDynamic(score, staff, 2, ZERO, 'f')
     addDynamic(score, staff, 4, frac(1, 2), 'mp')
   }
+
+  // 17–19. Piano: a slurred melody in the right hand over chords in the left hand. Added last, so that
+  // the ids of the other staves stay those of the reviewed file; it is placed in score order all the same.
+  const [right, left] = addInstrument(score, 'piano')
+  const line = writeMeasure(
+    score,
+    right,
+    1,
+    ['G4', 'F4', 'Eb4', 'D4'].map((pitch) => note(pitch, 'quarter')),
+  )
+  addSlur(score, right, line[0], line[3])
+  writeMeasure(score, right, 2, [note('C4', 'half', { dots: 1 })])
+  writeMeasure(score, right, 3, [note('Eb5', 'quarter'), note('D5', 'quarter'), note('C5', 'half')])
+  writeMeasure(score, right, 4, [note('B4', 'half'), note('C5', 'half')])
+  addDynamic(score, right, 1, ZERO, 'mp')
+  writeMeasure(score, left, 1, [note(['C3', 'Eb3', 'G3'], 'half'), note(['C3', 'Eb3', 'G3'], 'half')])
+  writeMeasure(score, left, 2, [note(['Ab2', 'C3', 'Eb3'], 'half'), note(['G2', 'B2', 'D3'], 'half')])
+  writeMeasure(score, left, 3, [note('C3', 'whole', { tie: true })])
+  writeMeasure(score, left, 4, [note('C3', 'whole')])
+  addDynamic(score, left, 1, ZERO, 'p')
+  addHairpin(score, left, 'crescendo', { measureNumber: 3, offset: ZERO }, { measureNumber: 4, offset: ZERO })
+  addDynamic(score, left, 4, ZERO, 'f')
 
   return score
 }
