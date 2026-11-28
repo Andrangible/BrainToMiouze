@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { cleanNotes } from './postprocess'
+import { resample } from './resample'
+import type { PitchNote } from './transcribe'
+import { decodeWav, encodeWav } from './wav'
+
+const note = (midi: number, start: number, duration: number, amplitude = 0.7, bends?: number[]): PitchNote => ({
+  midi,
+  start,
+  duration,
+  amplitude,
+  ...(bends ? { bends } : {}),
+})
+
+describe('wav', () => {
+  it('writes and reads 16-bit mono', () => {
+    const samples = Float32Array.from({ length: 100 }, (_, i) => Math.sin(i / 5) * 0.5)
+    const decoded = decodeWav(encodeWav(samples, 22050))
+    expect(decoded.sampleRate).toBe(22050)
+    expect(decoded.samples).toHaveLength(100)
+    decoded.samples.forEach((value, i) => expect(Math.abs(value - samples[i])).toBeLessThan(1e-4))
+  })
+})
+
+describe('resample', () => {
+  it('keeps a tone and its length', () => {
+    const tone = Float32Array.from({ length: 48000 }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / 48000))
+    const out = resample(tone, 48000, 22050)
+    expect(out).toHaveLength(22050)
+    // Zero crossings: 880 per second for 440 Hz.
+    let crossings = 0
+    for (let i = 1000; i < 21050; i++) if (out[i - 1] < 0 !== out[i] < 0) crossings += 1
+    expect(Math.abs(crossings - (880 * 20050) / 22050)).toBeLessThan(3)
+  })
+
+  it('removes frequencies above the new Nyquist limit', () => {
+    const high = Float32Array.from({ length: 48000 }, (_, i) => Math.sin((2 * Math.PI * 15000 * i) / 48000))
+    const out = resample(high, 48000, 22050)
+    const rms = Math.sqrt(out.slice(500, -500).reduce((total, v) => total + v * v, 0) / (out.length - 1000))
+    expect(rms).toBeLessThan(0.05)
+  })
+})
+
+describe('cleanNotes', () => {
+  it('removes harmonics heard as quieter notes, but keeps real octaves', () => {
+    const notes = [
+      note(60, 0, 1, 0.7),
+      note(72, 0.01, 0.8, 0.4),
+      note(79, 0, 0.6, 0.35),
+      note(48, 1, 1, 0.6),
+      note(60, 1, 1, 0.65),
+    ]
+    const onsets = [0, 1].map((time) => ({ time, strength: 1 }))
+    expect(cleanNotes(notes, { onsets, monophonic: false }).map((n) => n.midi)).toEqual([60, 48, 60])
+  })
+
+  it('joins a held note split in pieces, unless a new attack is heard', () => {
+    const pieces = [note(67, 0, 0.5), note(67, 0.53, 0.5)]
+    expect(cleanNotes(pieces, { onsets: [{ time: 0, strength: 1 }] })).toEqual([
+      { midi: 67, start: 0, duration: 1.03, confidence: 1 },
+    ])
+    expect(
+      cleanNotes(pieces, {
+        onsets: [
+          { time: 0, strength: 1 },
+          { time: 0.52, strength: 1 },
+        ],
+      }),
+    ).toHaveLength(2)
+  })
+
+  it('keeps one note at a time in a melody', () => {
+    const melody = [note(67, 0, 0.6), note(69, 0.5, 0.5), note(70, 1, 0.5), note(58, 1.01, 0.2, 0.3)]
+    const clean = cleanNotes(melody, { onsets: [] })
+    expect(clean.map((n) => [n.midi, n.start, n.duration])).toEqual([
+      [67, 0, 0.5],
+      [69, 0.5, 0.5],
+      [70, 1, 0.5],
+    ])
+  })
+
+  it('gives the other reading when the pitch was between two notes', () => {
+    const [sharp] = cleanNotes([note(66, 0, 0.5, 0.7, [1, 2, 1, 2])], { onsets: [] })
+    expect(sharp).toMatchObject({ midi: 66, alt: 67, confidence: 0.45 })
+    const [quiet] = cleanNotes([note(66, 0, 0.5, 0.3)], { onsets: [] })
+    expect(quiet.confidence).toBe(0.25)
+  })
+})
