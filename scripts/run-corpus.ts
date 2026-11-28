@@ -172,7 +172,8 @@ if (results.length > 0 && prices) console.log(`Already spent on this run: $${cos
 
 if (audioCorpus) {
   for (const entry of entries) {
-    if (entry.audio) console.log(`  ${entry.id}: ${entry.audio.fixture} (${fixtureRecording(entry.audio.fixture).source})`)
+    if (entry.audio)
+      console.log(`  ${entry.id}: ${entry.audio.fixture} (${fixtureRecording(entry.audio.fixture).source})`)
   }
   console.log('')
 }
