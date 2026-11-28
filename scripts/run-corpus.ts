@@ -162,6 +162,14 @@ const { progress } = await runCorpus(provider, entries, {
   },
   onResult: (result, current) => {
     const { entry, session, problems, passed } = result
+    // A provider failure (quota, key, network) is not a result: it is not saved, so that a resumed
+    // run retries the command from the state before it.
+    const providerFailure = session.status === 'failed' && session.summary.startsWith('Le fournisseur LLM')
+    if (providerFailure) {
+      console.log(`■ #${entry.id} « ${entry.command} » interrompu : ${session.summary.split('\n')[0]}`)
+      console.log(`  Reprendre avec : npm run corpus -- --provider ${kind} --model <modèle> --resume ${outDir}\n`)
+      return
+    }
     const mark = passed === undefined ? '·' : passed ? '✓' : '✗'
     console.log(`${mark} #${entry.id} « ${entry.command} »`)
     console.log(`  attendu : ${entry.expected}`)
