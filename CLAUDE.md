@@ -346,7 +346,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées sur six passages, sans un seul appel d'outil refusé, pour 0,41 à 0,43 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête ; avec le rappel de langue, tous ses résumés sont en français : premier candidat pour le défaut. Claude Haiku 5.5 coûte 30 à 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 sur l'un de ses deux passages et écrit un français moins soigné. Gemma 4 en local reste à mesurer sur un passage complet.
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées sur six passages, sans un seul appel d'outil refusé, pour 0,41 à 0,43 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête ; avec le rappel de langue, tous ses résumés sont en français : premier candidat pour le défaut. Claude Haiku 5.5 coûte 30 à 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 sur l'un de ses passages et écrit un français moins soigné. Sur le corpus étendu au piano (22 entrées), Opus 5.5 et Haiku 5.5 réussissent tout après correction du schéma des accords (0,55 $ et 0,018 $ le passage). Gemma 4 en local reste à mesurer sur un passage complet.
 
 ## Développement
 
@@ -389,13 +389,26 @@ Passages complets avec un seul modèle, Claude Opus 5.5 (effort `medium`, clé l
 | `2026-11-28-j3-claude-lang-1` à `-3` | 17 sur 17 (×3) | 34 à 35, médiane 1,8 à 2,1 s | 0,41 à 0,43 $ | Avec le rappel de langue après la commande et la vérification de langue du corpus : 0 résumé en anglais sur 48, contre 6 sur 48 lors des trois passages précédents |
 | `2026-11-28-j3-haiku-lang` (Haiku 5.5) | 17 sur 17 | 33, médiane 1,8 s | 0,013 $ | Commande 6 réussie cette fois : l'échec du passage précédent n'est pas systématique |
 
-Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Les MusicXML finaux sont tous valides pour la XSD et le rendu Verovio correspond aux résultats attendus. **Reste à faire** : l'ouverture du MusicXML final dans MuseScore.
+Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Les MusicXML finaux sont tous valides pour la XSD et le rendu Verovio correspond aux résultats attendus.
+
+- **Piano et commandes dictées ajoutés au J3** (28 nov. 2026) : piano à deux portées dans le moteur, l'export MusicXML, l'interface (sélection par main) et la partition de test ; prompt pour les mains du piano et les commandes dictées ; corpus étendu aux commandes 17 à 21 (piano, dont trois au style dicté), soit 22 entrées.
+
+| Passage | Résultat | Requêtes | Coût | Remarques |
+| --- | --- | --- | --- | --- |
+| Premier essai (non versionné) : 2 × Opus 5.5, 1 × Haiku 5.5 | 21, 20 et 21 sur 22 | — | 0,55 $ (Opus), 0,017 $ (Haiku) | Commande 18 ratée dans les trois passages : en mode `strict`, le modèle ne pouvait pas écrire la clé `pitches` à côté de `pitch` et inventait d'autres clés (trille, n-olet 1:1). Vérifié directement sur l'API ; la clé s'appelle maintenant `chord`. Commande 6 ratée une fois (soufflet dans la mesure 2) : défaut ajouté au prompt |
+| `2026-11-28-j3-piano-claude-3` et `-4` (Opus 5.5) | 22 sur 22 (×2) | 44 à 45, médiane 2,5 s | 0,55 à 0,56 $ | Aucun appel refusé par le moteur ; accords en `chord`, mains visées par leur id, gamme de do mineur naturelle (sib) |
+| `2026-11-28-j3-piano-haiku-2` (Haiku 5.5) | 22 sur 22 | 43, médiane 2,4 s | 0,018 $ | Aucun appel refusé |
+
+**Reste à faire** : l'ouverture dans MuseScore de la partition de test et du MusicXML final du corpus, tous deux avec piano.
 
 **Prochaine session**
 
-1. Faire ouvrir par André dans MuseScore Studio le MusicXML final du passage Claude : `docs/corpus-runs/2026-11-28-j3-claude-2/score.musicxml`. Points à regarder : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles.
-2. Si c'est bon, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
-3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des six passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
+1. Faire ouvrir par André dans MuseScore Studio :
+   - `examples/test-score.musicxml`, la partition de test, qui a maintenant un piano : accolade, nom « Piano », mélodie liée à la main droite, accords à la main gauche avec si bécarre en m. 2, liaison de prolongation m. 3–4 et soufflet p < f à la main gauche ;
+   - `docs/corpus-runs/2026-11-28-j3-piano-claude-4/score.musicxml`, le corpus complet : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles, piano entre le hautbois et les altos, gamme des violoncelles doublée par la main gauche en m. 4.
+   Vérifier aussi que MuseScore joue les deux mains avec un son de piano.
+2. Si c'est bon, le J3 est validé : passer au J4, en commençant par la voix (bouton micro avec la Web Speech API derrière `SpeechInput`, réponse parlée en option), puis lecteur SoundFont, PWA et interface tactile.
+3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
@@ -461,6 +474,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 **Règles de l'agent**
 
 - Un outil = un schéma Zod dans `src/agent/tools.ts` + une opération dans `src/engine/ops/`. Les schémas n'utilisent que des mots-clés acceptés partout (pas de bornes numériques ni de tailles de tableau) : le moteur valide les plages.
+- Dans un même objet de schéma, aucun nom de propriété ne doit commencer un autre nom (`pitch` et `pitches`) : en mode `strict`, Claude ne pouvait pas écrire le second et inventait d'autres clés. D'où `chord` pour les accords d'`insert_notes`. Un test l'interdit.
 - Une opération lève `EngineError` avec un message destiné au LLM : portée, mesure, raison, et si possible la correction.
 - Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte. `validateScore` vérifie toute la partition après chaque appel : une violation est un bogue du moteur, renvoyé comme erreur interne, jamais appliqué.
 - Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
