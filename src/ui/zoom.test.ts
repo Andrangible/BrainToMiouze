@@ -19,6 +19,19 @@ describe('score zoom', () => {
     expect(stepZoom(DESKTOP, 1, 1)).toBe(1.1)
     expect(stepZoom(DESKTOP, 1, -1)).toBe(0.9)
     expect(stepZoom(DESKTOP, 1.05, 1)).toBe(1.1)
+    // Rounded scales: 0.9 of the phone default is scale 50, shown as 91 %; the next step down is 80 %.
+    expect(stepZoom(PHONE, 0.9, -1)).toBe(0.8)
+    expect(canStep(PHONE, 0.9, -1)).toBe(true)
+    // Every step down from the default changes the scale, down to the limit.
+    for (const width of [PHONE, DESKTOP]) {
+      let zoom = 1
+      while (canStep(width, zoom, -1)) {
+        const next = stepZoom(width, zoom, -1)
+        expect(scaleFor(width, next)).toBeLessThan(scaleFor(width, zoom))
+        zoom = next
+      }
+      expect(scaleFor(width, zoom)).toBe(MIN_SCALE)
+    }
     // A phone zooms out to MIN_SCALE (27 %): about a whole page across the screen.
     expect(stepZoom(PHONE, 0.33, -1)).toBe(MIN_SCALE / 55)
     expect(canStep(PHONE, MIN_SCALE / 55, -1)).toBe(false)

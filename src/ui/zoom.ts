@@ -30,14 +30,15 @@ export function clampZoom(width: number, zoom: number): number {
   return Math.min(MAX_SCALE / base, Math.max(MIN_SCALE / base, zoom))
 }
 
-/** Next button step up (direction 1) or down (-1) from the zoom shown, bounded by the scale limits. */
+/**
+ * Next button step up (direction 1) or down (-1) that changes the scale, bounded by the scale limits.
+ * The scale is rounded: at 91 % on a phone (scale 50), the 90 % step is still scale 50.
+ */
 export function stepZoom(width: number, zoom: number, direction: 1 | -1): number {
-  const current = effectiveZoom(width, zoom)
-  const next =
-    direction > 0
-      ? (ZOOM_STEPS.find((step) => step > current + 0.005) ?? Infinity)
-      : (ZOOM_STEPS.findLast((step) => step < current - 0.005) ?? 0)
-  return clampZoom(width, next)
+  const current = scaleFor(width, zoom)
+  const steps = direction > 0 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse()
+  const next = steps.find((step) => direction * (scaleFor(width, step) - current) > 0)
+  return clampZoom(width, next ?? (direction > 0 ? Infinity : 0))
 }
 
 /** Whether a button step in this direction would change the scale. */

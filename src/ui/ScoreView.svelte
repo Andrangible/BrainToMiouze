@@ -22,6 +22,8 @@
   let width = $state(0)
   let pages = $state<string[]>([])
   let error = $state<string | undefined>()
+  /** Scale of the pages on screen (the zoom's scale once Verovio has rendered it): for tests. */
+  let renderedScale = $state(0)
 
   // Zoom of the score only (the page keeps its size): a factor of the device's default scale, kept
   // in this browser. Each change renders the score again with Verovio, which reflows the measures.
@@ -31,7 +33,7 @@
   /** Zoomed in past the narrowest page: the score scrolls sideways. */
   const wide = $derived(width > 0 && isWiderThan(width, scale))
   /** Pinch or Ctrl+wheel in progress: the current pages are scaled by CSS until the new rendering is ready. */
-  let preview = $state<{ ratio: number; x: number; y: number } | undefined>()
+  let preview = $state<{ ratio: number; x: number; y: number; dx: number; dy: number } | undefined>()
   /** What stays in place on screen across a zoom: a note, or a staff of a measure, and its position. */
   let anchor: Anchor | undefined
   let generation = 0
@@ -48,6 +50,7 @@
         .then(async (result) => {
           if (current !== generation) return
           pages = result
+          renderedScale = currentScale
           error = undefined
           preview = undefined
           await tick()
@@ -91,10 +94,12 @@
   const PICK_RADIUS = 12
   /** A finger is less precise than a mouse. */
   const TOUCH_PICK_RADIUS = 24
+  /** A note this close to a pinch keeps its place on screen (rather than its whole staff). */
+  const ANCHOR_RADIUS = 40
   let pointerType = 'mouse'
 
   /** The note or rest under the pointer, or the nearest one within PICK_RADIUS (glyphs are small). */
-  function pickNote(x: number, y: number, target: EventTarget | null): Element | undefined {
+  function pickNote(x: number, y: number, target: EventTarget | null, radius?: number): Element | undefined {
     const direct = target instanceof Element ? target.closest('g.note, g.rest') : null
     if (direct) return direct
     let best: { element: Element; distance: number } | undefined
@@ -103,8 +108,8 @@
       const dx = Math.max(box.left - x, 0, x - box.right)
       const dy = Math.max(box.top - y, 0, y - box.bottom)
       const distance = Math.hypot(dx, dy)
-      const radius = pointerType === 'touch' ? TOUCH_PICK_RADIUS : PICK_RADIUS
-      if (distance <= radius && (!best || distance < best.distance)) best = { element, distance }
+      const reach = radius ?? (pointerType === 'touch' ? TOUCH_PICK_RADIUS : PICK_RADIUS)
+      if (distance <= reach && (!best || distance < best.distance)) best = { element, distance }
     }
     return best?.element
   }
@@ -149,9 +154,9 @@
   /**
    * The element to keep in place across a zoom: the selection when it is on screen (so that it stays
    * visible), otherwise the staff of the measure at the given point (pinch, wheel) or in the middle of
-   * the visible part of the score (buttons).
+   * the visible part of the score (buttons). With pointFirst (a pinch), what is under the fingers wins.
    */
-  function findAnchor(point?: { x: number; y: number }): Anchor | undefined {
+  function findAnchor(point?: { x: number; y: number }, pointFirst = false): Anchor | undefined {
     const at = (target: Pick<Anchor, 'id' | 'staffIndex'>, x?: number, y?: number): Anchor | undefined => {
       const box = anchorElement(target)?.getBoundingClientRect()
       if (!box || box.width === 0 || box.height === 0) return undefined
@@ -162,13 +167,13 @@
       const fy = Math.min(1, Math.max(0, (y - box.top) / box.height))
       return { ...target, x: box.left + fx * box.width, y: box.top + fy * box.height, fx, fy }
     }
-    if (selection?.kind === 'notes') {
+    if (!pointFirst && selection?.kind === 'notes') {
       const id = selection.ids.find((id) => {
         const box = byId(id)?.getBoundingClientRect()
         return box && onScreen(box)
       })
       if (id) return at({ id })
-    } else if (selection?.kind === 'range') {
+    } else if (!pointFirst && selection?.kind === 'range') {
       const staffIndex = staffIds.indexOf(selection.staffId)
       for (let number = selection.from; number <= selection.to && staffIndex >= 0; number++) {
         const box = anchorElement({ id: measureIds[number - 1] ?? '', staffIndex })?.getBoundingClientRect()
@@ -182,7 +187,10 @@
       if (bottom <= top) return undefined
       point = { x: box.left + box.width / 2, y: (top + bottom) / 2 }
     }
-    // The staff nearest to the point, among the measures of the system under it.
+    // A note or rest close to the point: the most precise anchor.
+    const note = pickNote(point.x, point.y, null, ANCHOR_RADIUS)
+    if (note?.id) return at({ id: note.id }, point.x, point.y)
+    // Otherwise the staff nearest to the point, among the measures of the system under it.
     let best: { anchor: Pick<Anchor, 'id' | 'staffIndex'>; distance: number } | undefined
     for (const measure of container.querySelectorAll('g.measure')) {
       if (!measureIds.includes(measure.id)) continue
@@ -210,19 +218,25 @@
   }
 
   /** Applies a new zoom factor: the anchor is taken now, while the score shows what the person sees. */
-  function setZoom(next: number, point?: { x: number; y: number }): void {
+  function setZoom(next: number, point?: { x: number; y: number }, pointFirst = false): void {
     next = clampZoom(width, next)
     if (scaleFor(width, next) === scale) preview = undefined
-    else anchor = findAnchor(point)
+    else anchor = findAnchor(point, pointFirst)
     zoom = next
     saveZoom(next)
   }
 
-  /** Shows a pinch or wheel zoom at once, scaling the current pages around the point (CSS pixels). */
-  function showPreview(ratio: number, point: { x: number; y: number }): void {
+  /**
+   * Shows a pinch or wheel zoom at once: the current pages scaled around the starting point (CSS
+   * pixels), then moved by (dx, dy) so that the music stays under the fingers as they move.
+   */
+  function showPreview(ratio: number, point: { x: number; y: number }, dx = 0, dy = 0): void {
     const box = pagesElement?.getBoundingClientRect()
     if (!box) return
-    preview = { ratio, x: point.x - box.left, y: point.y - box.top }
+    // The origin is taken on the untransformed pages: undo the transform already shown.
+    const x = preview ? preview.x : point.x - box.left
+    const y = preview ? preview.y : point.y - box.top
+    preview = { ratio, x, y, dx, dy }
   }
 
   /** Bounds a pinch or wheel ratio so that the zoom stays within the scale limits. */
@@ -233,7 +247,8 @@
   // Pinch with two fingers: the browser does not zoom the page on the score (touch-action: pan-y);
   // the score is shown scaled during the gesture, then rendered again at the new size.
   const touches = new Map<number, { x: number; y: number }>()
-  let pinch: { distance: number; center: { x: number; y: number }; ratio: number } | undefined
+  let pinch:
+    { distance: number; start: { x: number; y: number }; center: { x: number; y: number }; ratio: number } | undefined
   /** Set from a pinch until every finger is lifted: no tap nor drag selection meanwhile. */
   let pinched = false
 
@@ -244,10 +259,16 @@
 
   function endPinch(): void {
     if (!pinch) return
-    const { ratio, center } = pinch
+    const { ratio, start, center } = pinch
     pinch = undefined
-    if (Math.abs(ratio - 1) < 0.02) preview = undefined
-    else setZoom(zoom * ratio, center)
+    if (Math.abs(ratio - 1) < 0.02 || scaleFor(width, clampZoom(width, zoom * ratio)) === scale) {
+      // No new size (a two-finger pan, or a zoom limit): scroll by what the fingers moved.
+      preview = undefined
+      if (wide) container.scrollBy(start.x - center.x, 0)
+      window.scrollBy(0, start.y - center.y)
+    }
+    // What is under the fingers now stays under them (the selection does not win over the gesture).
+    else setZoom(zoom * ratio, center, true)
   }
 
   // Ctrl+wheel (a trackpad pinch sends it) zooms the score instead of the page.
@@ -303,7 +324,9 @@
         drag = undefined
         pinched = true
         const [a, b] = [...touches.values()]
-        pinch = { distance: fingerDistance(), center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ratio: 1 }
+        const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        preview = undefined
+        pinch = { distance: fingerDistance(), start: center, center, ratio: 1 }
       }
       if (touches.size > 1) return
     }
@@ -315,8 +338,10 @@
   function onpointermove(event: PointerEvent): void {
     if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (pinch && touches.size >= 2) {
+      const [a, b] = [...touches.values()]
+      pinch.center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
       pinch.ratio = boundRatio(fingerDistance() / pinch.distance)
-      showPreview(pinch.ratio, pinch.center)
+      showPreview(pinch.ratio, pinch.start, pinch.center.x - pinch.start.x, pinch.center.y - pinch.start.y)
       return
     }
     if (!drag) return
@@ -414,7 +439,7 @@
     class:wide
     class:zooming={!!preview}
     data-testid="score"
-    data-scale={scale}
+    data-scale={renderedScale}
     bind:this={container}
     bind:clientWidth={width}
     {onclick}
@@ -431,7 +456,7 @@
       <div
         class="pages"
         bind:this={pagesElement}
-        style:transform={preview ? `scale(${preview.ratio})` : undefined}
+        style:transform={preview ? `translate(${preview.dx}px, ${preview.dy}px) scale(${preview.ratio})` : undefined}
         style:transform-origin={preview ? `${preview.x}px ${preview.y}px` : undefined}
       >
         {#each pages as page, index (index)}
