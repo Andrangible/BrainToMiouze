@@ -48,3 +48,23 @@ test('exports the MusicXML file', async ({ page }) => {
   const content = readFileSync(await download.path(), 'utf8')
   expect(content).toBe(toMusicXml(score))
 })
+
+test('dragging over measures selects them', async ({ page }) => {
+  await openTestScore(page)
+  const cellos = (measure: number) =>
+    page
+      .getByTestId('score')
+      .locator('g.measure')
+      .nth(measure - 1)
+      .locator('> g.staff')
+      .nth(2)
+  await expect(cellos(3)).toBeVisible({ timeout: 30_000 })
+  const start = (await cellos(1).boundingBox())!
+  const end = (await cellos(3).boundingBox())!
+  await page.mouse.move(start.x + 10, start.y + start.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect(page.getByTestId('selection')).toContainText('Violoncelles, mesures 1–3')
+  await expect(page.locator('g.selected-range')).toHaveCount(3)
+})

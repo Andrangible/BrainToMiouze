@@ -10,29 +10,52 @@
     /** Entry that the undo button undoes. */
     undoableId?: number
     onUndo: () => void
+    /** Phone layout: a drawer above the command bar, showing the last entry until it is expanded. */
+    compact?: boolean
   }
 
-  let { items, pending, undoableId, onUndo }: Props = $props()
+  let { items, pending, undoableId, onUndo, compact = false }: Props = $props()
   let list: HTMLOListElement | undefined = $state()
+  let expanded = $state(false)
+
+  const collapsed = $derived(compact && !expanded)
+  /** Collapsed drawer: the command being run, or else the last entry. */
+  const shown = $derived(collapsed ? (pending ? [] : items.slice(-1)) : items)
 
   // Keep the latest entry in view.
   $effect(() => {
     void items.length
     void pending?.calls.length
     void pending?.question
+    void expanded
     if (list) list.scrollTop = list.scrollHeight
   })
 
   const describeCall = (call: ToolCallLog) => `${call.name} ${JSON.stringify(call.input)}`
 </script>
 
-<aside class="history" aria-label="Historique des commandes">
-  <h2>Historique</h2>
+<aside class="history" class:compact class:expanded aria-label="Historique des commandes">
+  {#if compact}
+    <h2>
+      <button
+        type="button"
+        class="toggle"
+        aria-expanded={expanded}
+        data-testid="history-toggle"
+        onclick={() => (expanded = !expanded)}
+      >
+        Historique{items.length > 0 ? ` (${items.length})` : ''}
+        <span aria-hidden="true">{expanded ? '▾' : '▴'}</span>
+      </button>
+    </h2>
+  {:else}
+    <h2>Historique</h2>
+  {/if}
   {#if items.length === 0 && !pending}
-    <p class="empty">Les commandes et les résumés de l’agent s’afficheront ici.</p>
+    {#if !compact}<p class="empty">Les commandes et les résumés de l’agent s’afficheront ici.</p>{/if}
   {:else}
     <ol bind:this={list}>
-      {#each items as item (item.id)}
+      {#each shown as item (item.id)}
         <li class="{item.status} {item.kind}" data-testid="history-item">
           <p class="command">
             {item.command}
@@ -107,6 +130,40 @@
     padding: 10px 14px;
     font-size: 0.95rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .compact h2 {
+    padding: 0;
+  }
+
+  .toggle {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 14px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .compact {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+  }
+
+  .compact ol {
+    max-height: 28dvh;
+  }
+
+  .compact.expanded ol {
+    max-height: 60dvh;
   }
 
   .empty {

@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
   import { referenceProvider } from './agent/providers/scripted'
+  import { ScorePlayer } from './audio/player'
   import { CORPUS } from './corpus/commands'
   import { createEmptyScore } from './engine/empty'
+  import { clampTempo, performScore, toMidi, toSeconds } from './engine/export/midi'
   import { toMusicXml } from './engine/export/musicxml'
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { Score } from './engine/model/types'
@@ -22,12 +25,14 @@
   } from './session/session'
   import { clearSession, loadSession, saveSession } from './storage/db'
   import CommandBar from './ui/CommandBar.svelte'
+  import { exportMusicXml } from './ui/exportFile'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand } from './ui/pending'
+  import { loadTempo, saveTempo, soundingIds, startMeasure, type TimedCue, timedCues } from './ui/playback'
   import ScoreView from './ui/ScoreView.svelte'
   import SettingsDialog from './ui/SettingsDialog.svelte'
   import { loadSettings, saveSettings, settingsFor, type StoredSettings } from './ui/settings'
-  import Toolbar from './ui/Toolbar.svelte'
+  import Toolbar, { type PlaybackState } from './ui/Toolbar.svelte'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
@@ -38,6 +43,17 @@
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
   let controller: AbortController | undefined
+
+  /** Phone or narrow window: the history becomes a drawer above the command bar. */
+  const narrow = new MediaQuery('max-width: 900px')
+  const compact = $derived(narrow.current)
+
+  const player = new ScorePlayer()
+  let playback = $state<PlaybackState>('stopped')
+  let playbackError = $state<string | undefined>()
+  let tempo = $state(loadTempo())
+  let playingIds = $state<string[]>([])
+  let followFrame = 0
 
   const score = $derived(session.score)
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
@@ -53,6 +69,7 @@
         : `Agent : ${PROVIDER_LABELS[settings.kind]}${settings.model ? ` · ${settings.model}` : ''}`,
   )
   const undoableId = $derived(session.undoStack.at(-1)?.entryId)
+  const firstMeasure = $derived(startMeasure(score, selection))
   const selectionLabel = $derived.by(() => {
     if (!selection) return undefined
     if (selection.kind === 'notes') {
@@ -135,9 +152,61 @@
   function replaceScore(next: Score): void {
     if (session.entries.length > 0 && !confirm('Remplacer la partition ? L’historique des commandes sera effacé.'))
       return
+    stopPlayback()
     selection = undefined
     session = newSession(next)
     void clearSession()
+  }
+
+  async function togglePlayback(): Promise<void> {
+    if (playback !== 'stopped') {
+      stopPlayback()
+      return
+    }
+    const current = session.score
+    const performance = performScore(current, { tempo })
+    const from = toSeconds(performance.measureStarts[firstMeasure] ?? performance.length, tempo)
+    playback = 'loading'
+    playbackError = undefined
+    try {
+      const started = await player.play(toMidi(current, { tempo }), { from, onEnded: stopPlayback })
+      if (!started) return
+      playback = 'playing'
+      follow(timedCues(performance.cues, tempo))
+    } catch (error) {
+      playbackError = `Écoute impossible : ${error instanceof Error ? error.message : String(error)}`
+      stopPlayback()
+    }
+  }
+
+  function stopPlayback(): void {
+    player.stop()
+    cancelAnimationFrame(followFrame)
+    playback = 'stopped'
+    playingIds = []
+  }
+
+  /** Highlights the sounding notes on the score while it plays. */
+  function follow(cues: TimedCue[]): void {
+    const step = () => {
+      const time = player.position()
+      if (time !== undefined) {
+        const ids = soundingIds(cues, time)
+        if (ids.join() !== playingIds.join()) playingIds = ids
+      }
+      followFrame = requestAnimationFrame(step)
+    }
+    cancelAnimationFrame(followFrame)
+    followFrame = requestAnimationFrame(step)
+  }
+
+  function setTempo(value: number): void {
+    tempo = clampTempo(value)
+    saveTempo(tempo)
+  }
+
+  function exportScore(): void {
+    void exportMusicXml(score.title, musicXml)
   }
 
   function saveAgentSettings(next: StoredSettings): void {
@@ -160,15 +229,21 @@
 
 <svelte:window {onkeydown} />
 
-<div class="app">
+<div class="app" class:compact>
   <Toolbar
     title={score.title}
-    {musicXml}
     {agentLabel}
     agentReady={!problem}
     busy={!!pending}
+    canExport={!!musicXml}
     canUndo={canUndo(session)}
     canRedo={canRedo(session)}
+    {playback}
+    {tempo}
+    playFrom={firstMeasure > 0 ? `mesure ${firstMeasure + 1}` : undefined}
+    onPlay={togglePlayback}
+    onTempo={setTempo}
+    onExport={exportScore}
     onUndo={() => update(undo(session))}
     onRedo={() => update(redo(session))}
     onNewScore={() => replaceScore(createEmptyScore())}
@@ -178,7 +253,14 @@
   <main>
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
-        <ScoreView {musicXml} bind:selection highlightIds={session.lastChangedIds} {measureIds} {staffIds} />
+        <ScoreView
+          {musicXml}
+          bind:selection
+          highlightIds={session.lastChangedIds}
+          {measureIds}
+          {staffIds}
+          {playingIds}
+        />
       {:else}
         <div class="empty-score" data-testid="empty-score">
           <p><strong>La partition est vide.</strong></p>
@@ -195,16 +277,23 @@
         </div>
       {/if}
     </section>
-    <HistoryPanel items={session.entries} {pending} {undoableId} onUndo={() => update(undo(session))} />
+    {#if !compact}
+      <HistoryPanel items={session.entries} {pending} {undoableId} onUndo={() => update(undo(session))} />
+    {/if}
   </main>
-  <CommandBar
-    busy={!!pending}
-    selection={selectionLabel}
-    notice={problem}
-    onSubmit={submit}
-    onStop={() => controller?.abort()}
-    onClearSelection={() => (selection = undefined)}
-  />
+  <div class="dock">
+    {#if compact}
+      <HistoryPanel items={session.entries} {pending} {undoableId} onUndo={() => update(undo(session))} compact />
+    {/if}
+    <CommandBar
+      busy={!!pending}
+      selection={selectionLabel}
+      notice={playbackError ?? problem}
+      onSubmit={submit}
+      onStop={() => controller?.abort()}
+      onClearSelection={() => (selection = undefined)}
+    />
+  </div>
 </div>
 
 <SettingsDialog open={settingsOpen} {stored} onSave={saveAgentSettings} onClose={() => (settingsOpen = false)} />
@@ -232,15 +321,16 @@
     max-height: calc(100dvh - 200px);
   }
 
-  @media (max-width: 900px) {
-    main {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--bg);
+  }
 
-    main > :global(.history) {
-      position: static;
-      max-height: 50vh;
-    }
+  .compact main {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px;
   }
 
   .empty-score {

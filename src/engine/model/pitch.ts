@@ -44,6 +44,13 @@ export function diatonicStepAbove(pitch: Pitch, fifths: number): Pitch {
   return { step, alter: keyAlter(fifths, step), octave: index === 6 ? pitch.octave + 1 : pitch.octave }
 }
 
+/** The pitch one diatonic step below, with the alteration given by the key signature. */
+export function diatonicStepBelow(pitch: Pitch, fifths: number): Pitch {
+  const index = STEPS.indexOf(pitch.step)
+  const step = STEPS[(index + 6) % 7]
+  return { step, alter: keyAlter(fifths, step), octave: index === 0 ? pitch.octave - 1 : pitch.octave }
+}
+
 export function transposeOctaves(pitch: Pitch, octaves: number): Pitch {
   return { ...pitch, octave: pitch.octave + octaves }
 }

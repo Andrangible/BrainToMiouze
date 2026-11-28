@@ -5,3 +5,4 @@ tools/musicxml-xsd/
 dist/
 test-results/
 playwright-report/
+docs/corpus-runs/
