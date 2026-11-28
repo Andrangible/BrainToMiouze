@@ -56,11 +56,11 @@ const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 test.describe('on an Android phone', () => {
   test.use(pixel)
 
-  test('a finger selects a note even a little off, and the score can still be pinch-zoomed', async ({ page }) => {
+  test('a finger selects a note even a little off; a pinch is left to the score (zoom.spec.ts)', async ({ page }) => {
     await page.goto('/')
     await openTestScore(page)
     const score = page.getByTestId('score')
-    await expect(score).toHaveCSS('touch-action', 'pan-y pinch-zoom')
+    await expect(score).toHaveCSS('touch-action', 'pan-y')
     const head = score.locator('g.note .notehead').first()
     await head.waitFor({ timeout: 30_000 })
     const box = (await head.boundingBox())!

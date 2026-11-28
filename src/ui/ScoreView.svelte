@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { renderMusicXml } from '../render/verovio'
+  import { tick } from 'svelte'
+  import { isWiderThan, renderMusicXml } from '../render/verovio'
   import type { UISelection } from '../session/session'
+  import { canStep, clampZoom, effectiveZoom, loadZoom, saveZoom, scaleFor, stepZoom } from './zoom'
 
   interface Props {
     musicXml: string
@@ -16,24 +18,45 @@
   let { musicXml, selection = $bindable(), highlightIds = [], measureIds, staffIds }: Props = $props()
 
   let container: HTMLDivElement
+  let pagesElement = $state<HTMLDivElement>()
   let width = $state(0)
   let pages = $state<string[]>([])
   let error = $state<string | undefined>()
 
-  // Re-render when the score or the available width changes (debounced while resizing).
+  // Zoom of the score only (the page keeps its size): a factor of the device's default scale, kept
+  // in this browser. Each change renders the score again with Verovio, which reflows the measures.
+  let zoom = $state(loadZoom())
+  const scale = $derived(scaleFor(width, zoom))
+  const zoomPercent = $derived(Math.round(effectiveZoom(width, zoom) * 100))
+  /** Zoomed in past the narrowest page: the score scrolls sideways. */
+  const wide = $derived(width > 0 && isWiderThan(width, scale))
+  /** Pinch or Ctrl+wheel in progress: the current pages are scaled by CSS until the new rendering is ready. */
+  let preview = $state<{ ratio: number; x: number; y: number } | undefined>()
+  /** What stays in place on screen across a zoom: a note, or a staff of a measure, and its position. */
+  let anchor: Anchor | undefined
+  let generation = 0
+
+  // Re-render when the score, the available width or the zoom changes (debounced while resizing).
   $effect(() => {
     const xml = musicXml
     const available = width
+    const currentScale = scale
     if (available <= 0) return
     const timer = setTimeout(() => {
-      // Phones: a larger zoom (fewer measures per line) keeps notes big enough for a finger.
-      renderMusicXml(xml, { width: available, scale: available < 600 ? 55 : 40 })
-        .then((result) => {
+      const current = ++generation
+      renderMusicXml(xml, { width: available, scale: currentScale })
+        .then(async (result) => {
+          if (current !== generation) return
           pages = result
           error = undefined
+          preview = undefined
+          await tick()
+          restoreAnchor()
         })
         .catch((reason: unknown) => {
+          if (current !== generation) return
           error = reason instanceof Error ? reason.message : String(reason)
+          preview = undefined
         })
     }, 120)
     return () => clearTimeout(timer)
@@ -103,18 +126,199 @@
     return undefined
   }
 
+  interface Anchor {
+    /** A note or rest id, or a measure id with the staff's rank in it. */
+    id: string
+    staffIndex?: number
+    /** Screen point that keeps showing the same place of the element: (fx, fy) of its box. */
+    x: number
+    y: number
+    fx: number
+    fy: number
+  }
+
+  function anchorElement(anchor: Pick<Anchor, 'id' | 'staffIndex'>): Element | undefined {
+    const element = byId(anchor.id) ?? undefined
+    return element && anchor.staffIndex !== undefined ? staffGroups(element)[anchor.staffIndex] : element
+  }
+
+  function onScreen(box: DOMRect): boolean {
+    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+  }
+
+  /**
+   * The element to keep in place across a zoom: the selection when it is on screen (so that it stays
+   * visible), otherwise the staff of the measure at the given point (pinch, wheel) or in the middle of
+   * the visible part of the score (buttons).
+   */
+  function findAnchor(point?: { x: number; y: number }): Anchor | undefined {
+    const at = (target: Pick<Anchor, 'id' | 'staffIndex'>, x?: number, y?: number): Anchor | undefined => {
+      const box = anchorElement(target)?.getBoundingClientRect()
+      if (!box || box.width === 0 || box.height === 0) return undefined
+      x ??= box.left + box.width / 2
+      y ??= box.top + box.height / 2
+      // A point beside the element (a pinch in the blank below a zoomed-out score) keeps its nearest edge.
+      const fx = Math.min(1, Math.max(0, (x - box.left) / box.width))
+      const fy = Math.min(1, Math.max(0, (y - box.top) / box.height))
+      return { ...target, x: box.left + fx * box.width, y: box.top + fy * box.height, fx, fy }
+    }
+    if (selection?.kind === 'notes') {
+      const id = selection.ids.find((id) => {
+        const box = byId(id)?.getBoundingClientRect()
+        return box && onScreen(box)
+      })
+      if (id) return at({ id })
+    } else if (selection?.kind === 'range') {
+      const staffIndex = staffIds.indexOf(selection.staffId)
+      for (let number = selection.from; number <= selection.to && staffIndex >= 0; number++) {
+        const box = anchorElement({ id: measureIds[number - 1] ?? '', staffIndex })?.getBoundingClientRect()
+        if (box && onScreen(box)) return at({ id: measureIds[number - 1], staffIndex })
+      }
+    }
+    if (!point) {
+      const box = container.getBoundingClientRect()
+      const top = Math.max(box.top, 0)
+      const bottom = Math.min(box.bottom, innerHeight)
+      if (bottom <= top) return undefined
+      point = { x: box.left + box.width / 2, y: (top + bottom) / 2 }
+    }
+    // The staff nearest to the point, among the measures of the system under it.
+    let best: { anchor: Pick<Anchor, 'id' | 'staffIndex'>; distance: number } | undefined
+    for (const measure of container.querySelectorAll('g.measure')) {
+      if (!measureIds.includes(measure.id)) continue
+      for (const [staffIndex, group] of staffGroups(measure).entries()) {
+        const box = group.getBoundingClientRect()
+        const dx = Math.max(box.left - point.x, 0, point.x - box.right)
+        const dy = Math.max(box.top - point.y, 0, point.y - box.bottom)
+        const distance = Math.hypot(dx, dy)
+        if (!best || distance < best.distance) best = { anchor: { id: measure.id, staffIndex }, distance }
+      }
+    }
+    return best && at(best.anchor, point.x, point.y)
+  }
+
+  /** After a zoom, scrolls so that the anchor is back where it was on screen. */
+  function restoreAnchor(): void {
+    const target = anchor
+    anchor = undefined
+    const box = target && anchorElement(target)?.getBoundingClientRect()
+    if (!target || !box) return
+    const dx = box.left + target.fx * box.width - target.x
+    const dy = box.top + target.fy * box.height - target.y
+    if (Math.abs(dx) >= 1) container.scrollBy(dx, 0)
+    if (Math.abs(dy) >= 1) window.scrollBy(0, dy)
+  }
+
+  /** Applies a new zoom factor: the anchor is taken now, while the score shows what the person sees. */
+  function setZoom(next: number, point?: { x: number; y: number }): void {
+    next = clampZoom(width, next)
+    if (scaleFor(width, next) === scale) preview = undefined
+    else anchor = findAnchor(point)
+    zoom = next
+    saveZoom(next)
+  }
+
+  /** Shows a pinch or wheel zoom at once, scaling the current pages around the point (CSS pixels). */
+  function showPreview(ratio: number, point: { x: number; y: number }): void {
+    const box = pagesElement?.getBoundingClientRect()
+    if (!box) return
+    preview = { ratio, x: point.x - box.left, y: point.y - box.top }
+  }
+
+  /** Bounds a pinch or wheel ratio so that the zoom stays within the scale limits. */
+  function boundRatio(ratio: number): number {
+    return clampZoom(width, zoom * ratio) / zoom
+  }
+
+  // Pinch with two fingers: the browser does not zoom the page on the score (touch-action: pan-y);
+  // the score is shown scaled during the gesture, then rendered again at the new size.
+  const touches = new Map<number, { x: number; y: number }>()
+  let pinch: { distance: number; center: { x: number; y: number }; ratio: number } | undefined
+  /** Set from a pinch until every finger is lifted: no tap nor drag selection meanwhile. */
+  let pinched = false
+
+  function fingerDistance(): number {
+    const [a, b] = [...touches.values()]
+    return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+  }
+
+  function endPinch(): void {
+    if (!pinch) return
+    const { ratio, center } = pinch
+    pinch = undefined
+    if (Math.abs(ratio - 1) < 0.02) preview = undefined
+    else setZoom(zoom * ratio, center)
+  }
+
+  // Ctrl+wheel (a trackpad pinch sends it) zooms the score instead of the page.
+  let wheel: { ratio: number; point: { x: number; y: number }; timer?: ReturnType<typeof setTimeout> } | undefined
+
+  function onwheel(event: WheelEvent): void {
+    if (!event.ctrlKey) return
+    event.preventDefault()
+    const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY
+    wheel ??= { ratio: 1, point: { x: event.clientX, y: event.clientY } }
+    wheel.ratio = boundRatio(wheel.ratio * Math.exp(-delta / 400))
+    showPreview(wheel.ratio, wheel.point)
+    clearTimeout(wheel.timer)
+    wheel.timer = setTimeout(() => {
+      if (!wheel) return
+      const { ratio, point } = wheel
+      wheel = undefined
+      setZoom(zoom * ratio, point)
+    }, 250)
+  }
+
+  // Non-passive listeners: they cancel the browser's own scrolling and zooming during a pinch on the
+  // score (a scroll would cancel the pointers), and the page zoom on Ctrl+wheel.
+  $effect(() => {
+    const element = container
+    const stopMultiTouch = (event: TouchEvent) => {
+      if (event.touches.length > 1 && event.cancelable) event.preventDefault()
+    }
+    // Safari's own pinch events.
+    const stopGesture = (event: Event) => event.preventDefault()
+    element.addEventListener('touchmove', stopMultiTouch, { passive: false })
+    element.addEventListener('wheel', onwheel, { passive: false })
+    element.addEventListener('gesturestart', stopGesture)
+    element.addEventListener('gesturechange', stopGesture)
+    return () => {
+      element.removeEventListener('touchmove', stopMultiTouch)
+      element.removeEventListener('wheel', onwheel)
+      element.removeEventListener('gesturestart', stopGesture)
+      element.removeEventListener('gesturechange', stopGesture)
+    }
+  })
+
   // Dragging across measures of one staff selects them (mouse, finger or pen). The score keeps
-  // vertical scrolling and pinch-zoom on touch screens (touch-action), so a drag is mostly horizontal.
+  // vertical scrolling on touch screens (touch-action), so a drag is mostly horizontal.
   let drag: { staffId: string; from: number; moved: boolean } | undefined
 
   function onpointerdown(event: PointerEvent): void {
     pointerType = event.pointerType
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2) {
+        // A second finger: a pinch, not a selection.
+        drag = undefined
+        pinched = true
+        const [a, b] = [...touches.values()]
+        pinch = { distance: fingerDistance(), center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ratio: 1 }
+      }
+      if (touches.size > 1) return
+    }
     if (event.button !== 0 || pickNote(event.clientX, event.clientY, event.target)) return
     const hit = pickMeasure(event.clientX, event.clientY)
     drag = hit ? { staffId: hit.staffId, from: hit.number, moved: false } : undefined
   }
 
   function onpointermove(event: PointerEvent): void {
+    if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (pinch && touches.size >= 2) {
+      pinch.ratio = boundRatio(fingerDistance() / pinch.distance)
+      showPreview(pinch.ratio, pinch.center)
+      return
+    }
     if (!drag) return
     const hit = pickMeasure(event.clientX, event.clientY)
     if (!hit || hit.staffId !== drag.staffId || (hit.number === drag.from && !drag.moved)) return
@@ -127,14 +331,28 @@
     }
   }
 
-  function onpointerup(): void {
+  function onpointerup(event: PointerEvent): void {
+    touches.delete(event.pointerId)
+    if (pinch && touches.size < 2) endPinch()
+    if (pinched) {
+      // The click that may follow the last finger of a pinch selects nothing.
+      if (touches.size === 0) setTimeout(() => (pinched = false))
+      return
+    }
     // The click that follows a drag must not replace the dragged range.
     if (drag?.moved) setTimeout(() => (drag = undefined))
     else drag = undefined
   }
 
+  function onpointercancel(event: PointerEvent): void {
+    touches.delete(event.pointerId)
+    if (pinch && touches.size < 2) endPinch()
+    if (touches.size === 0) pinched = false
+    drag = undefined
+  }
+
   function onclick(event: MouseEvent): void {
-    if (drag?.moved) return
+    if (drag?.moved || pinched) return
     const note = pickNote(event.clientX, event.clientY, event.target)
     if (note?.id) {
       const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
@@ -154,44 +372,156 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="score-view"
-  data-testid="score"
-  bind:this={container}
-  bind:clientWidth={width}
-  {onclick}
-  {onpointerdown}
-  {onpointermove}
-  {onpointerup}
-  onpointercancel={() => (drag = undefined)}
->
-  {#if error}
-    <p class="message">Erreur de rendu : {error}</p>
-  {:else if pages.length === 0}
-    <p class="message">Chargement de Verovio…</p>
-  {:else}
-    {#each pages as page, index (index)}
-      <div class="page">{@html page}</div>
-    {/each}
-  {/if}
+<div class="score-frame">
+  <!-- Zoom buttons: above the score, then at the top of the screen while the page scrolls. -->
+  <div class="zoom-bar">
+    <div class="zoom" role="group" aria-label="Zoom de la partition">
+      <button
+        type="button"
+        aria-label="Dézoomer la partition"
+        title="Dézoomer (Ctrl+molette, ou pincer)"
+        disabled={!canStep(width, zoom, -1)}
+        onclick={() => setZoom(stepZoom(width, zoom, -1))}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 11h14v2H5z" /></svg>
+      </button>
+      <button
+        type="button"
+        class="level"
+        data-testid="zoom-level"
+        aria-label="Taille par défaut ({zoomPercent} %)"
+        title="Taille par défaut"
+        onclick={() => setZoom(1)}
+      >
+        {zoomPercent} %
+      </button>
+      <button
+        type="button"
+        aria-label="Zoomer la partition"
+        title="Zoomer (Ctrl+molette, ou écarter deux doigts)"
+        disabled={!canStep(width, zoom, 1)}
+        onclick={() => setZoom(stepZoom(width, zoom, 1))}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" />
+        </svg>
+      </button>
+    </div>
+  </div>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div
+    class="score-view"
+    class:wide
+    class:zooming={!!preview}
+    data-testid="score"
+    data-scale={scale}
+    bind:this={container}
+    bind:clientWidth={width}
+    {onclick}
+    {onpointerdown}
+    {onpointermove}
+    {onpointerup}
+    {onpointercancel}
+  >
+    {#if error}
+      <p class="message">Erreur de rendu : {error}</p>
+    {:else if pages.length === 0}
+      <p class="message">Chargement de Verovio…</p>
+    {:else}
+      <div
+        class="pages"
+        bind:this={pagesElement}
+        style:transform={preview ? `scale(${preview.ratio})` : undefined}
+        style:transform-origin={preview ? `${preview.x}px ${preview.y}px` : undefined}
+      >
+        {#each pages as page, index (index)}
+          <div class="page">{@html page}</div>
+        {/each}
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
+  .zoom-bar {
+    position: sticky;
+    top: 6px;
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 6px;
+    pointer-events: none;
+  }
+
+  .zoom {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--panel);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
+    overflow: hidden;
+    pointer-events: auto;
+  }
+
+  .zoom button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 30px;
+    padding: 0 6px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    fill: currentColor;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .zoom button.level {
+    min-width: 52px;
+    color: var(--muted);
+  }
+
+  .zoom button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /*
+   * Vertical scrolling stays with the browser; a pinch zooms the score, not the page. A score wider
+   * than the screen (zoomed in on a phone) also scrolls sideways under the finger.
+   */
   .score-view {
-    touch-action: pan-y pinch-zoom;
+    touch-action: pan-y;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
-    min-height: 200px;
+    /* A zoomed-out score stays a large target for a pinch (elsewhere, the browser zooms the page). */
+    min-height: max(200px, 50dvh);
     overflow-x: auto;
     color: #000;
+  }
+
+  .score-view.wide {
+    touch-action: pan-x pan-y;
+  }
+
+  /* During a pinch, the scaled pages must not add scrollbars. */
+  .score-view.zooming {
+    overflow: hidden;
   }
 
   .page :global(svg) {
     display: block;
     max-width: 100%;
     height: auto;
+  }
+
+  .score-view.wide .page :global(svg) {
+    max-width: none;
   }
 
   .score-view :global(g.note),
