@@ -44,7 +44,7 @@
   const current = $derived(draft.byKind[draft.active])
   const help = $derived(
     draft.active === 'claude'
-      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Opus 5.5.'
+      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Haiku 5.5, le plus rapide et le moins cher ; Opus 5.5 pour les demandes difficiles.'
       : OPENAI_PRESETS[draft.active].help,
   )
 

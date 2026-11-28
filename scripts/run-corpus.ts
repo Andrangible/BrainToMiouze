@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { addUsage, EMPTY_USAGE, type LLMProvider, type TokenUsage } from '../src/agent/provider'
-import type { ClaudeEffort } from '../src/agent/providers/claude'
+import { CLAUDE_MODELS, type ClaudeEffort } from '../src/agent/providers/claude'
 import { availableModels, createProvider, type ProviderKind, type ProviderSettings } from '../src/agent/providers/index'
 import { CORPUS } from '../src/corpus/commands'
 import { type CorpusProgress, type CorpusResult, runCorpus } from '../src/corpus/run'
@@ -22,7 +22,7 @@ import { toMusicXml } from '../src/engine/export/musicxml'
 
 const { values } = parseArgs({
   options: {
-    provider: { type: 'string', default: 'gemini' },
+    provider: { type: 'string', default: 'claude' },
     model: { type: 'string', default: '' },
     'base-url': { type: 'string', default: '' },
     effort: { type: 'string', default: 'medium' },
@@ -74,7 +74,7 @@ if (values['list-models']) {
   process.exit(0)
 }
 
-const model = settings.model || (kind === 'claude' ? 'claude-opus-5-5' : '')
+const model = settings.model || (kind === 'claude' ? CLAUDE_MODELS[0] : '')
 const prices = kind === 'claude' ? CLAUDE_PRICES[model] : undefined
 const cost = (usage: TokenUsage) =>
   prices

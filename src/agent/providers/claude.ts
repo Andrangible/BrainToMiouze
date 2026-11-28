@@ -12,7 +12,8 @@ import {
   type StopReason,
 } from '../provider'
 
-export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const
+/** The first one is the default: Haiku 5.5 passes the corpus for about 2 cents a run (Opus 5.5: 55 cents). */
+export const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] as const
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
 

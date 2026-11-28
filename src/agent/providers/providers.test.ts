@@ -264,7 +264,10 @@ describe('OpenAI-compatible adapter (Gemini preset)', () => {
 
   it('lists models without the "models/" prefix', async () => {
     const { fn, captured } = fakeFetch([[200, { data: [{ id: 'models/gemini-b' }, { id: 'models/gemini-a' }] }]])
-    expect(await availableModels({ ...DEFAULT_SETTINGS, apiKey: 'k' }, fn)).toEqual(['gemini-a', 'gemini-b'])
+    expect(await availableModels({ ...DEFAULT_SETTINGS, kind: 'gemini', apiKey: 'k' }, fn)).toEqual([
+      'gemini-a',
+      'gemini-b',
+    ])
     expect(captured[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/models')
   })
 })
@@ -290,7 +293,7 @@ describe('Claude adapter', () => {
         },
       ],
     ])
-    const provider = new ClaudeProvider({ apiKey: 'sk-test', fetch: fn })
+    const provider = new ClaudeProvider({ apiKey: 'sk-test', model: 'claude-opus-5-5', fetch: fn })
     const response = await provider.send(request)
     expect(response).toMatchObject({
       text: 'Je corrige.',
@@ -379,14 +382,16 @@ describe('Claude adapter', () => {
 
 describe('provider settings', () => {
   it('explains what is missing', () => {
-    expect(settingsProblem(DEFAULT_SETTINGS)).toMatch(/clé API Gemini/)
+    // Claude Haiku 5.5 is the default.
+    expect(settingsProblem(DEFAULT_SETTINGS)).toMatch(/clé API Claude/)
+    expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'gemini' })).toMatch(/clé API Gemini/)
     expect(settingsProblem({ ...DEFAULT_SETTINGS, apiKey: 'k' })).toBeUndefined()
     expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'openai' })).toMatch(/modèle/)
     expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'ollama' })).toBeUndefined()
     expect(() => createProvider(DEFAULT_SETTINGS)).toThrow(/clé API/)
-    expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'claude', apiKey: 'k' }).label).toBe('Claude · claude-opus-5-5')
+    expect(createProvider({ ...DEFAULT_SETTINGS, apiKey: 'k' }).label).toBe('Claude · claude-haiku-5-5')
     expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'ollama' }).label).toBe('Ollama (local) · gemma4:e4b')
-    expect(createProvider({ ...DEFAULT_SETTINGS, apiKey: 'k' }).label).toBe(
+    expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'gemini', apiKey: 'k' }).label).toBe(
       'Gemini (Google AI Studio) · gemini-3.5-flash',
     )
   })

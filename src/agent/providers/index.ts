@@ -7,7 +7,7 @@ export type ProviderKind = 'gemini' | 'ollama' | 'openai' | 'claude'
 export interface ProviderSettings {
   kind: ProviderKind
   apiKey: string
-  /** Empty: the provider's default (Claude Opus 5.5, Ollama's preset model). */
+  /** Empty: the provider's default (Claude Haiku 5.5, Ollama's preset model). */
   model: string
   /** OpenAI-compatible providers only; empty means the preset URL. */
   baseUrl: string
@@ -16,7 +16,7 @@ export interface ProviderSettings {
 }
 
 export const DEFAULT_SETTINGS: ProviderSettings = {
-  kind: 'gemini',
+  kind: 'claude',
   apiKey: '',
   model: '',
   baseUrl: '',
