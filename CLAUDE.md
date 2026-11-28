@@ -410,7 +410,7 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 - **Jalon 4 implémenté** (28 nov. 2026), à valider sur téléphone :
   - **Écoute de contrôle** : « ▶ Écouter » joue la partition depuis la mesure sélectionnée, sinon depuis le début (`src/playback/`). Notes liées fusionnées, n-olets exacts, nuances en vélocité, staccato raccourci, tempo ♩ = 90. Sons General MIDI FluidR3 chargés par `smplr` depuis gleitz.github.io à la première écoute (le conteneur de développement n'y a pas accès : testé avec un lecteur simulé, `?player=fake`).
   - **PWA** : manifeste, icônes, service worker écrit à la main (`public/sw.js`) : pages d'abord par le réseau, fichiers du build (`precache.json`, listé par un petit plugin Vite) et sons d'abord par le cache, appels d'API jamais mis en cache. Testé : le build ouvert une fois s'affiche hors ligne, Verovio compris.
-  - **Tactile et téléphone** : glisser sur des mesures d'une portée les sélectionne (la partition défile toujours verticalement) ; sur téléphone, « Exporter » passe par le partage du système pour ouvrir le fichier dans MuseScore, l'historique montre la dernière commande et se déplie, la barre d'outils tient sur une ligne qui défile.
+  - **Tactile et téléphone** : glisser sur des mesures d'une portée les sélectionne (la partition défile toujours verticalement) ; sur téléphone, « Exporter » passe par le partage du système pour ouvrir le fichier dans MuseScore, l'historique montre la dernière commande et se déplie, la barre d'outils tient sur une seule ligne sans défilement : icônes pour annuler, rétablir, écouter, exporter (avec nom accessible et infobulle), ⚙ pour l'agent sur téléphone, et « ⋯ » pour « Nouvelle partition » et « Partition de test ».
 
 **Prochaine session**
 

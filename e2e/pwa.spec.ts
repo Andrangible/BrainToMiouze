@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openTestScore } from './helpers'
 import { PREVIEW_URL } from '../playwright.config'
 
 test('the built app is installable and works offline once opened', async ({ page, context }) => {
@@ -13,7 +14,7 @@ test('the built app is installable and works offline once opened', async ({ page
 
   await context.setOffline(true)
   await page.reload()
-  await page.getByRole('button', { name: 'Partition de test' }).click()
+  await openTestScore(page)
   // Verovio (WebAssembly) comes from the cache too.
   await expect(page.getByTestId('score').locator('g.note').first()).toBeVisible({ timeout: 30_000 })
 })

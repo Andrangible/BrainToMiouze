@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { openTestScore } from './helpers'
 import { expect, type Page, test } from '@playwright/test'
 import { toMusicXml } from '../src/engine/export/musicxml'
 import { buildTestScore } from '../src/engine/fixtures/testScore'
@@ -8,20 +9,20 @@ const headIds = score.staves.flatMap((staff) =>
   staff.measures.flatMap((m) => m.events.flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
 )
 
-async function openTestScore(page: Page): Promise<void> {
+async function startWithTestScore(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('empty-score')).toBeVisible()
-  await page.getByRole('button', { name: 'Partition de test' }).click()
+  await openTestScore(page)
 }
 
 test('renders the test score with Verovio', async ({ page }) => {
-  await openTestScore(page)
+  await startWithTestScore(page)
   await expect(page.getByTestId('score').locator('g.note')).toHaveCount(headIds.length, { timeout: 30_000 })
   await expect(page.getByText('Violoncelles').first()).toBeVisible()
 })
 
 test('clicking a note selects it for the next command', async ({ page }) => {
-  await openTestScore(page)
+  await startWithTestScore(page)
   const firstFluteNote = headIds[0]
   const notehead = page.locator(`[id="${firstFluteNote}"] .notehead`)
   await expect(notehead).toBeVisible({ timeout: 30_000 })
@@ -41,7 +42,7 @@ test('clicking a note selects it for the next command', async ({ page }) => {
 })
 
 test('exports the MusicXML file', async ({ page }) => {
-  await openTestScore(page)
+  await startWithTestScore(page)
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Exporter MusicXML' }).click()
   const download = await downloadPromise
@@ -51,7 +52,7 @@ test('exports the MusicXML file', async ({ page }) => {
 })
 
 test('clicking a measure of the piano selects that hand', async ({ page }) => {
-  await openTestScore(page)
+  await startWithTestScore(page)
   // Staff groups of a measure, top to bottom: flute, piano right hand, piano left hand, violas, cellos.
   const leftHand = page.getByTestId('score').locator('g.measure').first().locator('> g.staff').nth(2)
   await leftHand.waitFor({ timeout: 30_000 })
