@@ -326,7 +326,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées trois fois de suite, sans un seul appel d'outil refusé, pour 0,41 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête : premier candidat pour le défaut. Claude Haiku 5.5 coûte 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 et écrit un français moins sûr. Gemma 4 en local reste à mesurer sur un passage complet.
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées sur six passages, sans un seul appel d'outil refusé, pour 0,41 à 0,43 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête ; avec le rappel de langue, tous ses résumés sont en français : premier candidat pour le défaut. Claude Haiku 5.5 coûte 30 à 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 sur l'un de ses deux passages et écrit un français moins soigné. Gemma 4 en local reste à mesurer sur un passage complet.
 
 ## Développement
 
@@ -366,15 +366,16 @@ Passages complets avec un seul modèle, Claude Opus 5.5 (effort `medium`, clé l
 | `2026-11-28-j3-claude-2` | 17 sur 17 | 35, médiane 2,3 s | 0,52 $ | Après la consigne de langue précisée dans le prompt : un seul résumé en anglais (15a, « Ajoute un hautbois »). Flûte en sol4, le sol le plus proche de do5 |
 | `2026-11-28-j3-claude-3` | 17 sur 17 | 34, médiane 2,2 s | 0,41 $ | Avec le cache des messages : −21 % ; plus aucun jeton d'entrée hors cache, l'écriture du cache devient le premier poste (0,22 $). Trois résumés en anglais (2, 3, 7) |
 | `2026-11-28-j3-haiku` (Haiku 5.5) | 16 sur 17 | 33, médiane 2 s | 0,012 $ | Commande 6 ratée : soufflet à l'intérieur de la mesure 2 au lieu de m. 1 → f en m. 2. Commande 15b : hautbois à l'unisson puis do6 à la place du do7, injouable (choix signalé). Résumés tous en français, mais moins soignés (« de la rien au temps 4 », « l'engin ») |
+| `2026-11-28-j3-claude-lang-1` à `-3` | 17 sur 17 (×3) | 34 à 35, médiane 1,8 à 2,1 s | 0,41 à 0,43 $ | Avec le rappel de langue après la commande et la vérification de langue du corpus : 0 résumé en anglais sur 48, contre 6 sur 48 lors des trois passages précédents |
+| `2026-11-28-j3-haiku-lang` (Haiku 5.5) | 17 sur 17 | 33, médiane 1,8 s | 0,013 $ | Commande 6 réussie cette fois : l'échec du passage précédent n'est pas systématique |
 
-Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Les quatre MusicXML finaux sont valides pour la XSD et le rendu Verovio correspond aux résultats attendus. **Reste à faire** : l'ouverture du MusicXML final dans MuseScore.
+Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Les MusicXML finaux sont tous valides pour la XSD et le rendu Verovio correspond aux résultats attendus. **Reste à faire** : l'ouverture du MusicXML final dans MuseScore.
 
 **Prochaine session**
 
 1. Faire ouvrir par André dans MuseScore Studio le MusicXML final du passage Claude : `docs/corpus-runs/2026-11-28-j3-claude-2/score.musicxml`. Points à regarder : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles.
 2. Si c'est bon, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
-3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des trois passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
-4. À corriger : la langue du résumé avec Opus 5.5 (1 à 3 résumés sur 16 en anglais selon les passages, malgré la consigne précisée ; aucun avec Haiku). Piste : rappeler la langue dans le message utilisateur, juste avant la commande, plutôt que seulement dans le prompt système, puis mesurer sur plusieurs passages (0,41 $ chacun).
+3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des six passages, à moins de vouloir d'abord mesurer Gemma 4 en local. Haiku 5.5 reste une piste pour les commandes simples (idée « modèle léger pour le simple » de l'architecture).
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
@@ -444,6 +445,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - `ask_user` est répondu par la personne dans l'historique ; dans les scripts, le modèle reçoit « pas de réponse » et termine par une question ou une proposition.
 - Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
+- Langue : tout ce que lit le modèle est en anglais (prompt, vue, résultats d'outils), sauf la commande. Le message utilisateur se termine donc par un rappel de langue (`LANGUAGE_REMINDER`, après la commande) ; avec la seule règle du prompt système, Opus 5.5 répondait en anglais à 1 à 3 commandes françaises sur 16. Le corpus compte un résumé ou une question en anglais comme un problème (`src/corpus/language.ts`, heuristique sur des mots fréquents).
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
 - Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, repli serveur `fallbacks: "default"` (sauf Haiku, qui n'en a pas), `baseURL` toujours explicite.
 - Cache de Claude, deux points : le prompt système (qui couvre aussi les outils, placés avant), commun à toutes les commandes ; et la fin des messages (`cache_control` au niveau de la requête), pour que chaque requête d'une commande relise la précédente en cache. Rien ne doit varier dans les outils ni dans le prompt système d'une requête à l'autre (date, ordre des outils…), sinon le cache saute.
