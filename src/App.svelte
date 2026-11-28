@@ -9,6 +9,7 @@
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { Score } from './engine/model/types'
   import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
+  import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
   import { describe, locate } from './engine/query'
   import {
@@ -209,7 +210,7 @@
 
   async function openChosenFile(file: File): Promise<void> {
     try {
-      const opened = await openFile(file)
+      const opened = await openFile(file, (bytes, name) => importScoreFile(bytes, name, browserParseXml))
       if (opened.kind === 'import') {
         openNewProject(opened.session)
         return
