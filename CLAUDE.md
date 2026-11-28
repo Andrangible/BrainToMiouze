@@ -407,7 +407,7 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 **Prochaine session**
 
-1. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. Reste le téléphone, qui demande une adresse HTTPS : publier la PWA (GitHub Pages par exemple, à décider avec André : le site serait public, sans clé).
+1. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. Reste le téléphone : l'application se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
 2. Suite du J4 : lecteur SoundFont, PWA installable, interface tactile (glisser pour sélectionner).
 3. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173.
 
@@ -434,7 +434,7 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
-| `npm run build` | Build statique dans `dist/` |
+| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) |
 
 **Arborescence**
 
