@@ -1,12 +1,19 @@
 <script lang="ts">
   import { renderMusicXml } from '../render/verovio'
+  import type { UISelection } from '../session/session'
 
   interface Props {
     musicXml: string
-    selectedId?: string
+    selection?: UISelection
+    /** Elements written or modified by the last command. */
+    highlightIds?: string[]
+    /** Id of each measure of the first staff, in order: Verovio keeps it on the measure group. */
+    measureIds: string[]
+    /** Staff ids from top to bottom, matching the order of the staff groups in each measure. */
+    staffIds: string[]
   }
 
-  let { musicXml, selectedId = $bindable() }: Props = $props()
+  let { musicXml, selection = $bindable(), highlightIds = [], measureIds, staffIds }: Props = $props()
 
   let container: HTMLDivElement
   let width = $state(0)
@@ -31,18 +38,36 @@
     return () => clearTimeout(timer)
   })
 
-  // Highlight the selected element after each render.
+  const byId = (id: string) => container.querySelector(`[id="${CSS.escape(id)}"]`)
+
+  /** Staff group of a measure for a staff index (Verovio writes one group per staff, in order). */
+  function staffGroups(measure: Element): Element[] {
+    return [...measure.children].filter((child) => child.classList.contains('staff'))
+  }
+
+  // Selection and last-change highlights, applied after each render.
   $effect(() => {
     void pages
-    container.querySelectorAll('.selected').forEach((element) => element.classList.remove('selected'))
-    if (selectedId) container.querySelector(`[id="${CSS.escape(selectedId)}"]`)?.classList.add('selected')
+    for (const cls of ['selected', 'selected-range', 'changed']) {
+      container.querySelectorAll(`.${cls}`).forEach((element) => element.classList.remove(cls))
+    }
+    for (const id of highlightIds) byId(id)?.classList.add('changed')
+    if (selection?.kind === 'notes') {
+      for (const id of selection.ids) byId(id)?.classList.add('selected')
+    } else if (selection?.kind === 'range') {
+      const staffIndex = staffIds.indexOf(selection.staffId)
+      for (let number = selection.from; number <= selection.to; number++) {
+        const measure = measureIds[number - 1] ? byId(measureIds[number - 1]) : null
+        if (measure && staffIndex >= 0) staffGroups(measure)[staffIndex]?.classList.add('selected-range')
+      }
+    }
   })
 
   /** Max distance, in CSS pixels, between a click and a note or rest for it to be picked. */
   const PICK_RADIUS = 12
 
   /** The note or rest under the pointer, or the nearest one within PICK_RADIUS (glyphs are small). */
-  function pick(x: number, y: number, target: EventTarget | null): Element | undefined {
+  function pickNote(x: number, y: number, target: EventTarget | null): Element | undefined {
     const direct = target instanceof Element ? target.closest('g.note, g.rest') : null
     if (direct) return direct
     let best: { element: Element; distance: number } | undefined
@@ -56,8 +81,40 @@
     return best?.element
   }
 
+  /** The measure (1-based) and staff under the pointer, from the staff boxes of each measure. */
+  function pickMeasure(x: number, y: number): { staffId: string; number: number } | undefined {
+    for (const measure of container.querySelectorAll('g.measure')) {
+      const number = measureIds.indexOf(measure.id) + 1
+      if (number === 0) continue
+      const groups = staffGroups(measure)
+      for (const [index, group] of groups.entries()) {
+        const box = group.getBoundingClientRect()
+        const margin = Math.max(8, box.height * 0.4)
+        if (x >= box.left && x <= box.right && y >= box.top - margin && y <= box.bottom + margin && staffIds[index]) {
+          return { staffId: staffIds[index], number }
+        }
+      }
+    }
+    return undefined
+  }
+
   function onclick(event: MouseEvent): void {
-    selectedId = pick(event.clientX, event.clientY, event.target)?.id || undefined
+    const note = pickNote(event.clientX, event.clientY, event.target)
+    if (note?.id) {
+      const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
+      selection = { kind: 'notes', ids }
+      return
+    }
+    const hit = pickMeasure(event.clientX, event.clientY)
+    if (!hit) {
+      selection = undefined
+      return
+    }
+    if (event.shiftKey && selection?.kind === 'range' && selection.staffId === hit.staffId) {
+      selection = { ...selection, from: Math.min(selection.from, hit.number), to: Math.max(selection.to, hit.number) }
+    } else {
+      selection = { kind: 'range', staffId: hit.staffId, from: hit.number, to: hit.number }
+    }
   }
 </script>
 
@@ -95,7 +152,13 @@
     cursor: pointer;
   }
 
-  .score-view :global(g.selected) {
+  .score-view :global(g.changed) {
+    fill: var(--accent);
+    color: var(--accent);
+  }
+
+  .score-view :global(g.selected),
+  .score-view :global(g.selected-range) {
     fill: var(--selected);
     color: var(--selected);
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type HistoryEntry, runCommand, type ToolCallLog } from './agent/agent'
+  import { onMount } from 'svelte'
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
   import { referenceProvider } from './agent/providers/scripted'
@@ -9,9 +9,21 @@
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { Score } from './engine/model/types'
   import { describe, locate } from './engine/query'
+  import {
+    canRedo,
+    canUndo,
+    localIntent,
+    newSession,
+    redo,
+    runSessionCommand,
+    type SessionState,
+    type UISelection,
+    undo,
+  } from './session/session'
+  import { clearSession, loadSession, saveSession } from './storage/db'
   import CommandBar from './ui/CommandBar.svelte'
-  import type { HistoryItem } from './ui/history'
   import HistoryPanel from './ui/HistoryPanel.svelte'
+  import type { PendingCommand } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
   import SettingsDialog from './ui/SettingsDialog.svelte'
   import { loadSettings, saveSettings, settingsFor, type StoredSettings } from './ui/settings'
@@ -20,16 +32,17 @@
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
 
-  let score = $state.raw<Score>(createEmptyScore())
-  let history = $state<HistoryItem[]>([])
-  let pending = $state<{ command: string; calls: ToolCallLog[]; notice?: string } | undefined>()
+  let session = $state.raw<SessionState>(newSession())
+  let selection = $state<UISelection | undefined>()
+  let pending = $state<PendingCommand | undefined>()
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
-  let selectedId = $state<string | undefined>()
   let controller: AbortController | undefined
-  let nextHistoryId = 1
 
+  const score = $derived(session.score)
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
+  const measureIds = $derived(score.staves[0]?.measures.map((measure) => measure.id) ?? [])
+  const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
   const problem = $derived(scripted ? undefined : settingsProblem(settings))
   const agentLabel = $derived(
@@ -39,11 +52,32 @@
         ? 'Configurer l’agent'
         : `Agent : ${PROVIDER_LABELS[settings.kind]}${settings.model ? ` · ${settings.model}` : ''}`,
   )
-  const selection = $derived.by(() => {
-    if (!selectedId) return undefined
-    const location = locate(score, selectedId)
-    return location ? `${selectedId} (${describe(location)})` : undefined
+  const undoableId = $derived(session.undoStack.at(-1)?.entryId)
+  const selectionLabel = $derived.by(() => {
+    if (!selection) return undefined
+    if (selection.kind === 'notes') {
+      const location = selection.ids.length === 1 ? locate(score, selection.ids[0]) : undefined
+      if (location) return `${selection.ids[0]} (${describe(location)})`
+      return selection.ids.some((id) => locate(score, id)) ? `${selection.ids.length} notes` : undefined
+    }
+    const range = selection
+    const staff = score.staves.find((s) => s.id === range.staffId)
+    if (!staff) return undefined
+    return `${staff.name}, ${range.from === range.to ? `mesure ${range.from}` : `mesures ${range.from}–${range.to}`}`
   })
+
+  onMount(() => {
+    // Restore the last session saved in this browser.
+    void loadSession().then((saved) => {
+      if (saved && session.entries.length === 0) session = saved
+    })
+  })
+
+  function update(next: SessionState): void {
+    session = next
+    void saveSession(next)
+    if (!selectionLabel) selection = undefined
+  }
 
   function provider(): LLMProvider {
     if (scripted) return referenceProvider((command) => CORPUS.find((entry) => entry.command === command)?.reference)
@@ -56,28 +90,32 @@
     })
   }
 
+  function askUser(question: string, choices: string[]): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      if (!pending) return resolve(undefined)
+      pending.question = {
+        question,
+        choices,
+        answer: (choice) => {
+          if (pending) pending.question = undefined
+          resolve(choice)
+        },
+      }
+      controller?.signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    })
+  }
+
   async function submit(command: string): Promise<void> {
-    if (problem) {
+    if (!localIntent(command) && problem) {
       settingsOpen = true
-      return
-    }
-    let llm: LLMProvider
-    try {
-      llm = provider()
-    } catch (error) {
-      history = [...history, failure(command, error)]
       return
     }
     controller = new AbortController()
     pending = { command, calls: [] }
-    const previous: HistoryEntry[] = history.map(({ command, summary, status }) => ({ command, summary, status }))
-    const usedSelection = selection
-    const outcome = await runCommand({
-      score,
-      command,
-      provider: llm,
-      history: previous,
-      selection: usedSelection,
+    const next = await runSessionCommand(session, command, {
+      provider,
+      selection: $state.snapshot(selection),
+      askUser,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return
@@ -87,40 +125,19 @@
     })
     pending = undefined
     controller = undefined
-    if (outcome.status === 'done') score = outcome.score
-    history = [
-      ...history,
-      {
-        id: nextHistoryId++,
-        command,
-        status: outcome.status,
-        summary: outcome.summary,
-        warnings: outcome.warnings,
-        calls: outcome.calls,
-        provider: llm.label,
-        selection: usedSelection,
-      },
-    ]
-    if (selectedId && !locate(score, selectedId)) selectedId = undefined
-  }
-
-  function failure(command: string, error: unknown): HistoryItem {
-    return {
-      id: nextHistoryId++,
-      command,
-      status: 'failed',
-      summary: error instanceof Error ? error.message : String(error),
-      warnings: [],
-      calls: [],
-      provider: '',
-    }
+    // A selection applies to the command it was sent with: keeping it would silently redirect the
+    // next commands (their default position is the selection). It stays when the command failed.
+    const last = next.entries.at(-1)
+    if (selection && last?.kind === 'agent' && last.status === 'done') selection = undefined
+    update(next)
   }
 
   function replaceScore(next: Score): void {
-    if (history.length > 0 && !confirm('Remplacer la partition ? L’historique des commandes sera effacé.')) return
-    score = next
-    history = []
-    selectedId = undefined
+    if (session.entries.length > 0 && !confirm('Remplacer la partition ? L’historique des commandes sera effacé.'))
+      return
+    selection = undefined
+    session = newSession(next)
+    void clearSession()
   }
 
   function saveAgentSettings(next: StoredSettings): void {
@@ -128,7 +145,20 @@
     saveSettings(next)
     settingsOpen = false
   }
+
+  function onkeydown(event: KeyboardEvent): void {
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+    if (typing || pending || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+    event.preventDefault()
+    if (event.shiftKey) {
+      if (canRedo(session)) update(redo(session))
+    } else if (canUndo(session)) {
+      update(undo(session))
+    }
+  }
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="app">
   <Toolbar
@@ -137,6 +167,10 @@
     {agentLabel}
     agentReady={!problem}
     busy={!!pending}
+    canUndo={canUndo(session)}
+    canRedo={canRedo(session)}
+    onUndo={() => update(undo(session))}
+    onRedo={() => update(redo(session))}
     onNewScore={() => replaceScore(createEmptyScore())}
     onTestScore={() => replaceScore(buildTestScore())}
     onSettings={() => (settingsOpen = true)}
@@ -144,7 +178,7 @@
   <main>
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
-        <ScoreView {musicXml} bind:selectedId />
+        <ScoreView {musicXml} bind:selection highlightIds={session.lastChangedIds} {measureIds} {staffIds} />
       {:else}
         <div class="empty-score" data-testid="empty-score">
           <p><strong>La partition est vide.</strong></p>
@@ -161,15 +195,15 @@
         </div>
       {/if}
     </section>
-    <HistoryPanel items={history} {pending} />
+    <HistoryPanel items={session.entries} {pending} {undoableId} onUndo={() => update(undo(session))} />
   </main>
   <CommandBar
     busy={!!pending}
-    {selection}
+    selection={selectionLabel}
     notice={problem}
     onSubmit={submit}
     onStop={() => controller?.abort()}
-    onClearSelection={() => (selectedId = undefined)}
+    onClearSelection={() => (selection = undefined)}
   />
 </div>
 

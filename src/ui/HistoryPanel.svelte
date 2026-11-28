@@ -1,20 +1,25 @@
 <script lang="ts">
   import type { ToolCallLog } from '../agent/agent'
-  import type { HistoryItem } from './history'
+  import type { SessionEntry } from '../session/session'
+  import type { PendingCommand } from './pending'
 
   interface Props {
-    items: HistoryItem[]
-    /** The command being run, with the tool calls made so far. */
-    pending?: { command: string; calls: ToolCallLog[]; notice?: string }
+    items: SessionEntry[]
+    /** The command being run, with the tool calls made so far and a question to the user. */
+    pending?: PendingCommand
+    /** Entry that the undo button undoes. */
+    undoableId?: number
+    onUndo: () => void
   }
 
-  let { items, pending }: Props = $props()
+  let { items, pending, undoableId, onUndo }: Props = $props()
   let list: HTMLOListElement | undefined = $state()
 
   // Keep the latest entry in view.
   $effect(() => {
     void items.length
     void pending?.calls.length
+    void pending?.question
     if (list) list.scrollTop = list.scrollHeight
   })
 
@@ -28,10 +33,16 @@
   {:else}
     <ol bind:this={list}>
       {#each items as item (item.id)}
-        <li class={item.status} data-testid="history-item">
-          <p class="command">{item.command}</p>
+        <li class="{item.status} {item.kind}" data-testid="history-item">
+          <p class="command">
+            {item.command}
+            {#if item.status === 'undone'}<span class="badge">annulée</span>{/if}
+          </p>
           {#if item.selection}<p class="meta">Sélection : {item.selection}</p>{/if}
           <p class="summary">{item.status === 'failed' ? '✗ ' : ''}{item.summary}</p>
+          {#each item.questions as question (question.question)}
+            <p class="meta">Question : {question.question}{question.answer ? ` → ${question.answer}` : ''}</p>
+          {/each}
           {#each item.warnings as warning (warning)}
             <p class="warning">⚠ {warning}</p>
           {/each}
@@ -48,6 +59,9 @@
               </ul>
             </details>
           {/if}
+          {#if item.id === undoableId}
+            <button type="button" class="undo" onclick={onUndo}>Annuler cette commande</button>
+          {/if}
         </li>
       {/each}
       {#if pending}
@@ -55,6 +69,19 @@
           <p class="command">{pending.command}</p>
           <p class="summary"><span class="spinner" aria-hidden="true"></span> L’agent travaille…</p>
           {#if pending.notice}<p class="warning">{pending.notice}</p>{/if}
+          {#if pending.question}
+            <div class="question" data-testid="ask-user">
+              <p class="command">{pending.question.question}</p>
+              <div class="choices">
+                {#each pending.question.choices as choice (choice)}
+                  <button type="button" onclick={() => pending.question?.answer(choice)}>{choice}</button>
+                {/each}
+                <button type="button" class="secondary" onclick={() => pending.question?.answer(undefined)}>
+                  Ignorer
+                </button>
+              </div>
+            </div>
+          {/if}
           {#each pending.calls as call, index (index)}
             <p class="meta">{call.ok ? '→' : '✗'} {call.name}</p>
           {/each}
@@ -119,6 +146,72 @@
 
   .failed .summary {
     color: var(--danger);
+  }
+
+  .undone {
+    opacity: 0.55;
+  }
+
+  .undo,
+  .redo {
+    background: transparent;
+  }
+
+  li.undo .command,
+  li.redo .command {
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .badge {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  button.undo {
+    margin-top: 4px;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .question {
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+  }
+
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .choices button {
+    padding: 6px 10px;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .choices button.secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
   }
 
   .meta,

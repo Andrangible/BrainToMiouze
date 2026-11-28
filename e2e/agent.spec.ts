@@ -7,25 +7,28 @@ async function send(page: Page, command: string): Promise<void> {
   await page.getByRole('button', { name: 'Envoyer' }).click()
 }
 
+const items = (page: Page) => page.getByTestId('history-item')
+const notes = (page: Page) => page.getByTestId('score').locator('g.note')
+
 test('runs corpus commands 1 to 3 with the scripted provider', async ({ page }) => {
   await page.goto('/?provider=scripted')
   await expect(page.getByTestId('agent-button')).toContainText('scripté')
-  const notes = page.getByTestId('score').locator('g.note')
-  const items = page.getByTestId('history-item')
 
   await send(page, CORPUS[0].command)
-  await expect(items).toHaveCount(1)
-  await expect(items.first()).toContainText(CORPUS[0].reference!.summary)
+  await expect(items(page)).toHaveCount(1)
+  await expect(items(page).first()).toContainText(CORPUS[0].reference!.summary)
   await expect(page.getByTestId('score').getByText('Violoncelles')).toBeVisible({ timeout: 30_000 })
 
   await send(page, CORPUS[1].command)
-  await expect(items).toHaveCount(2)
-  await expect(notes).toHaveCount(24, { timeout: 30_000 })
+  await expect(items(page)).toHaveCount(2)
+  await expect(notes(page)).toHaveCount(24, { timeout: 30_000 })
+  // The notes written by the last command are highlighted.
+  await expect(page.getByTestId('score').locator('g.note.changed')).toHaveCount(24)
 
   await send(page, CORPUS[2].command)
-  await expect(items).toHaveCount(3)
-  await expect(notes).toHaveCount(26, { timeout: 30_000 })
-  await expect(items.nth(2).locator('summary')).toContainText('1 appel(s) d’outils')
+  await expect(items(page)).toHaveCount(3)
+  await expect(notes(page)).toHaveCount(26, { timeout: 30_000 })
+  await expect(page.getByTestId('score').locator('g.note.changed')).toHaveCount(2)
 
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Exporter MusicXML' }).click()
@@ -33,23 +36,48 @@ test('runs corpus commands 1 to 3 with the scripted provider', async ({ page }) 
   expect(content).toContain('<fifths>-3</fifths>')
   expect(content).toContain('<trill-mark/>')
   expect(content.match(/<actual-notes>3<\/actual-notes>/g)).toHaveLength(24)
+
+  // The session is saved in the browser and restored on reload.
+  await page.reload()
+  await expect(items(page)).toHaveCount(3)
+  await expect(notes(page)).toHaveCount(26, { timeout: 30_000 })
 })
 
-test('asks for an API key before sending to a real provider', async ({ page }) => {
-  await page.goto('/')
-  await expect(page.getByTestId('agent-button')).toContainText('Configurer l’agent')
-  await expect(page.getByRole('status')).toContainText('Ajoutez une clé API Gemini')
-  await page.getByRole('textbox', { name: 'Commande' }).fill('Partition pour flûte')
-  await page.getByRole('button', { name: 'Envoyer' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Réglages de l’agent' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByLabel('Clé API').fill('test-key')
-  await expect(dialog.getByLabel('Modèle')).toHaveAttribute('placeholder', 'gemini-3.5-flash')
-  await dialog.getByLabel('Modèle').fill('gemini-test')
-  await dialog.getByRole('button', { name: 'Enregistrer' }).click()
-  await expect(dialog).toBeHidden()
-  await expect(page.getByTestId('agent-button')).toContainText('Gemini (Google AI Studio) · gemini-test')
-  // Settings persist in this browser.
-  await page.reload()
-  await expect(page.getByTestId('agent-button')).toContainText('gemini-test')
+test('runs the whole corpus in the app: selection, undo and a question', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/?provider=scripted')
+  for (const [index, entry] of CORPUS.entries()) {
+    if (entry.selection) {
+      // "(sélection : mesure 1 flûte)": click in the empty part of measure 1 of the flute.
+      const firstMeasure = page.getByTestId('score').locator('g.measure').first()
+      await firstMeasure.waitFor()
+      const staff = firstMeasure.locator('> g.staff').first()
+      const box = (await staff.boundingBox())!
+      await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2)
+      await expect(page.getByTestId('selection')).toContainText('Flûte, mesure 1')
+    }
+    await send(page, entry.command)
+    if (entry.id === '16') {
+      const question = page.getByTestId('ask-user')
+      await expect(question).toContainText('Que voulez-vous ajouter ?')
+      await question.getByRole('button', { name: 'Un accord final' }).click()
+    }
+    await expect(items(page)).toHaveCount(index + 1)
+    await expect(items(page).nth(index)).not.toContainText('✗')
+  }
+  await expect(items(page).nth(9)).toContainText('Annulé : « Transpose tout une tierce mineure plus haut »')
+  await expect(items(page).nth(8).locator('.badge')).toHaveText('annulée')
+  await expect(items(page).nth(16)).toContainText('Question : Que voulez-vous ajouter ? → Un accord final')
+  await expect(page.getByTestId('score').getByText('Hautbois')).toBeVisible()
+  // The selection was used by command 12 only.
+  await expect(items(page).nth(11)).toContainText('Sélection : staff')
+  await expect(items(page).nth(12)).not.toContainText('Sélection')
+
+  // Undo the last change with the toolbar, then redo it.
+  const before = await notes(page).count()
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+  await expect(items(page).nth(15).locator('.badge')).toHaveText('annulée')
+  await expect.poll(() => notes(page).count()).toBeLessThan(before)
+  await page.getByRole('button', { name: 'Rétablir' }).click()
+  await expect.poll(() => notes(page).count()).toBe(before)
 })

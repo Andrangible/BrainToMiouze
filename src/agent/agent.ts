@@ -56,6 +56,8 @@ export interface CommandOutcome {
   turns: number
   /** Questions asked with ask_user during the command. */
   questions: AskedQuestion[]
+  /** True when a tool that writes to the score succeeded (the command can be undone). */
+  changed: boolean
   /** Tokens used by all the requests of the command. */
   usage: TokenUsage
 }
@@ -185,6 +187,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   const questions: AskedQuestion[] = []
   let usage = EMPTY_USAGE
   let failures = 0
+  let changed = false
 
   const failed = (failure: FailureKind, summary: string, turns: number): CommandOutcome => ({
     status: 'failed',
@@ -197,6 +200,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     turns,
     questions,
     usage,
+    changed: false,
   })
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -226,6 +230,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         turns: turn,
         questions,
         usage,
+        changed,
       }
     }
 
@@ -250,6 +255,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         failures += 1
         lastError = outcome.result.content
       } else {
+        if (!findTool(call.name)?.readOnly) changed = true
         outcome.changedIds.forEach((id) => changedIds.add(id))
         outcome.warnings.forEach((warning) => warnings.add(warning))
       }

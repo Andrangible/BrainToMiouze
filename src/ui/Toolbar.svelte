@@ -5,12 +5,29 @@
     agentLabel: string
     agentReady: boolean
     busy: boolean
+    canUndo: boolean
+    canRedo: boolean
+    onUndo: () => void
+    onRedo: () => void
     onNewScore: () => void
     onTestScore: () => void
     onSettings: () => void
   }
 
-  let { title, musicXml, agentLabel, agentReady, busy, onNewScore, onTestScore, onSettings }: Props = $props()
+  let {
+    title,
+    musicXml,
+    agentLabel,
+    agentReady,
+    busy,
+    canUndo,
+    canRedo,
+    onUndo,
+    onRedo,
+    onNewScore,
+    onTestScore,
+    onSettings,
+  }: Props = $props()
 
   function exportMusicXml(): void {
     const blob = new Blob([musicXml], { type: 'application/vnd.recordare.musicxml+xml' })
@@ -31,6 +48,10 @@
   <div class="actions">
     <button type="button" class="secondary" onclick={onSettings} data-testid="agent-button">
       <span class="dot" class:ready={agentReady}></span>{agentLabel}
+    </button>
+    <button type="button" class="secondary" onclick={onUndo} disabled={busy || !canUndo} title="Ctrl+Z">Annuler</button>
+    <button type="button" class="secondary" onclick={onRedo} disabled={busy || !canRedo} title="Ctrl+Maj+Z">
+      Rétablir
     </button>
     <button type="button" class="secondary" onclick={onNewScore} disabled={busy}>Nouvelle partition</button>
     <button type="button" class="secondary" onclick={onTestScore} disabled={busy}>Partition de test</button>

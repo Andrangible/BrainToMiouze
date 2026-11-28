@@ -1,0 +1,148 @@
+import { IDBFactory } from 'fake-indexeddb'
+import { describe, expect, it } from 'vitest'
+import { ScriptedProvider } from '../agent/providers/scripted'
+import { addStaff } from '../engine/ops/addStaff'
+import { createEmptyScore } from '../engine/empty'
+import { clearSession, loadSession, saveSession } from '../storage/db'
+import {
+  agentHistory,
+  canRedo,
+  canUndo,
+  describeSelection,
+  localIntent,
+  newSession,
+  redo,
+  runSessionCommand,
+  selectionFocus,
+  selectionInput,
+  undo,
+} from './session'
+
+const wholeNote = (pitch: string) => ({ staff: 'p1', measure: 1, notes: [{ pitch, duration: 'whole' }] })
+
+function session() {
+  const score = createEmptyScore()
+  addStaff(score, { instrument: 'flute' })
+  return newSession(score)
+}
+
+const writes = (pitch: string) => () =>
+  new ScriptedProvider([
+    { toolCalls: [{ name: 'insert_notes', input: wholeNote(pitch) }] },
+    { text: `${pitch} écrit.` },
+  ])
+
+const firstPitch = (state: ReturnType<typeof session>) => {
+  const event = state.score.staves[0].measures[0].events[0]
+  return event.kind === 'note' ? `${event.heads[0].pitch.step}${event.heads[0].pitch.octave}` : 'rest'
+}
+
+describe('local intents', () => {
+  it('recognises undo and redo, and nothing else', () => {
+    expect(['Annule', 'annuler.', 'Annule ça !', 'Défais', 'undo'].map(localIntent)).toEqual(Array(5).fill('undo'))
+    expect(['Rétablis', 'refais', 'Redo'].map(localIntent)).toEqual(Array(3).fill('redo'))
+    expect(localIntent('Annule la mesure 3 et mets un do')).toBeUndefined()
+    expect(localIntent('Transpose tout')).toBeUndefined()
+  })
+})
+
+describe('session', () => {
+  it('records commands, snapshots and highlights', async () => {
+    let state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
+    expect(firstPitch(state)).toBe('C5')
+    expect(state.entries).toMatchObject([{ id: 1, kind: 'agent', status: 'done', summary: 'C5 écrit.' }])
+    expect(state.lastChangedIds).toHaveLength(1)
+    expect(canUndo(state)).toBe(true)
+    state = await runSessionCommand(state, 'Flûte : ré5', { provider: writes('D5') })
+    expect(firstPitch(state)).toBe('D5')
+    expect(agentHistory(state).map((h) => h.status)).toEqual(['done', 'done'])
+  })
+
+  it('undoes and redoes whole commands, typed or not (corpus 10)', async () => {
+    let state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
+    state = await runSessionCommand(state, 'Flûte : ré5', { provider: writes('D5') })
+    const afterFirst = state.undoStack[0].after
+    state = await runSessionCommand(state, 'Annule', {
+      provider: () => {
+        throw new Error('the model must not be called')
+      },
+    })
+    expect(state.score).toEqual(afterFirst)
+    expect(state.entries.map((e) => `${e.kind}:${e.status}`)).toEqual(['agent:done', 'agent:undone', 'undo:done'])
+    expect(state.entries[2].summary).toBe('Annulé : « Flûte : ré5 »')
+    expect(agentHistory(state).map((h) => h.status)).toEqual(['done', 'undone'])
+    expect(state.lastChangedIds).toEqual([])
+    state = redo(state)
+    expect(firstPitch(state)).toBe('D5')
+    expect(state.entries[1].status).toBe('done')
+    state = undo(undo(state))
+    expect(firstPitch(state)).toBe('rest')
+    expect(undo(state).entries.at(-1)).toMatchObject({ status: 'failed', summary: 'Rien à annuler.' })
+    // A new command clears what could be redone.
+    state = await runSessionCommand(state, 'Flûte : mi5', { provider: writes('E5') })
+    expect(canRedo(state)).toBe(false)
+  })
+
+  it('does not record an undo step for a command that only asks or reads', async () => {
+    const asking = await runSessionCommand(session(), 'Fais quelque chose de joli', {
+      provider: () =>
+        new ScriptedProvider([
+          { toolCalls: [{ name: 'ask_user', input: { question: 'Quoi ?', choices: ['A', 'B'] } }] },
+          { toolCalls: [{ name: 'get_score_view', input: {} }] },
+          { text: 'Quoi ?' },
+        ]),
+    })
+    expect(asking.entries[0].status).toBe('done')
+    expect(canUndo(asking)).toBe(false)
+  })
+
+  it('keeps the score when a command fails or changes nothing', async () => {
+    const start = session()
+    const failing = await runSessionCommand(start, 'x', {
+      provider: () =>
+        new ScriptedProvider([
+          { toolCalls: [{ name: 'insert_notes', input: { ...wholeNote('C5'), measure: 9 } }] },
+          { text: 'Non.' },
+        ]),
+    })
+    expect(failing.score).toBe(start.score)
+    expect(canUndo(failing)).toBe(false)
+    const missingKey = await runSessionCommand(start, 'x', {
+      provider: () => {
+        throw new Error('Ajoutez une clé API')
+      },
+    })
+    expect(missingKey.entries[0]).toMatchObject({ status: 'failed', summary: 'Ajoutez une clé API' })
+  })
+
+  it('describes the selection for the model and the chip (corpus 12)', async () => {
+    const state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
+    const id = (state.score.staves[0].measures[0].events[0] as { heads: { id: string }[] }).heads[0].id
+    const range = { kind: 'range' as const, staffId: 'p1', from: 1, to: 1 }
+    expect(describeSelection(state.score, range)).toBe(`staff p1 "Flûte", measure 1 (notes: ${id} C5)`)
+    expect(selectionInput(range)).toEqual({ staff: 'p1', measures: { from: 1, to: 1 } })
+    expect(describeSelection(state.score, { kind: 'notes', ids: [id] })).toBe(
+      `notes ${id} (Flûte, mesure 1 : C5, ronde)`,
+    )
+    expect(selectionFocus(state.score, { kind: 'notes', ids: [id] })).toEqual({ from: 1, to: 1 })
+    expect(describeSelection(state.score, { kind: 'notes', ids: ['n999'] })).toBeUndefined()
+    // The selection reaches the model.
+    const provider = new ScriptedProvider([{ text: 'Ok.' }])
+    await runSessionCommand(state, 'Mets ça staccato', { provider: () => provider, selection: range })
+    const message = provider.requests[0].messages.at(-1)
+    expect(message?.role === 'user' && message.text).toContain('Current selection: staff p1 "Flûte", measure 1')
+  })
+})
+
+describe('storage', () => {
+  it('saves, loads and clears the session', async () => {
+    const factory = new IDBFactory()
+    expect(await loadSession(factory)).toBeUndefined()
+    const state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
+    await saveSession(state, factory)
+    expect(await loadSession(factory)).toEqual(state)
+    await clearSession(factory)
+    expect(await loadSession(factory)).toBeUndefined()
+    expect(await loadSession(undefined)).toBeUndefined()
+  })
+})

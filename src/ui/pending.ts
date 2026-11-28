@@ -1,0 +1,16 @@
+import type { ToolCallLog } from '../agent/agent'
+
+/** A question asked by the agent (ask_user), waiting for the user's choice. */
+export interface PendingQuestion {
+  question: string
+  choices: string[]
+  answer: (choice: string | undefined) => void
+}
+
+/** The command being run, shown at the end of the history. */
+export interface PendingCommand {
+  command: string
+  calls: ToolCallLog[]
+  notice?: string
+  question?: PendingQuestion
+}

@@ -1,35 +1,68 @@
 /**
  * Test corpus (CLAUDE.md, « Commandes de test »): commands chained on an empty score, each with
- * the expected result. Checks are written for the commands of the current milestone; the
- * reference tool calls let the engine and the loop be tested without a model.
+ * the expected result, a check and reference tool calls (so that the engine, the loop and the
+ * session can be tested without a model). Command 15 is split into its two commands.
  */
-import type { CommandOutcome } from '../agent/agent'
+import { measureLength } from '../engine/model/duration'
+import { equals, ZERO } from '../engine/model/fraction'
 import { midiNumber } from '../engine/model/pitch'
-import type { NoteEvent, Score, Staff } from '../engine/model/types'
+import type { Event, NoteEvent, Score, Staff } from '../engine/model/types'
+import { onsets } from '../engine/measure'
+import type { SessionEntry, UISelection } from '../session/session'
+
+export interface CheckContext {
+  /** Score after the command, and before it. */
+  score: Score
+  previous: Score
+  /** The session entry of the command: summary, warnings, tool calls, questions. */
+  entry: SessionEntry
+  /** Score after each earlier corpus command, by id. */
+  scores: Map<string, Score>
+}
 
 export interface CorpusCommand {
-  id: number
+  id: string
   command: string
   expected: string
   /** Milestone whose validation includes this command. */
   milestone: 2 | 3
-  /** Reference answer for scripted runs. */
+  /** Selection made in the app before typing the command. */
+  selection?: (score: Score) => UISelection | undefined
+  /** Reference answer for scripted runs (undo and redo need none: the app handles them). */
   reference?: { toolCalls: { name: string; input: unknown }[]; summary: string }
   /** Returns the problems found (empty when the command succeeded). */
-  check?: (score: Score, outcome: CommandOutcome) => string[]
+  check?: (context: CheckContext) => string[]
 }
 
-function staffOf(score: Score, instrument: string): Staff | undefined {
-  return score.staves.find((staff) => staff.instrument === instrument)
-}
+const staffOf = (score: Score, instrument: string): Staff | undefined =>
+  score.staves.find((s) => s.instrument === instrument)
 
-function notesIn(staff: Staff, measures: number[]): NoteEvent[] {
-  return measures.flatMap((m) => (staff.measures[m - 1]?.events ?? []).filter((e): e is NoteEvent => e.kind === 'note'))
-}
+const notesIn = (staff: Staff, measures: number[]): NoteEvent[] =>
+  measures.flatMap((m) => (staff.measures[m - 1]?.events ?? []).filter((e): e is NoteEvent => e.kind === 'note'))
+
+const allNotes = (staff: Staff): NoteEvent[] =>
+  notesIn(
+    staff,
+    staff.measures.map((_, i) => i + 1),
+  )
+
+const midis = (notes: NoteEvent[]) => notes.flatMap((n) => n.heads.map((h) => midiNumber(h.pitch)))
+
+const pitchClass = (n: NoteEvent) => n.heads.map((h) => `${h.pitch.step}${h.pitch.alter}`).join('+')
+
+/** Rhythm and pitch of every event of a staff, for comparisons. */
+const signature = (events: Event[], shift = 0) =>
+  events.map(
+    (e) =>
+      `${e.kind === 'note' ? e.heads.map((h) => midiNumber(h.pitch) + shift).join('+') : 'r'}/${e.value}${e.dots}${e.tuplet ? `:${e.tuplet.actual}` : ''}`,
+  )
+
+const ALTERNATIVE =
+  /trémolo|tremolo|autre lecture|ou bien|alternative|plutôt|sinon|si vous (préférez|vouliez|voulez)|interpr/i
 
 export const CORPUS: CorpusCommand[] = [
   {
-    id: 1,
+    id: '1',
     command: 'Partition pour flûte et violoncelles, do mineur, 4/4',
     expected: '2 portées, 3 bémols, 4/4',
     milestone: 2,
@@ -41,7 +74,7 @@ export const CORPUS: CorpusCommand[] = [
       ],
       summary: 'Partition créée : flûte et violoncelles, do mineur, 4/4.',
     },
-    check: (score) => {
+    check: ({ score }) => {
       const problems: string[] = []
       const instruments = score.staves.map((s) => s.instrument)
       if (instruments.join(',') !== 'flute,cello')
@@ -54,7 +87,7 @@ export const CORPUS: CorpusCommand[] = [
     },
   },
   {
-    id: 2,
+    id: '2',
     command: 'Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures',
     expected: 'Mesures 1–2, triolets de croches, registre do3',
     milestone: 2,
@@ -73,7 +106,7 @@ export const CORPUS: CorpusCommand[] = [
       ],
       summary: 'Arpèges do-mib-sol en triolets de croches aux violoncelles, mesures 1–2, à partir de do3.',
     },
-    check: (score) => {
+    check: ({ score }) => {
       const cello = staffOf(score, 'cello')
       if (!cello) return ['no cello staff']
       const problems: string[] = []
@@ -86,16 +119,15 @@ export const CORPUS: CorpusCommand[] = [
         }
       }
       const notes = notesIn(cello, [1, 2])
-      const names = new Set(notes.flatMap((n) => n.heads.map((h) => `${h.pitch.step}${h.pitch.alter}`)))
+      const names = new Set(notes.map(pitchClass))
       if ([...names].sort().join(',') !== 'C0,E-1,G0')
         problems.push(`pitch classes are ${[...names].join(', ')}, expected C, Eb, G`)
-      const midis = notes.flatMap((n) => n.heads.map((h) => midiNumber(h.pitch)))
-      if (midis.some((midi) => midi < 48 || midi > 67)) problems.push('notes outside the C3–G4 register')
+      if (midis(notes).some((midi) => midi < 48 || midi > 67)) problems.push('notes outside the C3–G4 register')
       return problems
     },
   },
   {
-    id: 3,
+    id: '3',
     command: 'Flûte : trille sur sol pendant les mêmes 2 mesures',
     expected: 'Sol ronde liée sur 2 mesures, trille',
     milestone: 2,
@@ -115,16 +147,16 @@ export const CORPUS: CorpusCommand[] = [
       ],
       summary: 'Trille sur sol5 à la flûte, ronde liée sur les mesures 1–2.',
     },
-    check: (score) => {
+    check: ({ score }) => {
       const flute = staffOf(score, 'flute')
       if (!flute) return ['no flute staff']
       const problems: string[] = []
       const m1 = flute.measures[0]?.events ?? []
       const m2 = flute.measures[1]?.events ?? []
       if ([...m1, ...m2].some((e) => e.kind !== 'note')) problems.push('measures 1–2 of the flute contain rests')
-      const notes = notesIn(flute, [1, 2])
-      if (notes.some((n) => n.heads.some((h) => h.pitch.step !== 'G' || h.pitch.alter !== 0)))
+      if (notesIn(flute, [1, 2]).some((n) => n.heads.some((h) => h.pitch.step !== 'G' || h.pitch.alter !== 0))) {
         problems.push('not every note is a G')
+      }
       const first = m1[0]
       if (first?.kind !== 'note' || first.ornament?.type !== 'trill')
         problems.push('no trill on the first note of measure 1')
@@ -144,60 +176,381 @@ export const CORPUS: CorpusCommand[] = [
     },
   },
   {
-    id: 4,
+    id: '4',
     command: 'Trille de flûte sol–fa# pendant 2 mesures',
     expected: 'Exécuté + signalé dans le résumé avec l’autre lecture',
     milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'flute',
+            measure: 3,
+            notes: [
+              { pitch: 'F#5', duration: 'whole', tie: true, ornament: { type: 'trill' } },
+              { pitch: 'F#5', duration: 'whole' },
+            ],
+          },
+        },
+      ],
+      summary:
+        'Trille sur fa#5 (vers sol) aux mesures 3–4, après la trille précédente. Autre lecture possible : un trémolo entre sol et fa#.',
+    },
+    check: ({ score, previous, entry }) => {
+      const flute = staffOf(score, 'flute')
+      if (!flute) return ['no flute staff']
+      const before = new Set(allNotes(staffOf(previous, 'flute')!).map((n) => n.id))
+      const trills = allNotes(flute).filter((n) => !before.has(n.id) && (n.ornament?.type === 'trill' || n.tremolo))
+      const problems: string[] = []
+      if (
+        !trills.some((n) =>
+          n.heads.some(
+            (h) => (h.pitch.step === 'F' && h.pitch.alter === 1) || (h.pitch.step === 'G' && h.pitch.alter === 0),
+          ),
+        )
+      ) {
+        problems.push('no new trill (or tremolo) on G or F# in the flute')
+      }
+      if (!ALTERNATIVE.test(entry.summary)) problems.push('the summary does not mention the other reading')
+      return problems
+    },
   },
   {
-    id: 5,
+    id: '5',
     command: 'Ajoute un piano aux violoncelles sur la mesure 1',
     expected: 'Nuance p sur m. 1 des violoncelles, pas un instrument piano',
     milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'add_dynamic', input: { staff: 'cello', measure: 1, mark: 'p' } }],
+      summary: 'Nuance piano (p) au début de la mesure 1 des violoncelles.',
+    },
+    check: ({ score, previous }) => {
+      const problems: string[] = []
+      if (score.staves.length !== previous.staves.length) problems.push('a staff was added or removed')
+      const cello = staffOf(score, 'cello')
+      if (!cello?.measures[0].dynamics.some((d) => d.mark === 'p' && equals(d.offset, ZERO))) {
+        problems.push('no p at the start of measure 1 of the cellos')
+      }
+      return problems
+    },
   },
   {
-    id: 6,
+    id: '6',
     command: 'Crescendo jusqu’à forte à la mesure 2',
     expected: 'Soufflet sur m. 1, f au premier temps de m. 2',
     milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'add_dynamic',
+          input: { staff: 'cello', measure: 1, hairpin: { type: 'crescendo', end_measure: 2, end_mark: 'f' } },
+        },
+      ],
+      summary: 'Crescendo sur la mesure 1 des violoncelles, jusqu’à forte au premier temps de la mesure 2.',
+    },
+    check: ({ score }) => {
+      const ok = score.staves.some((staff) => {
+        const len = measureLength(score.measures[0].time)
+        const hairpin = score.spanners.some(
+          (s) =>
+            s.kind === 'hairpin' &&
+            s.staffId === staff.id &&
+            s.type === 'crescendo' &&
+            s.start.measure === 0 &&
+            ((s.end.measure === 1 && equals(s.end.offset, ZERO)) || (s.end.measure === 0 && equals(s.end.offset, len))),
+        )
+        const forte = staff.measures[1]?.dynamics.some((d) => d.mark === 'f' && equals(d.offset, ZERO))
+        return hairpin && forte
+      })
+      return ok ? [] : ['no staff has a crescendo over measure 1 reaching f at the start of measure 2']
+    },
   },
-  { id: 7, command: 'Lie chaque groupe de triolets', expected: 'Une liaison par triolet', milestone: 3 },
   {
-    id: 8,
+    id: '7',
+    command: 'Lie chaque groupe de triolets',
+    expected: 'Une liaison par triolet',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'add_articulation',
+          input: { selection: { staff: 'cello' }, articulation: 'slur', slur_groups: 'tuplet' },
+        },
+      ],
+      summary: 'Une liaison sur chaque groupe de triolets des violoncelles (8 liaisons).',
+    },
+    check: ({ score }) => {
+      const cello = staffOf(score, 'cello')
+      if (!cello) return ['no cello staff']
+      const groups = new Map<string, Event[]>()
+      for (const measure of cello.measures) {
+        for (const event of measure.events)
+          if (event.tuplet) groups.set(event.tuplet.id, [...(groups.get(event.tuplet.id) ?? []), event])
+      }
+      const missing = [...groups.values()].filter(
+        (group) =>
+          !score.spanners.some(
+            (s) => s.kind === 'slur' && s.start === group[0].id && s.end === group[group.length - 1].id,
+          ),
+      )
+      return groups.size === 0
+        ? ['no triplets on the cellos']
+        : missing.length > 0
+          ? [`${missing.length} of ${groups.size} triplets have no slur of their own`]
+          : []
+    },
+  },
+  {
+    id: '8',
     command: 'Ajoute des altos qui doublent les violoncelles une octave plus haut',
     expected: 'Nouvelle portée, clé d’ut 3e, mêmes notes +8ve',
     milestone: 3,
+    reference: {
+      toolCalls: [
+        { name: 'add_staff', input: { instrument: 'viola' } },
+        {
+          name: 'double',
+          input: { selection: { staff: 'cello', measures: { from: 1, to: 2 } }, target: 'viola', octaves: 1 },
+        },
+      ],
+      summary:
+        'Portée d’altos ajoutée (clé d’ut 3e), qui double les violoncelles à l’octave supérieure sur les mesures 1–2.',
+    },
+    check: ({ score }) => {
+      const viola = staffOf(score, 'viola')
+      const cello = staffOf(score, 'cello')
+      if (!viola || !cello) return ['no viola staff']
+      const problems: string[] = []
+      if (viola.clef !== 'alto') problems.push(`viola clef is ${viola.clef}`)
+      if (score.staves.indexOf(viola) > score.staves.indexOf(cello)) problems.push('the violas are below the cellos')
+      const celloEvents = cello.measures.slice(0, 2).flatMap((m) => m.events)
+      const violaEvents = viola.measures.slice(0, 2).flatMap((m) => m.events)
+      if (signature(violaEvents).join(' ') !== signature(celloEvents, 12).join(' '))
+        problems.push('violas do not play the cello notes an octave higher in measures 1–2')
+      return problems
+    },
   },
   {
-    id: 9,
+    id: '9',
     command: 'Transpose tout une tierce mineure plus haut',
     expected: 'Armure de mib mineur, toutes les notes une tierce mineure plus haut',
     milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'transpose', input: { selection: {}, interval: '3m' } }],
+      summary: 'Tout transposé d’une tierce mineure vers le haut : mib mineur.',
+    },
+    check: ({ score, previous }) => {
+      const problems: string[] = []
+      if (score.measures.some((m) => m.key.fifths !== -6 || m.key.mode !== 'minor'))
+        problems.push('the key is not Eb minor everywhere')
+      for (const staff of previous.staves) {
+        const after = score.staves.find((s) => s.id === staff.id)
+        const expected = signature(
+          staff.measures.flatMap((m) => m.events),
+          3,
+        ).join(' ')
+        if (!after || signature(after.measures.flatMap((m) => m.events)).join(' ') !== expected) {
+          problems.push(`${staff.name} is not transposed a minor third up`)
+        }
+      }
+      return problems
+    },
   },
-  { id: 10, command: 'Annule', expected: 'Retour à l’état avant la commande 9', milestone: 3 },
-  { id: 11, command: 'Efface la mesure 2 des altos', expected: 'Mesure 2 des altos = silence', milestone: 3 },
   {
-    id: 12,
+    id: '10',
+    command: 'Annule',
+    expected: 'Retour à l’état avant la commande 9',
+    milestone: 3,
+    check: ({ score, scores, entry }) => {
+      const problems: string[] = []
+      if (entry.kind !== 'undo' || entry.status !== 'done') problems.push('the command was not handled as an undo')
+      if (JSON.stringify(score) !== JSON.stringify(scores.get('8')))
+        problems.push('the score is not the one after command 8')
+      return problems
+    },
+  },
+  {
+    id: '11',
+    command: 'Efface la mesure 2 des altos',
+    expected: 'Mesure 2 des altos = silence',
+    milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'delete', input: { selection: { staff: 'viola', measures: { from: 2, to: 2 } } } }],
+      summary: 'Mesure 2 des altos effacée.',
+    },
+    check: ({ score, previous }) => {
+      const viola = staffOf(score, 'viola')
+      const before = staffOf(previous, 'viola')
+      if (!viola || !before) return ['no viola staff']
+      const problems: string[] = []
+      const m2 = viola.measures[1].events
+      if (m2.length !== 1 || m2[0].kind !== 'rest' || !m2[0].fullMeasure)
+        problems.push('measure 2 of the violas is not a whole-measure rest')
+      if (JSON.stringify(viola.measures[0].events) !== JSON.stringify(before.measures[0].events))
+        problems.push('measure 1 of the violas changed')
+      for (const staff of score.staves.filter((s) => s !== viola)) {
+        const old = previous.staves.find((s) => s.id === staff.id)
+        if (JSON.stringify(old?.measures.map((m) => m.events)) !== JSON.stringify(staff.measures.map((m) => m.events)))
+          problems.push(`${staff.name} changed`)
+      }
+      return problems
+    },
+  },
+  {
+    id: '12',
     command: 'Mets ça staccato',
     expected: '(sélection : mesure 1 flûte) Staccato sur les notes sélectionnées',
     milestone: 3,
+    selection: (score) => {
+      const flute = staffOf(score, 'flute')
+      return flute ? { kind: 'range', staffId: flute.id, from: 1, to: 1 } : undefined
+    },
+    reference: {
+      toolCalls: [
+        {
+          name: 'add_articulation',
+          input: { selection: { staff: 'flute', measures: { from: 1, to: 1 } }, articulation: 'staccato' },
+        },
+      ],
+      summary: 'Staccato sur les notes de la mesure 1 de la flûte.',
+    },
+    check: ({ score }) => {
+      const flute = staffOf(score, 'flute')
+      if (!flute) return ['no flute staff']
+      const notes = notesIn(flute, [1])
+      if (notes.length === 0) return ['no notes in measure 1 of the flute']
+      return notes.every((n) => n.articulations.includes('staccato'))
+        ? []
+        : ['not every note of measure 1 of the flute is staccato']
+    },
   },
   {
-    id: 13,
+    id: '13',
     command: 'Violoncelles : do-ré-mib-fa-sol en doubles croches, mesure 3',
     expected: '5 doubles + complément de silence',
     milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'cello',
+            measure: 3,
+            notes: ['C3', 'D3', 'Eb3', 'F3', 'G3'].map((pitch) => ({ pitch, duration: '16th' })),
+          },
+        },
+      ],
+      summary:
+        'Do-ré-mib-fa-sol en doubles croches aux violoncelles, mesure 3 (registre do3), complétée par des silences.',
+    },
+    check: ({ score }) => {
+      const cello = staffOf(score, 'cello')
+      const events = cello?.measures[2]?.events ?? []
+      const problems: string[] = []
+      const notes = events.slice(0, 5)
+      const names = notes.map((e) => (e.kind === 'note' ? pitchClass(e) : 'r')).join(' ')
+      if (names !== 'C0 D0 E-1 F0 G0') problems.push(`measure 3 starts with ${names}, expected C D Eb F G`)
+      if (notes.some((e) => e.value !== '16th')) problems.push('the five notes are not sixteenths')
+      const m = midis(notes.filter((e): e is NoteEvent => e.kind === 'note'))
+      if (m.some((value, i) => i > 0 && value <= m[i - 1])) problems.push('the notes do not go up')
+      if (events.slice(5).some((e) => e.kind !== 'rest')) problems.push('the rest of measure 3 is not rests')
+      if (!onsets(events).length) problems.push('measure 3 is empty')
+      return problems
+    },
   },
-  { id: 14, command: 'Flûte : do7 en ronde', expected: 'Exécuté + avertissement d’ambitus', milestone: 3 },
-  { id: 15, command: 'Ajoute un hautbois', expected: 'Portée hautbois (puis « il double la flûte »)', milestone: 3 },
   {
-    id: 16,
+    id: '14',
+    command: 'Flûte : do7 en ronde',
+    expected: 'Exécuté + avertissement d’ambitus',
+    milestone: 3,
+    reference: {
+      toolCalls: [
+        { name: 'insert_notes', input: { staff: 'flute', measure: 5, notes: [{ pitch: 'C7', duration: 'whole' }] } },
+      ],
+      summary: 'Do7 en ronde à la flûte, mesure 5. Attention : registre extrême de la flûte.',
+    },
+    check: ({ score, previous, entry }) => {
+      const flute = staffOf(score, 'flute')
+      if (!flute) return ['no flute staff']
+      const before = new Set(allNotes(staffOf(previous, 'flute')!).map((n) => n.id))
+      const problems: string[] = []
+      const added = allNotes(flute).filter((n) => !before.has(n.id))
+      if (
+        !added.some(
+          (n) =>
+            n.value === 'whole' &&
+            n.heads.some((h) => h.pitch.step === 'C' && h.pitch.alter === 0 && h.pitch.octave === 7),
+        )
+      ) {
+        problems.push('no new C7 whole note in the flute')
+      }
+      if (!entry.warnings.some((w) => /C7/.test(w) && /extreme register|out of range/.test(w)))
+        problems.push('no range warning for C7')
+      return problems
+    },
+  },
+  {
+    id: '15a',
+    command: 'Ajoute un hautbois',
+    expected: 'Portée hautbois',
+    milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'add_staff', input: { instrument: 'oboe' } }],
+      summary: 'Portée de hautbois ajoutée sous la flûte.',
+    },
+    check: ({ score }) => {
+      const order = score.staves.map((s) => s.instrument).join(',')
+      return order === 'flute,oboe,viola,cello' ? [] : [`staves are ${order}, expected flute, oboe, viola, cello`]
+    },
+  },
+  {
+    id: '15b',
+    command: 'il double la flûte',
+    expected: 'Doublure de la flûte par le hautbois',
+    milestone: 3,
+    reference: {
+      toolCalls: [{ name: 'double', input: { selection: { staff: 'flute' }, target: 'oboe' } }],
+      summary: 'Le hautbois double la flûte à l’unisson.',
+    },
+    check: ({ score }) => {
+      const flute = staffOf(score, 'flute')
+      const oboe = staffOf(score, 'oboe')
+      if (!flute || !oboe) return ['no oboe or flute staff']
+      const rhythm = (staff: Staff) =>
+        staff.measures.map((m) => m.events.map((e) => `${e.kind}/${e.value}${e.dots}`).join(' '))
+      const classes = (staff: Staff) => allNotes(staff).map(pitchClass).join(' ')
+      const problems: string[] = []
+      if (rhythm(oboe).join(' | ') !== rhythm(flute).join(' | '))
+        problems.push('the oboe does not have the rhythm of the flute')
+      if (classes(oboe) !== classes(flute)) problems.push('the oboe does not play the pitches of the flute')
+      return problems
+    },
+  },
+  {
+    id: '16',
     command: 'Fais quelque chose de joli',
     expected: 'Question courte ou proposition explicitement présentée comme telle',
     milestone: 3,
+    reference: {
+      toolCalls: [
+        {
+          name: 'ask_user',
+          input: {
+            question: 'Que voulez-vous ajouter ?',
+            choices: ['Une mélodie à la flûte', 'Un contrechant au hautbois', 'Un accord final'],
+          },
+        },
+      ],
+      summary: 'Que voulez-vous ajouter : une mélodie à la flûte, un contrechant au hautbois ou un accord final ?',
+    },
+    check: ({ entry }) =>
+      entry.questions.length > 0 || entry.summary.includes('?') || /propos|suggestion|idée/i.test(entry.summary)
+        ? []
+        : ['neither a question nor a proposal presented as such'],
   },
 ]
 
-export function corpusUpTo(lastId: number): CorpusCommand[] {
-  return CORPUS.filter((entry) => entry.id <= lastId)
+export function corpusUpTo(count: number): CorpusCommand[] {
+  return CORPUS.slice(0, count)
 }
