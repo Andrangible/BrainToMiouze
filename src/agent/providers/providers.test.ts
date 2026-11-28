@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentMessage, ProviderRequest } from '../provider'
 import { ProviderError } from '../provider'
 import { toolSpecs } from '../tools'
-import { ClaudeProvider } from './claude'
+import { ClaudeProvider, schemaComplexity, STRICT_LIMITS, strictTools } from './claude'
 import { availableModels, createProvider, DEFAULT_SETTINGS, settingsProblem } from './index'
 import { OpenAICompatibleProvider, OPENAI_PRESETS, stripThoughts } from './openai'
 
@@ -74,6 +74,25 @@ describe('tool schemas', () => {
       ).toEqual([])
       expect(spec.inputSchema).toMatchObject({ type: 'object', additionalProperties: false })
     }
+  })
+
+  it('have no property name that starts another one in the same object', () => {
+    // With strict tool use, Claude could not write "pitches" next to "pitch": it wrote other keys
+    // with made-up values instead (a trill, a 1:1 tuplet), in every run of corpus command 18.
+    const clashes: string[] = []
+    const visit = (node: unknown, path: string) => {
+      if (Array.isArray(node)) return node.forEach((item) => visit(item, path))
+      if (node === null || typeof node !== 'object') return
+      const properties = (node as { properties?: Record<string, unknown> }).properties ?? {}
+      const names = Object.keys(properties)
+      for (const a of names) for (const b of names) if (a !== b && b.startsWith(a)) clashes.push(`${path}: ${a}/${b}`)
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'properties') Object.entries(properties).forEach(([name, sub]) => visit(sub, `${path}.${name}`))
+        else visit(value, path)
+      }
+    }
+    for (const spec of toolSpecs()) visit(spec.inputSchema, spec.name)
+    expect(clashes).toEqual([])
   })
 })
 
@@ -245,7 +264,10 @@ describe('OpenAI-compatible adapter (Gemini preset)', () => {
 
   it('lists models without the "models/" prefix', async () => {
     const { fn, captured } = fakeFetch([[200, { data: [{ id: 'models/gemini-b' }, { id: 'models/gemini-a' }] }]])
-    expect(await availableModels({ ...DEFAULT_SETTINGS, apiKey: 'k' }, fn)).toEqual(['gemini-a', 'gemini-b'])
+    expect(await availableModels({ ...DEFAULT_SETTINGS, kind: 'gemini', apiKey: 'k' }, fn)).toEqual([
+      'gemini-a',
+      'gemini-b',
+    ])
     expect(captured[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/models')
   })
 })
@@ -271,7 +293,7 @@ describe('Claude adapter', () => {
         },
       ],
     ])
-    const provider = new ClaudeProvider({ apiKey: 'sk-test', fetch: fn })
+    const provider = new ClaudeProvider({ apiKey: 'sk-test', model: 'claude-opus-5-5', fetch: fn })
     const response = await provider.send(request)
     expect(response).toMatchObject({
       text: 'Je corrige.',
@@ -289,9 +311,12 @@ describe('Claude adapter', () => {
       model: 'claude-opus-5-5',
       fallbacks: 'default',
       output_config: { effort: 'medium' },
+      cache_control: { type: 'ephemeral' },
       system: [{ type: 'text', text: 'SYSTEM', cache_control: { type: 'ephemeral' } }],
     })
-    expect((call.body?.tools as { strict: boolean }[]).every((tool) => tool.strict)).toBe(true)
+    const tools = call.body?.tools as { name: string; strict?: boolean }[]
+    expect(tools.map((tool) => tool.strict === true)).toEqual(strictTools(request.tools))
+    expect(tools.find((tool) => tool.name === 'insert_notes')?.strict).toBe(true)
     expect(call.body?.messages).toEqual([
       { role: 'user', content: 'Command: Flûte : do5' },
       {
@@ -305,6 +330,48 @@ describe('Claude adapter', () => {
     ])
   })
 
+  it('marks tools strict in order while the strict schema limits allow it', () => {
+    expect(schemaComplexity({ type: 'object', properties: { a: {}, b: {} }, required: ['a'] })).toEqual({
+      optional: 1,
+      unions: 0,
+    })
+    const nested = {
+      type: 'object',
+      properties: { x: { type: 'array', items: { type: 'object', properties: { y: { type: ['string', 'null'] } } } } },
+      required: ['x'],
+    }
+    expect(schemaComplexity(nested)).toEqual({ optional: 1, unions: 1 })
+
+    // All the tools together exceed the API's limit of 24 optional parameters (it answers 400).
+    const all = request.tools.map((tool) => schemaComplexity(tool.inputSchema))
+    expect(all.reduce((sum, c) => sum + c.optional, 0)).toBeGreaterThan(STRICT_LIMITS.optional)
+    const strict = strictTools(request.tools)
+    const chosen = all.filter((_, index) => strict[index])
+    expect(chosen.reduce((sum, c) => sum + c.optional, 0)).toBeLessThanOrEqual(STRICT_LIMITS.optional)
+    expect(chosen.reduce((sum, c) => sum + c.unions, 0)).toBeLessThanOrEqual(STRICT_LIMITS.unions)
+    expect(chosen.length).toBeLessThanOrEqual(STRICT_LIMITS.tools)
+    // The writing tools of the corpus's first commands come first, so they are strict.
+    const names = request.tools.filter((_, index) => strict[index]).map((tool) => tool.name)
+    expect(names).toEqual(expect.arrayContaining(['add_staff', 'set_key_time', 'insert_notes', 'insert_pattern']))
+  })
+
+  it('sends no fallback to Haiku, which has none', async () => {
+    const answer = {
+      id: 'msg_2',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-haiku-5-5',
+      content: [{ type: 'text', text: 'Fait.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }
+    const { fn, captured } = fakeFetch([[200, answer]])
+    await new ClaudeProvider({ apiKey: 'sk-test', model: 'claude-haiku-5-5', fetch: fn }).send(request)
+    expect(captured[0].body).not.toHaveProperty('fallbacks')
+    expect(captured[0].headers['anthropic-beta'] ?? '').not.toContain('server-side-fallback')
+    expect(captured[0].body).toMatchObject({ model: 'claude-haiku-5-5', cache_control: { type: 'ephemeral' } })
+  })
+
   it('maps API errors to provider errors', async () => {
     const { fn } = fakeFetch([
       [401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }],
@@ -315,14 +382,16 @@ describe('Claude adapter', () => {
 
 describe('provider settings', () => {
   it('explains what is missing', () => {
-    expect(settingsProblem(DEFAULT_SETTINGS)).toMatch(/clé API Gemini/)
+    // Claude Haiku 5.5 is the default.
+    expect(settingsProblem(DEFAULT_SETTINGS)).toMatch(/clé API Claude/)
+    expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'gemini' })).toMatch(/clé API Gemini/)
     expect(settingsProblem({ ...DEFAULT_SETTINGS, apiKey: 'k' })).toBeUndefined()
     expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'openai' })).toMatch(/modèle/)
     expect(settingsProblem({ ...DEFAULT_SETTINGS, kind: 'ollama' })).toBeUndefined()
     expect(() => createProvider(DEFAULT_SETTINGS)).toThrow(/clé API/)
-    expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'claude', apiKey: 'k' }).label).toBe('Claude · claude-opus-5-5')
+    expect(createProvider({ ...DEFAULT_SETTINGS, apiKey: 'k' }).label).toBe('Claude · claude-haiku-5-5')
     expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'ollama' }).label).toBe('Ollama (local) · gemma4:e4b')
-    expect(createProvider({ ...DEFAULT_SETTINGS, apiKey: 'k' }).label).toBe(
+    expect(createProvider({ ...DEFAULT_SETTINGS, kind: 'gemini', apiKey: 'k' }).label).toBe(
       'Gemini (Google AI Studio) · gemini-3.5-flash',
     )
   })

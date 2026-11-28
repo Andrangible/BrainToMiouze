@@ -141,7 +141,7 @@ describe('insertNotes', () => {
       measure: 1,
       notes: ['C5', 'D5', 'E5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const })),
     })
-    insertNotes(score, { staff: 'p1', measure: 1, beat: 2, notes: [{ pitches: ['G5', 'B5'], duration: 'eighth' }] })
+    insertNotes(score, { staff: 'p1', measure: 1, beat: 2, notes: [{ chord: ['G5', 'B5'], duration: 'eighth' }] })
     expect(show(score, 0, 1)).toBe('C5/quarter G5+B5/eighth r/eighth E5/quarter F5/quarter')
     insertNotes(score, { staff: 'p1', measure: 1, beat: 1.5, notes: [{ pitch: 'A5', duration: 'quarter' }] })
     expect(show(score, 0, 1)).toBe('r/eighth A5/quarter r/eighth E5/quarter F5/quarter')

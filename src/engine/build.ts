@@ -97,6 +97,11 @@ export function addStaff(score: Score, instrumentKey: string, options: { name?: 
   return addStaffOperation(score, { instrument: instrumentKey, name: options.name }).staff
 }
 
+/** Adds an instrument and returns all its staves, top to bottom (two for a piano). */
+export function addInstrument(score: Score, instrumentKey: string, options: { name?: string } = {}): Staff[] {
+  return addStaffOperation(score, { instrument: instrumentKey, name: options.name }).staves
+}
+
 function buildOrnament(spec: OrnamentSpec): Ornament {
   if (spec.type === 'trill') {
     return spec.auxiliary ? { type: 'trill', auxiliary: parsePitch(spec.auxiliary) } : { type: 'trill' }

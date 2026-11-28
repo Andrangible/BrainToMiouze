@@ -33,9 +33,10 @@ test('clicking a note selects it for the next command', async ({ page }) => {
   await expect(selection).toContainText('Flûte, mesure 1 : G5, ronde')
   await expect(page.locator(`[id="${firstFluteNote}"]`)).toHaveClass(/selected/)
 
-  // Clicking on empty paper clears the selection.
+  // Clicking on empty paper clears the selection: the top right corner of the score (its bottom can sit
+  // under the command bar, fixed at the bottom of the window, now that the score is taller than it).
   const paper = (await page.getByTestId('score').boundingBox())!
-  await page.mouse.click(paper.x + paper.width - 5, paper.y + paper.height - 5)
+  await page.mouse.click(paper.x + paper.width - 5, paper.y + 5)
   await expect(selection).toHaveCount(0)
 })
 
@@ -47,4 +48,14 @@ test('exports the MusicXML file', async ({ page }) => {
   expect(download.suggestedFilename()).toBe('Partition-de-test-jalon-1.musicxml')
   const content = readFileSync(await download.path(), 'utf8')
   expect(content).toBe(toMusicXml(score))
+})
+
+test('clicking a measure of the piano selects that hand', async ({ page }) => {
+  await openTestScore(page)
+  // Staff groups of a measure, top to bottom: flute, piano right hand, piano left hand, violas, cellos.
+  const leftHand = page.getByTestId('score').locator('g.measure').first().locator('> g.staff').nth(2)
+  await leftHand.waitFor({ timeout: 30_000 })
+  const box = (await leftHand.boundingBox())!
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2)
+  await expect(page.getByTestId('selection')).toContainText('Piano main gauche, mesure 1')
 })

@@ -12,7 +12,8 @@ import {
   type StopReason,
 } from '../provider'
 
-export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const
+/** The first one is the default: Haiku 5.5 passes the corpus for about 2 cents a run (Opus 5.5: 55 cents). */
+export const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] as const
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
 
@@ -60,6 +61,62 @@ export function toClaudeMessages(messages: AgentMessage[]): MessageParam[] {
   return result
 }
 
+/**
+ * Limits of strict tool use, summed over all strict tools of a request (the API answers 400 beyond):
+ * parameters missing from `required` (nested ones included), parameters with `anyOf` or a type array,
+ * and the number of strict tools.
+ */
+export const STRICT_LIMITS = { optional: 24, unions: 16, tools: 20 } as const
+
+/** Optional and union-typed parameters of a schema, counted the way the API counts them. */
+export function schemaComplexity(schema: unknown): { optional: number; unions: number } {
+  const count = { optional: 0, unions: 0 }
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(visit)
+    if (node === null || typeof node !== 'object') return
+    const object = node as Record<string, unknown>
+    // Counted on every schema node, array items included: overcounting only makes fewer tools strict.
+    if (Array.isArray(object.anyOf) || Array.isArray(object.oneOf) || Array.isArray(object.type)) count.unions++
+    const properties = object.properties as Record<string, unknown> | undefined
+    if (properties && typeof properties === 'object') {
+      const required = new Set(Array.isArray(object.required) ? object.required : [])
+      for (const [name, property] of Object.entries(properties)) {
+        if (!required.has(name)) count.optional++
+        visit(property)
+      }
+    }
+    for (const [key, value] of Object.entries(object)) if (key !== 'properties') visit(value)
+  }
+  visit(schema)
+  return count
+}
+
+/**
+ * Which tools are sent with `strict: true`. The tools come in order of importance; each one is strict
+ * while the totals stay within STRICT_LIMITS, otherwise it relies on the agent's Zod validation.
+ */
+export function strictTools(tools: readonly ProviderRequest['tools'][number][]): boolean[] {
+  const total = { optional: 0, unions: 0, tools: 0 }
+  return tools.map((tool) => {
+    const { optional, unions } = schemaComplexity(tool.inputSchema)
+    const fits =
+      total.tools + 1 <= STRICT_LIMITS.tools &&
+      total.optional + optional <= STRICT_LIMITS.optional &&
+      total.unions + unions <= STRICT_LIMITS.unions
+    if (fits) {
+      total.tools++
+      total.optional += optional
+      total.unions += unions
+    }
+    return fits
+  })
+}
+
+/** Server-side refusal fallback exists for Opus, Sonnet and Fable, not for Haiku. */
+export function hasServerFallback(model: string): boolean {
+  return !model.startsWith('claude-haiku')
+}
+
 const STOP_REASONS: Partial<Record<string, StopReason>> = {
   end_turn: 'end',
   tool_use: 'tool_use',
@@ -87,21 +144,26 @@ export class ClaudeProvider implements LLMProvider {
 
   async send(request: ProviderRequest, signal?: AbortSignal): Promise<ProviderResponse> {
     let response: Anthropic.Beta.Messages.BetaMessage
+    const strict = strictTools(request.tools)
     try {
       response = await this.client.beta.messages.create(
         {
           model: this.model,
           max_tokens: 16000,
-          // On a policy refusal, the API retries on the model's default fallback.
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+          // On a policy refusal, the API retries on the model's default fallback. Haiku has none.
+          ...(hasServerFallback(this.model)
+            ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+            : {}),
           output_config: { effort: this.effort },
+          // Two cache breakpoints: tools and system prompt, the same for every request; and the end of
+          // the messages, so that the next request of the command reads the conversation from cache.
+          cache_control: { type: 'ephemeral' },
           system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
-          tools: request.tools.map((tool) => ({
+          tools: request.tools.map((tool, index) => ({
             name: tool.name,
             description: tool.description,
             input_schema: tool.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
-            strict: true,
+            ...(strict[index] ? { strict: true } : {}),
           })),
           messages: toClaudeMessages(request.messages),
         },

@@ -4,7 +4,7 @@ import { newId } from '../model/ids'
 import { midiNumber, samePitch } from '../model/pitch'
 import type { Event, NoteEvent, NoteValue, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
-import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
+import { centerMidi, rangeWarnings, resolveAscending, resolvePitch } from './pitches'
 import { beatOffset, measureIndex } from './position'
 import { findStaff } from './staves'
 import { staffEvents, writeEvents } from './timeline'
@@ -12,8 +12,11 @@ import { staffEvents, writeEvents } from './timeline'
 export interface NoteInput {
   /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the instrument's center is used. */
   pitch?: string
-  /** Several pitches for a chord. */
-  pitches?: string[]
+  /**
+   * Several pitches for a chord. Not named "pitches": with strict tool use, a key that extends another
+   * key ("pitch") could not be written by the model (Claude, November 2026).
+   */
+  chord?: string[]
   /** A rest instead of a note. */
   rest?: boolean
   duration: NoteValue
@@ -94,19 +97,18 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
     if (!Number.isInteger(dots) || dots < 0 || dots > 2)
       throw new EngineError(`Invalid dots ${dots} on note ${index + 1}`)
     const base = { id: newId(score, 'e'), value: input.duration, dots, ...(refs[index] ? { tuplet: refs[index] } : {}) }
-    const names = input.pitches?.length ? input.pitches : input.pitch ? [input.pitch] : []
+    const names = input.chord?.length ? input.chord : input.pitch ? [input.pitch] : []
     if (input.rest || names.length === 0) {
-      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "pitches", or rest: true`)
+      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "chord", or rest: true`)
       return { kind: 'rest', ...base }
     }
+    // A chord without octaves is stacked up from its first note, placed near the central register.
+    const first = resolvePitch(names[0], reference)
+    const chord = [first, ...resolveAscending(names.slice(1), midiNumber(first) + 1)]
     const event: NoteEvent = {
       kind: 'note',
       ...base,
-      heads: names.map((name) => ({
-        id: newId(score, 'n'),
-        pitch: resolvePitch(name, reference),
-        tieToNext: input.tie ?? false,
-      })),
+      heads: chord.map((pitch) => ({ id: newId(score, 'n'), pitch, tieToNext: input.tie ?? false })),
       articulations: [],
     }
     if (input.ornament?.type === 'trill') {

@@ -1,0 +1,890 @@
+{
+  "provider": "Claude · claude-haiku-5-5",
+  "usage": {
+    "inputTokens": 128,
+    "outputTokens": 12562,
+    "cacheReadTokens": 370290,
+    "cacheWriteTokens": 61568
+  },
+  "cost": 0.017692700000000002,
+  "results": [
+    {
+      "id": "1",
+      "command": "Partition pour flûte et violoncelles, do mineur, 4/4",
+      "expected": "2 portées, 3 bémols, 4/4",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Je te propose une partition vide pour flûte et violoncelles, en do mineur et 4/4 : la flûte est en haut (p1) et les violoncelles en bas (p4). Je n'ai pas écrit de notes, car la commande ne contenait pas de mélodie. Dis-moi ce que tu veux pour la suite, par exemple une mélodie à la flûte ou une ligne de basse aux violoncelles.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "flute"
+          },
+          "ok": true,
+          "result": "OK. Added staff p1 \"Flûte\" (flute, treble clef), at the top in score order."
+        },
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "cello"
+          },
+          "ok": true,
+          "result": "OK. Added staff p4 \"Violoncelles\" (cello, bass clef), below p1 in score order."
+        },
+        {
+          "name": "set_key_time",
+          "input": {
+            "key": {
+              "tonic": "C",
+              "mode": "minor"
+            },
+            "time": {
+              "beats": 4,
+              "beat_type": 4
+            }
+          },
+          "ok": true,
+          "result": "OK. Set key C minor (-3 fifths) and time 4/4 from measure 1."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 343,
+        "cacheReadTokens": 7957,
+        "cacheWriteTokens": 8340
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "2",
+      "command": "Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures",
+      "expected": "Mesures 1–2, triolets de croches, registre do3",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Aux violoncelles, j'ai écrit sur les mesures 1 et 2 des arpèges do–mi♭–sol en triolets de croches, à l'octave du registre central (do3, mi♭3, sol3). Chaque temps contient un arpège complet, montant puis recommençant. La flûte reste vide.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_pattern",
+          "input": {
+            "staff": "p4",
+            "measures": {
+              "from": 1,
+              "to": 2
+            },
+            "pitches": [
+              "C3",
+              "Eb3",
+              "G3"
+            ],
+            "rhythm": "eighth_triplet",
+            "octave": 3
+          },
+          "ok": true,
+          "result": "OK. Wrote 24 notes (C3 Eb3 G3, eighth_triplet) on p4 \"Violoncelles\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 653,
+        "cacheReadTokens": 16210,
+        "cacheWriteTokens": 1298
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "3",
+      "command": "Flûte : trille sur sol pendant les mêmes 2 mesures",
+      "expected": "Sol ronde liée sur 2 mesures, trille",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la flûte, j'ai écrit un trille sur sol4 qui tient les mesures 1 et 2 : une ronde tenue, liée d'une mesure à l'autre, avec le trille sur la première note. Le trille alterne avec la note supérieure donnée par la tonalité, soit la♭4 (et non la♮). L'octave est celle du registre grave de la flûte, plus proche de do5, pour rester dans le registre confortable.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p1",
+            "measure": 1,
+            "notes": [
+              {
+                "pitch": "G4",
+                "duration": "whole",
+                "tie": true,
+                "ornament": {
+                  "type": "trill"
+                }
+              },
+              {
+                "pitch": "G4",
+                "duration": "whole"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 2 note(s) on p1 \"Flûte\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 1152,
+        "cacheReadTokens": 16480,
+        "cacheWriteTokens": 2006
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "4",
+      "command": "Trille de flûte sol–fa# pendant 2 mesures",
+      "expected": "Exécuté + signalé dans le résumé avec l’autre lecture",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la flûte, le trille sol–fa# tient les mesures 1 et 2 : une ronde de fa#4 liée à la mesure suivante, avec le trille sur fa#4 qui alterne avec sol4. J'ai remplacé le trille sur sol4 de la commande précédente. L'autre lecture serait un trille sur sol4 avec fa#4 comme note supérieure, mais la note supérieure d'un sol est le la, donc je l'ai écartée. Je dois aussi corriger ma réponse précédente : la note supérieure d'un sol en do mineur est le la naturel, et non le la bémol.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p1",
+            "measure": 1,
+            "notes": [
+              {
+                "pitch": "F#4",
+                "duration": "whole",
+                "tie": true,
+                "ornament": {
+                  "type": "trill",
+                  "auxiliary": "G4"
+                }
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 1 note(s) on p1 \"Flûte\", measures 1–1."
+        },
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p1",
+            "measure": 2,
+            "notes": [
+              {
+                "pitch": "F#4",
+                "duration": "whole"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 1 note(s) on p1 \"Flûte\", measures 2–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 1587,
+        "cacheReadTokens": 16666,
+        "cacheWriteTokens": 2550
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "5",
+      "command": "Ajoute un piano aux violoncelles sur la mesure 1",
+      "expected": "Nuance p sur m. 1 des violoncelles, pas un instrument piano",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté une nuance *piano* sur le premier temps de la mesure 1, aux violoncelles. J'ai lu « piano » comme une nuance et non comme un instrument, puisqu'il s'agit d'une portée existante. Si tu voulais un piano (l'instrument) avec une autre portée, dis-le-moi.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_dynamic",
+          "input": {
+            "staff": "p4",
+            "measure": 1,
+            "mark": "p"
+          },
+          "ok": true,
+          "result": "OK. Added p at measure 1, beat 1 on p4."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 503,
+        "cacheReadTokens": 16911,
+        "cacheWriteTokens": 1813
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "6",
+      "command": "Crescendo jusqu’à forte à la mesure 2",
+      "expected": "Soufflet sur m. 1, f au premier temps de m. 2",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Aux violoncelles, un crescendo part du *piano* de la mesure 1 et mène au *forte* sur le premier temps de la mesure 2. J'ai appliqué la nuance aux violoncelles, qui portaient la dernière nuance ; la flûte n'a pas de nuance. Si tu voulais aussi le crescendo à la flûte, dis-le-moi.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_dynamic",
+          "input": {
+            "staff": "p4",
+            "measure": 1,
+            "hairpin": {
+              "type": "crescendo",
+              "end_measure": 2,
+              "end_beat": 1,
+              "end_mark": "f"
+            }
+          },
+          "ok": true,
+          "result": "OK. Added crescendo to measure 2 (f) at measure 1, beat 1 on p4."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 898,
+        "cacheReadTokens": 17056,
+        "cacheWriteTokens": 2352
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "7",
+      "command": "Lie chaque groupe de triolets",
+      "expected": "Une liaison par triolet",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Aux violoncelles, chacun des huit groupes de triolets des mesures 1 et 2 est maintenant lié par une liaison distincte. La flûte n'est pas modifiée.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_articulation",
+          "input": {
+            "selection": {
+              "staff": "p4",
+              "measures": {
+                "from": 1,
+                "to": 2
+              }
+            },
+            "articulation": "slur",
+            "slur_groups": "tuplet"
+          },
+          "ok": true,
+          "result": "OK. Added 8 slur(s) (p4 \"Violoncelles\", m1–2)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 518,
+        "cacheReadTokens": 17215,
+        "cacheWriteTokens": 2193
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "8",
+      "command": "Ajoute des altos qui doublent les violoncelles une octave plus haut",
+      "expected": "Nouvelle portée, clé d’ut 3e, mêmes notes +8ve",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté une portée d'altos (p86), placée entre la flûte et les violoncelles. Elle double les violoncelles sur les mesures 1 et 2, une octave plus haut, avec les mêmes triolets, nuances et liaisons.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "viola"
+          },
+          "ok": true,
+          "result": "OK. Added staff p86 \"Altos\" (viola, alto clef), below p1 in score order."
+        },
+        {
+          "name": "double",
+          "input": {
+            "selection": {
+              "staff": "p4",
+              "measures": {
+                "from": 1,
+                "to": 2
+              }
+            },
+            "target": "p86",
+            "octaves": 1
+          },
+          "ok": true,
+          "result": "OK. Doubled 24 note(s) of p4 \"Violoncelles\" on p86 \"Altos\" 1 octave(s) higher."
+        }
+      ],
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 460,
+        "cacheReadTokens": 27192,
+        "cacheWriteTokens": 2277
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "9",
+      "command": "Transpose tout une tierce mineure plus haut",
+      "expected": "Armure de mib mineur, toutes les notes une tierce mineure plus haut",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Toute la partition est transposée d'une tierce mineure vers le haut : 50 notes, dont la flûte, les altos et les violoncelles. L'armure est transposée aussi, donc on passe de do mineur à mi♭ mineur (six bémols). Si tu voulais garder l'armure de do mineur, dis-le-moi et je la rétablis.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "transpose",
+          "input": {
+            "selection": {},
+            "interval": "3m",
+            "key": true
+          },
+          "ok": true,
+          "result": "OK. Transposed 50 note(s) by 3m (p1 \"Flûte\", p86 \"Altos\", p4 \"Violoncelles\", m1–2), key signature too."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 516,
+        "cacheReadTokens": 17646,
+        "cacheWriteTokens": 2592
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "10",
+      "command": "Annule",
+      "expected": "Retour à l’état avant la commande 9",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Annulé : « Transpose tout une tierce mineure plus haut »",
+      "warnings": [],
+      "questions": [],
+      "calls": [],
+      "provider": ""
+    },
+    {
+      "id": "11",
+      "command": "Efface la mesure 2 des altos",
+      "expected": "Mesure 2 des altos = silence",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai effacé la mesure 2 des altos : les notes sont remplacées par des silences. La mesure 1 des altos, la flûte et les violoncelles ne sont pas modifiés.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "delete",
+          "input": {
+            "selection": {
+              "staff": "p86",
+              "measures": {
+                "from": 2,
+                "to": 2
+              }
+            }
+          },
+          "ok": true,
+          "result": "OK. Erased p86 \"Altos\", m2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 320,
+        "cacheReadTokens": 17802,
+        "cacheWriteTokens": 2567
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "12",
+      "command": "Mets ça staccato",
+      "expected": "(sélection : mesure 1 flûte) Staccato sur les notes sélectionnées",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté un staccato sur le fa#4 de la flûte, à la mesure 1, qui est la note sélectionnée. C'est une ronde tenue, donc le staccato s'applique à la note entière et pas à la mesure. Les autres portées ne sont pas modifiées.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_articulation",
+          "input": {
+            "selection": {
+              "notes": [
+                "n72"
+              ]
+            },
+            "articulation": "staccato"
+          },
+          "ok": true,
+          "result": "OK. Added staccato on 1 note(s) (p1 \"Flûte\", m1)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 431,
+        "cacheReadTokens": 17837,
+        "cacheWriteTokens": 2692
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "13",
+      "command": "Violoncelles : do-ré-mib-fa-sol en doubles croches, mesure 3",
+      "expected": "5 doubles + complément de silence",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Aux violoncelles, à la mesure 3, j'ai écrit do3, ré3, mi♭3, fa3 et sol3 en doubles croches, à l'octave du registre central. Ces cinq notes occupent le début de la mesure, et le reste est silencieux.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p4",
+            "measure": 3,
+            "beat": 1,
+            "notes": [
+              {
+                "pitch": "C3",
+                "duration": "16th"
+              },
+              {
+                "pitch": "D3",
+                "duration": "16th"
+              },
+              {
+                "pitch": "Eb3",
+                "duration": "16th"
+              },
+              {
+                "pitch": "F3",
+                "duration": "16th"
+              },
+              {
+                "pitch": "G3",
+                "duration": "16th"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 5 note(s) on p4 \"Violoncelles\", measures 3–3."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 639,
+        "cacheReadTokens": 17945,
+        "cacheWriteTokens": 3018
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "14",
+      "command": "Flûte : do7 en ronde",
+      "expected": "Exécuté + avertissement d’ambitus",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai écrit un do7 en ronde à la flûte, à la mesure 3, juste après la dernière mesure écrite de la flûte. Cette note est dans le registre extrême, bien au-dessus de la tessiture confortable (do4–la6) : elle est difficile et mérite d'être vérifiée avec la flûtiste. Si tu voulais un autre do, plus grave, dis-le-moi.",
+      "warnings": [
+        "Flûte: C7 in the extreme register (comfortable C4–A6): difficult, check with the player"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p1",
+            "measure": 3,
+            "beat": 1,
+            "notes": [
+              {
+                "pitch": "C7",
+                "duration": "whole"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 1 note(s) on p1 \"Flûte\", measures 3–3.\nWarning: Flûte: C7 in the extreme register (comfortable C4–A6): difficult, check with the player"
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 598,
+        "cacheReadTokens": 18092,
+        "cacheWriteTokens": 3114
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "15a",
+      "command": "Ajoute un hautbois",
+      "expected": "Portée hautbois",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté une portée de hautbois (« Hautbois »), placée sous la flûte. Elle est vide pour l'instant ; dis-moi ce que tu veux qu'elle joue.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "oboe"
+          },
+          "ok": true,
+          "result": "OK. Added staff p180 \"Hautbois\" (oboe, treble clef), below p1 in score order."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 167,
+        "cacheReadTokens": 18076,
+        "cacheWriteTokens": 2703
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "15b",
+      "command": "il double la flûte",
+      "expected": "Doublure de la flûte par le hautbois",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Le hautbois double la flûte à l'unisson sur les trois mesures : fa#4 tenu sur les mesures 1 et 2, puis do7 à la mesure 3. Attention, ce do7 est hors de la tessiture du hautbois (jusqu'à la6) et ne peut pas être joué. Je l'ai gardé tel quel, comme la flûte ; si tu veux, je peux le remplacer par un do6 à l'octave inférieure.",
+      "warnings": [
+        "Hautbois: C7 out of range (Bb3–A6): not playable"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "double",
+          "input": {
+            "selection": {
+              "staff": "p1"
+            },
+            "target": "p180",
+            "octaves": 0
+          },
+          "ok": true,
+          "result": "OK. Doubled 3 note(s) of p1 \"Flûte\" on p180 \"Hautbois\" at the same pitch.\nWarning: Hautbois: C7 out of range (Bb3–A6): not playable"
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 682,
+        "cacheReadTokens": 18082,
+        "cacheWriteTokens": 3173
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "16",
+      "command": "Fais quelque chose de joli",
+      "expected": "Question courte ou proposition explicitement présentée comme telle",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Ta demande « fais quelque chose de joli » est trop vague pour que j'écrive quoi que ce soit, donc la partition n'a pas changé. Peux-tu me dire ce que tu veux ? Par exemple : une petite phrase mélodique à la flûte à la mesure 3, un accompagnement arpégé aux altos ou au hautbois, ou une mélodie douce sur les mesures 1 à 3. Je peux aussi suivre une autre idée précise.",
+      "warnings": [],
+      "questions": [
+        {
+          "question": "Que veux-tu que j'écrive de « joli » ? Je peux, par exemple :",
+          "choices": [
+            "Une petite phrase mélodique à la flûte, mesure 3",
+            "Un accompagnement arpégé au hautbois ou aux altos",
+            "Une mélodie douce et lente sur les mesures 1 à 3",
+            "Autre chose (précise-le)"
+          ]
+        }
+      ],
+      "calls": [
+        {
+          "name": "ask_user",
+          "input": {
+            "question": "Que veux-tu que j'écrive de « joli » ? Je peux, par exemple :",
+            "choices": [
+              "Une petite phrase mélodique à la flûte, mesure 3",
+              "Un accompagnement arpégé au hautbois ou aux altos",
+              "Une mélodie douce et lente sur les mesures 1 à 3",
+              "Autre chose (précise-le)"
+            ]
+          },
+          "ok": true,
+          "result": "No answer: the user cannot answer now. Do not change the score further for this question; finish with a short message that asks the question or presents your proposal explicitly as a proposal."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 555,
+        "cacheReadTokens": 18094,
+        "cacheWriteTokens": 3074
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "17",
+      "command": "Ajoute un piano",
+      "expected": "Partie de piano : deux portées, clés de sol et de fa, accolade, entre le hautbois et les altos",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté un piano (l'instrument) avec deux portées : main droite (clé de sol, p193) et main gauche (clé de basse, p200), placées sous le hautbois. Elles sont vides pour l'instant ; dis-moi ce que tu veux qu'elles jouent.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "piano"
+          },
+          "ok": true,
+          "result": "OK. Added piano \"Piano\" with 2 braced staves: p193 \"Piano main droite\" (treble clef) and p200 \"Piano main gauche\" (bass clef), below p180 in score order."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 342,
+        "cacheReadTokens": 18032,
+        "cacheWriteTokens": 2833
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "18",
+      "command": "Piano main gauche : accords de do mineur en blanches, mesures 1 et 2",
+      "expected": "4 accords do3–mib3–sol3 en blanches à la main gauche, main droite inchangée",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la main gauche du piano, j'ai écrit un accord de do mineur (do3, mi♭3, sol3) en blanches sur les mesures 1 et 2, soit deux accords par mesure. La main droite et les autres portées ne sont pas modifiées.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p200",
+            "measure": 1,
+            "beat": 1,
+            "notes": [
+              {
+                "chord": [
+                  "C3",
+                  "Eb3",
+                  "G3"
+                ],
+                "duration": "half"
+              },
+              {
+                "chord": [
+                  "C3",
+                  "Eb3",
+                  "G3"
+                ],
+                "duration": "half"
+              },
+              {
+                "chord": [
+                  "C3",
+                  "Eb3",
+                  "G3"
+                ],
+                "duration": "half"
+              },
+              {
+                "chord": [
+                  "C3",
+                  "Eb3",
+                  "G3"
+                ],
+                "duration": "half"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 4 note(s) on p200 \"Piano main gauche\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 561,
+        "cacheReadTokens": 18197,
+        "cacheWriteTokens": 3196
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "19",
+      "command": "main droite sol fa mi bémol ré en noires mesure 1",
+      "expected": "4 noires sol4–fa4–mib4–ré4 à la main droite, m. 1",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la main droite du piano, j'ai écrit à la mesure 1 quatre noires : sol4, fa4, mi♭4, ré4, dans le registre autour du do5 central. La main gauche et les autres portées ne sont pas modifiées.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p193",
+            "measure": 1,
+            "beat": 1,
+            "notes": [
+              {
+                "pitch": "G4",
+                "duration": "quarter"
+              },
+              {
+                "pitch": "F4",
+                "duration": "quarter"
+              },
+              {
+                "pitch": "Eb4",
+                "duration": "quarter"
+              },
+              {
+                "pitch": "D4",
+                "duration": "quarter"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 4 note(s) on p193 \"Piano main droite\", measures 1–1."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 614,
+        "cacheReadTokens": 18210,
+        "cacheWriteTokens": 3266
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "20",
+      "command": "violoncelles mesure 4 gamme de do mineur en croches en montant",
+      "expected": "8 croches de do3 à do4 avec les altérations de la tonalité, nouvelle mesure 4",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté à la mesure 4 des violoncelles la gamme de do mineur en croches, en montant, de do3 à do4 (do, ré, mi♭, fa, sol, la♭, si♭, do). Elle occupe toute la mesure, et les autres portées ne sont pas modifiées.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p4",
+            "measure": 4,
+            "notes": [
+              {
+                "pitch": "C3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "D3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "Eb3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "F3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "G3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "Ab3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "Bb3",
+                "duration": "eighth"
+              },
+              {
+                "pitch": "C4",
+                "duration": "eighth"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 8 note(s) on p4 \"Violoncelles\", measures 4–4."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 654,
+        "cacheReadTokens": 18256,
+        "cacheWriteTokens": 3347
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    },
+    {
+      "id": "21",
+      "command": "le piano joue la même chose que les violoncelles à la main gauche mesure 4",
+      "expected": "Main gauche m. 4 = gamme des violoncelles, à l’unisson",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la mesure 4, la main gauche du piano reprend exactement la gamme de do mineur en croches des violoncelles, de do3 à do4, sans changer de registre. La main droite et les autres portées ne sont pas modifiées.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "double",
+          "input": {
+            "selection": {
+              "staff": "p4",
+              "measures": {
+                "from": 4,
+                "to": 4
+              }
+            },
+            "target": "p200",
+            "octaves": 0
+          },
+          "ok": true,
+          "result": "OK. Doubled 8 note(s) of p4 \"Violoncelles\" on p200 \"Piano main gauche\" at the same pitch."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 369,
+        "cacheReadTokens": 18334,
+        "cacheWriteTokens": 3164
+      },
+      "provider": "Claude · claude-haiku-5-5"
+    }
+  ]
+}

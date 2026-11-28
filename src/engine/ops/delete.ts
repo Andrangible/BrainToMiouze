@@ -117,9 +117,13 @@ function deleteMeasures(score: Score, params: DeleteParams): OpResult {
 function deleteStaff(score: Score, params: DeleteParams): OpResult {
   if (!params.selection.staff) throw new EngineError('Give the staff to remove')
   const staff = findStaff(score, params.selection.staff)
-  score.staves = score.staves.filter((other) => other !== staff)
-  score.spanners = score.spanners.filter((spanner) => spanner.staffId !== staff.id)
-  return { changedIds: [], warnings: [], summary: `Removed staff ${staff.id} "${staff.name}"` }
+  // A piano is removed with both its staves: one hand alone would leave a broken part.
+  const removed = staff.part ? score.staves.filter((other) => other.part?.id === staff.part!.id) : [staff]
+  const ids = new Set(removed.map((other) => other.id))
+  score.staves = score.staves.filter((other) => !ids.has(other.id))
+  score.spanners = score.spanners.filter((spanner) => !ids.has(spanner.staffId))
+  const names = removed.map((other) => `${other.id} "${other.name}"`).join(' and ')
+  return { changedIds: [], warnings: [], summary: `Removed staff ${names}` }
 }
 
 export function deleteSelection(score: Score, params: DeleteParams): OpResult {

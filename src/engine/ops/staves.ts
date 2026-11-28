@@ -22,6 +22,19 @@ export function findStaff(score: Score, reference: string): Staff {
     (staff: Staff) => normalize(staff.name) === ref,
     (staff: Staff) => staff.instrument === ref || normalize(getInstrument(staff.instrument).name) === ref,
     (staff: Staff) => normalize(staff.name).startsWith(ref) || ref.startsWith(normalize(staff.name)),
+    // "main gauche", "piano gauche", "piano md": every word of the reference starts a word of the name.
+    (staff: Staff) => {
+      const words = normalize(staff.name).split(/\s+/)
+      const initials = staff.part
+        ? [
+            words
+              .slice(-2)
+              .map((word) => word[0])
+              .join(''),
+          ]
+        : []
+      return ref.split(/\s+/).every((word) => words.some((w) => w.startsWith(word)) || initials.includes(word))
+    },
   ]
   for (const matches of candidates) {
     const found = score.staves.filter(matches)

@@ -5,6 +5,7 @@
 import { isMeasureFull, onsets } from './measure'
 import { dottedLength, measureLength } from './model/duration'
 import { add, compare, equals, frac, mul, ZERO } from './model/fraction'
+import { getInstrument } from './model/instruments'
 import type { Event, Score } from './model/types'
 
 export function validateScore(score: Score): string[] {
@@ -80,6 +81,20 @@ export function validateScore(score: Score): string[] {
       }
     }
   }
+  // Multi-staff parts: contiguous, complete and in order, named after their top staff.
+  score.staves.forEach((staff, position) => {
+    if (!staff.part) return
+    const { id, index } = staff.part
+    const top = score.staves[position - index]
+    const expected = getInstrument(staff.instrument).staves?.length ?? 1
+    if (top?.id !== id || top.part?.index !== 0) problems.push(`${staff.id} is not below the top staff of part ${id}`)
+    if (index >= expected) problems.push(`${staff.id} has index ${index} in a ${expected}-staff part`)
+    const members = score.staves.filter((other) => other.part?.id === id)
+    if (members.length !== expected) problems.push(`part ${id} has ${members.length} staves, not ${expected}`)
+    if (members.some((other) => other.instrument !== staff.instrument || other.part?.name !== staff.part?.name)) {
+      problems.push(`part ${id} mixes instruments or names`)
+    }
+  })
   const staffIds = new Set(score.staves.map((staff) => staff.id))
   for (const spanner of score.spanners) {
     if (!staffIds.has(spanner.staffId)) problems.push(`spanner ${spanner.id} refers to a missing staff`)

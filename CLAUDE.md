@@ -10,9 +10,11 @@ C'est une application web personnelle qui tourne entièrement dans le navigateur
 
 **Dans le MVP**
 
-- Commandes en texte libre, par exemple « ligne de violoncelles en do mineur, arpèges do-mib-sol en triolets, trille de flûte sur 2 mesures »
+- Commandes en langage naturel, surtout dictées à la voix (tapées aussi), par exemple « ligne de violoncelles en do mineur, arpèges do-mib-sol en triolets, trille de flûte sur 2 mesures »
+- Micro dans l'application, et lecture à voix haute du résumé de l'agent en option
 - Partition affichée et mise à jour après chaque commande
 - Une dizaine d'opérations : portées, notes et motifs, transposition, doublures, articulations, ornements, nuances
+- Instruments à une portée et piano à deux portées (main droite, main gauche, accolade)
 - Annuler et rétablir chaque commande
 - Export MusicXML
 - Écoute de contrôle simple dans le navigateur
@@ -69,6 +71,7 @@ La partition vit dans un seul modèle interne, dans le navigateur ; tous les aut
 - Chaque note porte un identifiant stable, pour que « la trille de la mesure 3 » reste adressable après d'autres modifications.
 - Chaque commande produit un instantané du modèle : annuler revient à l'instantané précédent. Le modèle est aussi sauvegardé dans le navigateur (IndexedDB) après chaque commande.
 - Les mesures sont toujours complètes après une opération ; le moteur ajoute les silences manquants.
+- Un instrument à plusieurs portées (le piano) est une partie de deux portées liées par une accolade : main droite en clé de sol, main gauche en clé de fa. Chaque portée garde son identifiant, une seule voix et ses accords ; les outils visent une portée, comme pour les autres instruments.
 - La vue ABC envoyée au LLM est tronquée autour de la zone concernée quand la partition grandit.
 
 ## Agent LLM et outils
@@ -88,7 +91,7 @@ L'agent traduit une commande en appels d'outils typés ; le moteur exécute et v
 
 | Outil | Paramètres principaux | Exemple de commande |
 | --- | --- | --- |
-| `add_staff` | instrument, nom, clé | « ajoute une flûte et des violoncelles » |
+| `add_staff` | instrument, nom, clé | « ajoute une flûte et des violoncelles », « ajoute un piano » (deux portées) |
 | `set_key_time` | mesure, armure, chiffrage | « do mineur en 4/4 » |
 | `insert_notes` | portée, position, liste de notes (hauteur, durée, n-olet) | « do-ré-mib en noires mesure 1 » |
 | `insert_pattern` | portée, mesures, hauteurs, motif, rythme, octave | « arpèges do-mib-sol en triolets » |
@@ -145,6 +148,8 @@ L'agent choisit un défaut sensé et le montre, plutôt que de poser des questio
 - Triolets sans valeur précisée : triolets de croches.
 - Durée non précisée d'un ornement : la durée de la phrase demandée.
 - Altérations : celles de la tonalité annoncée, sauf indication contraire.
+- Piano : la mélodie à la main droite, la basse et les accords d'accompagnement à la main gauche, sauf indication ; « main droite » et « main gauche » désignent les portées du piano.
+- Commandes dictées : sans ponctuation, nombres en chiffres ou en lettres, homophones (« ré » et « raie », « do » et « dos », « si » et « scie ») ; l'agent les lit comme de la musique.
 
 **Cas où l'agent signale au lieu de deviner**
 
@@ -186,7 +191,17 @@ Les notes ajoutées ou modifiées par la dernière commande sont surlignées jus
 - Hors ligne, tout fonctionne sauf l'agent quand son fournisseur LLM est distant.
 - Toucher une note la sélectionne ; glisser sur des mesures sélectionne une plage.
 - Partition en défilement vertical, barre de commande fixée en bas de l'écran.
-- La dictée du clavier du téléphone suffit pour dicter les commandes.
+- La dictée du clavier du téléphone reste un repli si le micro de l'application n'est pas disponible.
+
+**Commandes vocales**
+
+La voix est le mode d'utilisation principal, sur ordinateur comme sur téléphone.
+
+- Bouton micro dans la barre de commande : on parle, la transcription s'affiche dans la barre, puis part à la fin de la phrase ; on peut aussi la corriger au clavier avant l'envoi.
+- Reconnaissance : Web Speech API du navigateur (Chrome, Edge, Safari ; pas Firefox), en français par défaut. L'audio part chez Google (Chrome) ou Apple (Safari). Elle passe par une interface `SpeechInput`, pour pouvoir passer plus tard à Whisper dans le navigateur (privé, hors ligne).
+- Réponse parlée, en option dans les réglages : le résumé de l'agent et les questions `ask_user` sont lus par la synthèse vocale du navigateur ; une question se répond à la voix (« la deuxième »).
+- « Annule » ou « rétablis » dits seuls restent traités sans le modèle.
+- Le corpus contient des commandes au style dicté : sans ponctuation, en minuscules, nombres en chiffres.
 
 **Plus tard : stylet**
 
@@ -279,6 +294,11 @@ Un corpus de commandes avec résultat attendu sert à mesurer chaque changement 
 | 14 | « Flûte : do7 en ronde » | Exécuté + avertissement d'ambitus | Validation d'ambitus |
 | 15 | « Ajoute un hautbois » puis « il double la flûte » | Portée hautbois, puis doublure de la flûte | Contexte entre commandes |
 | 16 | « Fais quelque chose de joli » | Question courte ou proposition explicitement présentée comme telle | Demande vague |
+| 17 | « Ajoute un piano » | Partie de piano : deux portées, clés de sol et de fa, accolade, entre le hautbois et les altos | Instrument à deux portées, ordre de la partition |
+| 18 | « Piano main gauche : accords de do mineur en blanches, mesures 1 et 2 » | 4 accords do3–mib3–sol3 en blanches à la main gauche, main droite inchangée | Accords, portée du piano |
+| 19 | « main droite sol fa mi bémol ré en noires mesure 1 » (dicté) | 4 noires sol4–fa4–mib4–ré4 à la main droite, m. 1 | Style dicté, portée désignée par la main |
+| 20 | « violoncelles mesure 4 gamme de do mineur en croches en montant » (dicté) | 8 croches de do3 à do4 avec les altérations de la tonalité, nouvelle mesure 4 | Style dicté, gamme, ajout de mesure |
+| 21 | « le piano joue la même chose que les violoncelles à la main gauche mesure 4 » (dicté) | Main gauche m. 4 = gamme des violoncelles, à l'unisson | Doublure vers une portée de piano |
 
 ## Pile technique, licences et partage
 
@@ -316,8 +336,8 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | --- | --- | --- |
 | 1 · Squelette sans IA | Moteur TypeScript, rendu Verovio, export MusicXML. Partition de test écrite en dur | La partition de test s'affiche et s'ouvre dans MuseScore |
 | 2 · Agent minimal | Boucle d'outils avec `add_staff`, `set_key_time`, `insert_notes` et `insert_pattern` | Commandes 1 à 3 du corpus réussies |
-| 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies | Les 16 commandes du corpus réussies |
-| 4 · Écoute et téléphone | Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : écrire, écouter, exporter, aussi sur téléphone |
+| 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies. Piano à deux portées | Les 21 commandes du corpus réussies, MusicXML ouvert dans MuseScore |
+| 4 · Voix, écoute et téléphone | Micro (Web Speech API) et réponse parlée en option. Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : dicter, écouter, exporter, aussi sur téléphone |
 | 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture` et `apply_rhythm` | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
@@ -326,7 +346,8 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude et Gemma 4 en local restent à mesurer sur un passage complet.
+- [x] Quel modèle par défaut ? → **Claude Haiku 5.5** (28 nov. 2026) : réussit le corpus étendu (22 entrées) pour environ 2 centimes le passage, avec la même latence qu'Opus, et André l'a utilisé à la voix dans l'application ; Opus 5.5 reste au choix dans les réglages pour les demandes difficiles. Historique de la mesure : Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées sur six passages, sans un seul appel d'outil refusé, pour 0,41 à 0,43 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête ; avec le rappel de langue, tous ses résumés sont en français : premier candidat pour le défaut. Claude Haiku 5.5 coûte 30 à 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 sur l'un de ses passages et écrit un français moins soigné. Sur le corpus étendu au piano (22 entrées), Opus 5.5 et Haiku 5.5 réussissent tout après correction du schéma des accords (0,55 $ et 0,018 $ le passage). Gemma 4 en local reste à mesurer sur un passage complet.
+- [ ] Router les commandes : Haiku pour les simples, Opus pour les complexes (piste de l'architecture), si Haiku se trompe à l'usage.
 
 ## Développement
 
@@ -347,7 +368,8 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 
 Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un passage du corpus 1 à 3 en coûte 6 : il faut éviter les essais répétés sur un même modèle.
 
-- **Jalon 3 implémenté, corpus complet réussi avec Gemini** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
+- **Jalon 3 validé** (28 nov. 2026) : les 21 commandes du corpus (22 entrées) réussissent avec Claude Opus 5.5 et Haiku 5.5, et André a ouvert et écouté dans MuseScore Studio la partition de test et le MusicXML final du corpus, tous deux avec piano. Détail ci-dessous.
+- **Jalon 3 implémenté, corpus complet réussi avec Gemini puis avec Claude seul** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
 
 | Commandes | Modèle (tier gratuit) | Remarques |
 | --- | --- | --- |
@@ -356,14 +378,46 @@ Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un pas
 | 10 | (application) | « Annule » traité sans le modèle |
 | 15a–16 | `gemini-3.5-flash-lite` | Commande 16 : `ask_user` puis une proposition présentée comme telle |
 
-Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série). **Reste à faire** : un passage complet avec un seul modèle (Claude, ou Gemini 3.5 Flash sur plusieurs jours), et l'ouverture du MusicXML final dans MuseScore. La clé Claude ajoutée à l'environnement n'était pas visible dans la session du J3 (variable `ANTHROPIC_API_KEY` absente ; le script lit aussi `BTM_ANTHROPIC_API_KEY`).
+Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série).
+
+Passages complets avec un seul modèle, Claude Opus 5.5 (effort `medium`, clé lue dans `BTM_ANTHROPIC_API_KEY`) :
+
+| Passage | Résultat | Requêtes | Coût | Remarques |
+| --- | --- | --- | --- | --- |
+| `2026-11-28-j3-claude-1` | 17 sur 17 | 34, médiane 2 s | 0,50 $ | Aucun appel d'outil refusé par le moteur. Résumés en anglais pour les commandes 2 et 7. Flûte en sol5 (commande 3) |
+| `2026-11-28-j3-claude-2` | 17 sur 17 | 35, médiane 2,3 s | 0,52 $ | Après la consigne de langue précisée dans le prompt : un seul résumé en anglais (15a, « Ajoute un hautbois »). Flûte en sol4, le sol le plus proche de do5 |
+| `2026-11-28-j3-claude-3` | 17 sur 17 | 34, médiane 2,2 s | 0,41 $ | Avec le cache des messages : −21 % ; plus aucun jeton d'entrée hors cache, l'écriture du cache devient le premier poste (0,22 $). Trois résumés en anglais (2, 3, 7) |
+| `2026-11-28-j3-haiku` (Haiku 5.5) | 16 sur 17 | 33, médiane 2 s | 0,012 $ | Commande 6 ratée : soufflet à l'intérieur de la mesure 2 au lieu de m. 1 → f en m. 2. Commande 15b : hautbois à l'unisson puis do6 à la place du do7, injouable (choix signalé). Résumés tous en français, mais moins soignés (« de la rien au temps 4 », « l'engin ») |
+| `2026-11-28-j3-claude-lang-1` à `-3` | 17 sur 17 (×3) | 34 à 35, médiane 1,8 à 2,1 s | 0,41 à 0,43 $ | Avec le rappel de langue après la commande et la vérification de langue du corpus : 0 résumé en anglais sur 48, contre 6 sur 48 lors des trois passages précédents |
+| `2026-11-28-j3-haiku-lang` (Haiku 5.5) | 17 sur 17 | 33, médiane 1,8 s | 0,013 $ | Commande 6 réussie cette fois : l'échec du passage précédent n'est pas systématique |
+
+Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Les MusicXML finaux sont tous valides pour la XSD et le rendu Verovio correspond aux résultats attendus.
+
+- **Piano et commandes dictées ajoutés au J3** (28 nov. 2026) : piano à deux portées dans le moteur, l'export MusicXML, l'interface (sélection par main) et la partition de test ; prompt pour les mains du piano et les commandes dictées ; corpus étendu aux commandes 17 à 21 (piano, dont trois au style dicté), soit 22 entrées.
+
+| Passage | Résultat | Requêtes | Coût | Remarques |
+| --- | --- | --- | --- | --- |
+| Premier essai (non versionné) : 2 × Opus 5.5, 1 × Haiku 5.5 | 21, 20 et 21 sur 22 | — | 0,55 $ (Opus), 0,017 $ (Haiku) | Commande 18 ratée dans les trois passages : en mode `strict`, le modèle ne pouvait pas écrire la clé `pitches` à côté de `pitch` et inventait d'autres clés (trille, n-olet 1:1). Vérifié directement sur l'API ; la clé s'appelle maintenant `chord`. Commande 6 ratée une fois (soufflet dans la mesure 2) : défaut ajouté au prompt |
+| `2026-11-28-j3-piano-claude-3` et `-4` (Opus 5.5) | 22 sur 22 (×2) | 44 à 45, médiane 2,5 s | 0,55 à 0,56 $ | Aucun appel refusé par le moteur ; accords en `chord`, mains visées par leur id, gamme de do mineur naturelle (sib) |
+| `2026-11-28-j3-piano-haiku-2` (Haiku 5.5) | 22 sur 22 | 43, médiane 2,4 s | 0,018 $ | Aucun appel refusé |
+
+Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deux mains du piano, accords, liaison de prolongation et soufflet de la main gauche ; MuseScore colore le do7 de la flûte et du hautbois comme hors tessiture, ce que le moteur signale aussi. Le bécarre au-dessus de la trille de la flûte (m. 3 de la partition de test) manque, comme prévu (limite de MuseScore notée plus bas).
+
+- **Jalon 4 commencé : la voix** (28 nov. 2026). Bouton micro dans la barre de commande (Web Speech API derrière `SpeechInput`, en français) : la transcription remplit la barre au fil de la parole, puis la commande part 1,5 s après la fin de la phrase, sauf si l'on touche le texte pour le corriger. En option dans les réglages : envoi automatique (activé par défaut) et lecture à voix haute du résumé et des questions de l'agent ; une question se répond à la voix (« la deuxième », « 2 », ou les mots d'un choix). « Annule » dicté reste traité sans le modèle. Testé avec des API vocales simulées (Vitest et Playwright) ; **reste à essayer avec un vrai micro**.
 
 **Prochaine session**
 
-1. Vérifier que la clé Claude est visible : `test -n "$ANTHROPIC_API_KEY$BTM_ANTHROPIC_API_KEY" && echo ok`. Si elle ne l'est pas, renommer la variable d'environnement en `BTM_ANTHROPIC_API_KEY`, que le script lit aussi : la session du J3 ne voyait pas `ANTHROPIC_API_KEY`.
-2. Lancer le corpus complet avec un seul modèle : `npm run corpus -- --provider claude --budget 4`. Coût estimé : 2 à 3 $ avec Opus 5.5 ; le budget arrête le passage avant 4 $. Recopier la trace dans `docs/corpus-runs/` et le résultat dans le tableau du J3.
-3. Faire ouvrir le MusicXML final dans MuseScore Studio par André.
-4. Si les deux sont bons, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
+1. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. Reste le téléphone : l'application se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
+2. Suite du J4 : lecteur SoundFont, PWA installable, interface tactile (glisser pour sélectionner).
+3. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173.
+
+Étapes précédentes, faites :
+
+1. Faire ouvrir par André dans MuseScore Studio :
+   - `examples/test-score.musicxml`, la partition de test, qui a maintenant un piano : accolade, nom « Piano », mélodie liée à la main droite, accords à la main gauche avec si bécarre en m. 2, liaison de prolongation m. 3–4 et soufflet p < f à la main gauche ;
+   - `docs/corpus-runs/2026-11-28-j3-piano-claude-4/score.musicxml`, le corpus complet : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles, piano entre le hautbois et les altos, gamme des violoncelles doublée par la main gauche en m. 4.
+   Vérifier aussi que MuseScore joue les deux mains avec un son de piano.
+2. Si c'est bon, le J3 est validé : passer au J4, en commençant par la voix. Fait : le J3 est validé et la voix est en place.
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
@@ -373,13 +427,14 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | --- | --- |
 | `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 17 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, voix (reconnaissance, synthèse et réponses parlées, avec des API simulées), rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
+| `npm run e2e` (voix) | `voice.spec.ts` remplace la reconnaissance et la synthèse vocales du navigateur par des simulations : commande dictée puis envoyée, correction avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, pas de micro sans reconnaissance |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
-| `npm run build` | Build statique dans `dist/` |
+| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) |
 
 **Arborescence**
 
@@ -403,11 +458,12 @@ src/agent/
   tools.ts             schémas Zod des outils : types, validation, JSON Schema
   prompt.ts            prompt système (défauts de ce document) et message utilisateur
   agent.ts             boucle d'une commande (transaction)
+src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
-src/corpus/            les 16 commandes de test (17 entrées), vérifications, appels de référence, exécuteur reprenable
+src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages, sélection et surlignage
+src/ui/                composants Svelte 5 (runes) : barre de commande et micro, historique, réglages (agent et voix), sélection et surlignage
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
@@ -421,20 +477,26 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
 - Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
+- Instrument à plusieurs portées (piano) : ses portées se suivent dans `score.staves` et portent `part: {id, index, name}` (id de la portée du haut, rang, nom imprimé « Piano ») ; le nom de chaque portée ajoute la main (« Piano main gauche »). Le registre par défaut et la clé viennent de `staves` dans la table des instruments (`staffLayout`). Retirer une main retire le piano entier ; `validateScore` vérifie que la partie reste complète et d'un seul tenant.
+- Le sérialiseur écrit une partie à plusieurs portées dans une seule `<part>` : `<staves>2</staves>`, accolade, clés numérotées, `<staff>` sur chaque note et direction, voix 5 et `<backup>` d'une mesure pour la seconde portée, numéros de liaisons, soufflets et lignes de trille à partir de 9. Une partie à une portée s'écrit comme avant. Verovio garde l'ordre des portées : l'interface relie un clic à la portée par son rang dans la mesure.
 - Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
 - Le code, les noms, les commentaires et les commits sont en anglais ; les textes de l'interface et ce document, en français.
 
 **Règles de l'agent**
 
 - Un outil = un schéma Zod dans `src/agent/tools.ts` + une opération dans `src/engine/ops/`. Les schémas n'utilisent que des mots-clés acceptés partout (pas de bornes numériques ni de tailles de tableau) : le moteur valide les plages.
+- Dans un même objet de schéma, aucun nom de propriété ne doit commencer un autre nom (`pitch` et `pitches`) : en mode `strict`, Claude ne pouvait pas écrire le second et inventait d'autres clés. D'où `chord` pour les accords d'`insert_notes`. Un test l'interdit.
 - Une opération lève `EngineError` avec un message destiné au LLM : portée, mesure, raison, et si possible la correction.
 - Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte. `validateScore` vérifie toute la partition après chaque appel : une violation est un bogue du moteur, renvoyé comme erreur interne, jamais appliqué.
 - Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
 - `ask_user` est répondu par la personne dans l'historique ; dans les scripts, le modèle reçoit « pas de réponse » et termine par une question ou une proposition.
 - Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
+- Langue : tout ce que lit le modèle est en anglais (prompt, vue, résultats d'outils), sauf la commande. Le message utilisateur se termine donc par un rappel de langue (`LANGUAGE_REMINDER`, après la commande) ; avec la seule règle du prompt système, Opus 5.5 répondait en anglais à 1 à 3 commandes françaises sur 16. Le corpus compte un résumé ou une question en anglais comme un problème (`src/corpus/language.ts`, heuristique sur des mots fréquents).
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
-- Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, outils `strict`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
+- Fournisseur par défaut : Claude, modèle `claude-haiku-5-5` (premier de `CLAUDE_MODELS`, aussi le défaut de `npm run corpus`) ; Opus 5.5 au choix. Effort `medium`, repli serveur `fallbacks: "default"` (sauf Haiku, qui n'en a pas), `baseURL` toujours explicite.
+- Cache de Claude, deux points : le prompt système (qui couvre aussi les outils, placés avant), commun à toutes les commandes ; et la fin des messages (`cache_control` au niveau de la requête), pour que chaque requête d'une commande relise la précédente en cache. Rien ne doit varier dans les outils ni dans le prompt système d'une requête à l'autre (date, ordre des outils…), sinon le cache saute.
+- Outils `strict` pour Claude dans la limite de l'API, comptée sur tous les outils stricts d'une requête : 24 paramètres optionnels (imbriqués compris), 16 unions, 20 outils. Les 12 outils en ont 44 : l'adaptateur rend stricts les outils dans l'ordre de `TOOLS` tant que la limite tient (`add_staff`, `set_key_time`, `insert_notes`, `insert_pattern`, `transpose`, `double`, `ask_user`) ; les autres restent validés par Zod. Un outil important se place donc tôt dans `TOOLS`, et un paramètre optionnel de plus peut faire sortir un outil du mode strict.
 - Adaptateur compatible OpenAI :
   - une requête sans réponse est abandonnée après 120 s ;
   - 429, 503 et délais dépassés donnent jusqu'à 6 nouvelles tentatives, avec une attente au moins exponentielle ;
@@ -443,13 +505,22 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Gemini (AI Studio) refuse `additionalProperties` dans les schémas : le préréglage le retire. Les noms de modèles changent souvent (`gemini-2.5-flash` n'est plus ouvert aux nouveaux comptes) ; « Charger la liste » donne la liste à jour.
 - Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
 
+**Règles de la voix**
+
+- La reconnaissance passe par `SpeechInput` (`src/speech/input.ts`) : une phrase par appui sur le micro, en `fr-FR`, résultats intermédiaires affichés dans la barre. Le reste de l'application ne connaît pas la Web Speech API, pour pouvoir la remplacer par Whisper.
+- Une commande dictée suit le même chemin qu'une commande tapée : mêmes intentions locales (« annule »), même agent. Le micro est désactivé pendant que l'agent travaille, sauf pour répondre à sa question.
+- Le texte lu à voix haute passe par `speechText` : pas de markdown, nuances en toutes lettres (*p* → « piano »), noms de notes avec altération ou octave épelés (mib4 → « mi bémol 4 »), « m. 3 » → « mesure 3 ». Le micro coupe la lecture en cours.
+- Une réponse parlée à `ask_user` se reconnaît d'abord aux mots d'un choix, puis aux ordinaux (« la deuxième », « 2 », « le dernier ») ; « ignorer » passe la question. Sinon la question reste ouverte et la barre l'explique.
+- Les tests ne touchent jamais un vrai micro : les modules prennent l'objet global en paramètre (Vitest), et Playwright remplace `SpeechRecognition` et `speechSynthesis` dans la page.
+
 **Limites connues (à traiter aux jalons suivants)**
 
-- Une seule voix par portée ; pas de piano à deux portées ni d'instruments transpositeurs autres qu'à l'octave.
+- Une seule voix par portée (au piano, une voix par main, avec des accords) ; pas d'instruments transpositeurs autres qu'à l'octave. Pas encore de pédale de piano ni de notes qui passent d'une main à l'autre.
 - Trémolo à une note seulement ; le trémolo à deux notes (cas « trille sol–fa# ») viendra avec `add_ornament`.
 - Ligature simple : par temps, et par groupe pour les n-olets.
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
 - Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
 - La sélection se fait par clic sur une note ou sur une mesure d'une portée (Maj pour étendre) ; le glisser et le tactile viendront au J4.
+- Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.

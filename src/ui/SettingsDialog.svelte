@@ -2,16 +2,19 @@
   import { CLAUDE_EFFORTS, CLAUDE_MODELS } from '../agent/providers/claude'
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
-  import { settingsFor, type StoredSettings } from './settings'
+  import { DEFAULT_VOICE, settingsFor, type StoredSettings } from './settings'
 
   interface Props {
     open: boolean
     stored: StoredSettings
+    /** The browser can recognize speech (not Firefox) and read text aloud. */
+    speechInput: boolean
+    speechOutput: boolean
     onSave: (stored: StoredSettings) => void
     onClose: () => void
   }
 
-  let { open, stored, onSave, onClose }: Props = $props()
+  let { open, stored, speechInput, speechOutput, onSave, onClose }: Props = $props()
 
   let dialog: HTMLDialogElement
   let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
@@ -28,6 +31,7 @@
   $effect(() => {
     if (open && !dialog.open) {
       draft = structuredClone($state.snapshot(stored))
+      draft.voice = { ...DEFAULT_VOICE, ...draft.voice }
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
@@ -40,7 +44,7 @@
   const current = $derived(draft.byKind[draft.active])
   const help = $derived(
     draft.active === 'claude'
-      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Opus 5.5.'
+      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Haiku 5.5, le plus rapide et le moins cher ; Opus 5.5 pour les demandes difficiles.'
       : OPENAI_PRESETS[draft.active].help,
   )
 
@@ -72,7 +76,8 @@
 
 <dialog bind:this={dialog} onclose={onClose} aria-labelledby="settings-title">
   <form onsubmit={save}>
-    <h2 id="settings-title">Réglages de l’agent</h2>
+    <h2 id="settings-title">Réglages</h2>
+    <h3>Agent</h3>
 
     <label>
       Fournisseur
@@ -150,6 +155,29 @@
       Les clés restent dans ce navigateur et partent directement vers le fournisseur, sans passer par un serveur.
     </p>
 
+    <h3>Voix</h3>
+    {#if draft.voice}
+      {#if speechInput}
+        <label class="check">
+          <input type="checkbox" bind:checked={draft.voice.autoSend} />
+          Envoyer la commande dictée à la fin de la phrase
+        </label>
+        <p class="help">
+          Le bouton micro de la barre de commande écoute une phrase. La reconnaissance vocale du navigateur envoie le
+          son à Google (Chrome, Edge) ou à Apple (Safari).
+        </p>
+      {:else}
+        <p class="help">
+          Ce navigateur n’a pas de reconnaissance vocale (Firefox) : utilisez Chrome, Edge ou Safari, ou la dictée du
+          clavier du téléphone.
+        </p>
+      {/if}
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.voice.speakReplies} disabled={!speechOutput} />
+        Lire à voix haute les réponses et les questions de l’agent
+      </label>
+    {/if}
+
     <div class="actions">
       <button type="button" class="secondary" onclick={onClose}>Annuler</button>
       <button type="submit">Enregistrer</button>
@@ -181,6 +209,22 @@
   h2 {
     margin: 0;
     font-size: 1.15rem;
+  }
+
+  h3 {
+    margin: 4px 0 0;
+    font-size: 1rem;
+  }
+
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-weight: 400;
+  }
+
+  label.check input {
+    width: auto;
   }
 
   label {

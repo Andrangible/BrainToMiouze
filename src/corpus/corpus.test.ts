@@ -12,7 +12,7 @@ import { runCorpus } from './run'
 const reference = () => referenceProvider((command) => CORPUS.find((c) => c.command === command)?.reference)
 
 describe('corpus', () => {
-  it('has the 16 commands of the architecture document (15 in two parts), all checked', () => {
+  it('has the 21 commands of the architecture document (15 in two parts), all checked', () => {
     expect(CORPUS.map((c) => c.id)).toEqual([
       '1',
       '2',
@@ -31,6 +31,11 @@ describe('corpus', () => {
       '15a',
       '15b',
       '16',
+      '17',
+      '18',
+      '19',
+      '20',
+      '21',
     ])
     expect(CORPUS.every((c) => c.check)).toBe(true)
     expect(CORPUS.filter((c) => !c.reference).map((c) => c.id)).toEqual(['10'])
@@ -39,7 +44,7 @@ describe('corpus', () => {
   it('passes all commands with the reference tool calls (milestone 3)', async () => {
     const { results, progress } = await runCorpus(reference(), CORPUS)
     for (const result of results) expect(result.problems, `command ${result.entry.id}`).toEqual([])
-    expect(results).toHaveLength(17)
+    expect(results).toHaveLength(22)
     expect(validateScore(progress.state.score)).toEqual([])
     if (spawnSync('xmllint', ['--version']).status === 0) {
       const file = join(mkdtempSync(join(tmpdir(), 'btm-')), 'corpus.musicxml')
@@ -54,7 +59,7 @@ describe('corpus', () => {
   it('resumes a run where it stopped', async () => {
     const first = await runCorpus(reference(), corpusUpTo(9))
     const rest = await runCorpus(reference(), CORPUS.slice(9), { resume: first.progress })
-    expect(rest.results.map((r) => r.passed)).toEqual(Array(8).fill(true))
+    expect(rest.results.map((r) => r.passed)).toEqual(Array(CORPUS.length - 9).fill(true))
   })
 
   it('detects wrong results', async () => {

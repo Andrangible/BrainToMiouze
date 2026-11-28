@@ -59,7 +59,12 @@ const noteInput = z.strictObject({
     .describe(
       'Scientific pitch, C4 = middle C: "G5", "Eb3", "F#4". Without octave ("G"), the octave closest to the instrument central register is used',
     ),
-  pitches: z.array(z.string()).optional().describe('Several pitches for a chord, instead of "pitch"'),
+  chord: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Several pitches for a chord, instead of "pitch". Without octaves, the first is placed near the central register and the next ones are stacked above it',
+    ),
   rest: z.boolean().optional().describe('true for a rest instead of a note'),
   duration: z.enum(NOTE_VALUES).describe('Written note value'),
   dots: z.int().optional().describe('0, 1 or 2 dots'),
@@ -239,8 +244,9 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'add_staff',
     description:
-      'Add a staff (one instrument). It is placed in orchestral score order automatically. Call it once per ' +
-      'instrument the user asks for. Returns the new staff id.',
+      'Add an instrument. It is placed in orchestral score order automatically. Call it once per ' +
+      'instrument the user asks for. Returns the new staff id; a piano gets two braced staves, right hand ' +
+      '(treble clef) and left hand (bass clef), and returns both ids.',
     schema: addStaffInput,
     run: (score, input) => addStaff(score, input),
   }),

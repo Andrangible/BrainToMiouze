@@ -20,13 +20,16 @@
     type UISelection,
     undo,
   } from './session/session'
+  import { matchChoice } from './speech/choice'
+  import { webSpeechInput } from './speech/input'
+  import { webSpeechOutput } from './speech/output'
   import { clearSession, loadSession, saveSession } from './storage/db'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
   import SettingsDialog from './ui/SettingsDialog.svelte'
-  import { loadSettings, saveSettings, settingsFor, type StoredSettings } from './ui/settings'
+  import { loadSettings, saveSettings, settingsFor, type StoredSettings, voiceSettings } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
@@ -38,12 +41,16 @@
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
   let controller: AbortController | undefined
+  // Voice: the browser's speech recognition and synthesis, when it has them.
+  const speechInput = webSpeechInput()
+  const speechOutput = webSpeechOutput()
 
   const score = $derived(session.score)
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
   const measureIds = $derived(score.staves[0]?.measures.map((measure) => measure.id) ?? [])
   const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
+  const voice = $derived(voiceSettings(stored))
   const problem = $derived(scripted ? undefined : settingsProblem(settings))
   const agentLabel = $derived(
     scripted
@@ -101,6 +108,9 @@
           resolve(choice)
         },
       }
+      if (voice.speakReplies) {
+        speechOutput?.speak(`${question} ${choices.map((choice, i) => `Choix ${i + 1} : ${choice}.`).join(' ')}`)
+      }
       controller?.signal.addEventListener('abort', () => resolve(undefined), { once: true })
     })
   }
@@ -130,6 +140,17 @@
     const last = next.entries.at(-1)
     if (selection && last?.kind === 'agent' && last.status === 'done') selection = undefined
     update(next)
+    // Every command adds an entry to the history: its summary is the reply read aloud.
+    if (voice.speakReplies && last) speechOutput?.speak(last.summary)
+  }
+
+  /** A spoken answer to the agent's question: false when it names no choice. */
+  function answerBySpeech(spoken: string): boolean {
+    const question = pending?.question
+    const answer = question ? matchChoice(spoken, question.choices) : undefined
+    if (!question || !answer) return false
+    question.answer(answer.kind === 'choice' ? answer.choice : undefined)
+    return true
   }
 
   function replaceScore(next: Score): void {
@@ -201,13 +222,25 @@
     busy={!!pending}
     selection={selectionLabel}
     notice={problem}
+    speech={speechInput}
+    autoSend={voice.autoSend}
+    answering={!!pending?.question}
+    onAnswer={answerBySpeech}
+    onListen={() => speechOutput?.cancel()}
     onSubmit={submit}
     onStop={() => controller?.abort()}
     onClearSelection={() => (selection = undefined)}
   />
 </div>
 
-<SettingsDialog open={settingsOpen} {stored} onSave={saveAgentSettings} onClose={() => (settingsOpen = false)} />
+<SettingsDialog
+  open={settingsOpen}
+  {stored}
+  speechInput={!!speechInput}
+  speechOutput={!!speechOutput}
+  onSave={saveAgentSettings}
+  onClose={() => (settingsOpen = false)}
+/>
 
 <style>
   .app {

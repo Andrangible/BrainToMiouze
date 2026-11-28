@@ -1,5 +1,5 @@
 import { Note } from 'tonal'
-import { getInstrument } from '../model/instruments'
+import { getInstrument, staffLayout } from '../model/instruments'
 import { formatPitch, midiNumber, parsePitch } from '../model/pitch'
 import type { Event, Pitch, Staff, Step } from '../model/types'
 import { EngineError } from './errors'
@@ -54,7 +54,7 @@ export function resolveAscending(names: string[], startMidi: number): Pitch[] {
 }
 
 export function centerMidi(staff: Staff): number {
-  return midiNumber(parsePitch(getInstrument(staff.instrument).center))
+  return midiNumber(parsePitch(staffLayout(staff).center))
 }
 
 /**

@@ -61,6 +61,10 @@ interface SpanMark {
 /** Everything computed for one staff before writing it. */
 interface StaffContext {
   staff: Staff
+  /** `<staff>` number in a multi-staff part (1 = top); undefined for a one-staff part. */
+  staffNumber?: number
+  /** `<voice>`: 1 on the top staff, 5 on the second one (MuseScore's numbering). */
+  voice: number
   writtenShift: number
   /** Note heads that end a tie. */
   tieStops: Set<Id>
@@ -96,7 +100,12 @@ function pushMark<K>(map: Map<K, SpanMark[]>, key: K, mark: SpanMark): void {
   map.set(key, list)
 }
 
-function buildStaffContext(score: Score, staff: Staff): StaffContext {
+/**
+ * `staffIndex` is the staff's position in its part: span numbers of the second staff start at 9, so
+ * that slurs, hairpins and trill lines of the two hands never share a number in the part.
+ */
+function buildStaffContext(score: Score, staff: Staff, staffIndex: number, staffCount: number): StaffContext {
+  const numberBase = staffIndex * 8
   const flat: Event[] = staff.measures.flatMap((measure) => measure.events)
   const indexOf = new Map(flat.map((event, index) => [event.id, index]))
 
@@ -129,7 +138,7 @@ function buildStaffContext(score: Score, staff: Staff): StaffContext {
   )
   const slurs = new Map<Id, SpanMark[]>()
   for (const slur of slurSpans) {
-    const number = slurNumbers.get(slur)!
+    const number = numberBase + slurNumbers.get(slur)!
     pushMark(slurs, slur.start, { type: 'start', number, id: slur.id })
     pushMark(slurs, slur.end, { type: 'stop', number })
   }
@@ -146,8 +155,8 @@ function buildStaffContext(score: Score, staff: Staff): StaffContext {
   const wavyLineStarts = new Map<Id, number>()
   const wavyLineStops = new Map<Id, number>()
   for (const trill of trills) {
-    wavyLineStarts.set(trill.id, trillNumbers.get(trill)!)
-    wavyLineStops.set(lineEnd(trill), trillNumbers.get(trill)!)
+    wavyLineStarts.set(trill.id, numberBase + trillNumbers.get(trill)!)
+    wavyLineStops.set(lineEnd(trill), numberBase + trillNumbers.get(trill)!)
   }
 
   const measureStarts: Fraction[] = []
@@ -167,7 +176,7 @@ function buildStaffContext(score: Score, staff: Staff): StaffContext {
   )
   const wedges: StaffContext['wedges'] = new Map()
   for (const hairpin of hairpins) {
-    const number = wedgeNumbers.get(hairpin)!
+    const number = numberBase + wedgeNumbers.get(hairpin)!
     const push = (measure: number, entry: { offset: Fraction; mark: SpanMark; kind: typeof hairpin.type }) => {
       const list = wedges.get(measure) ?? []
       list.push(entry)
@@ -183,6 +192,8 @@ function buildStaffContext(score: Score, staff: Staff): StaffContext {
 
   return {
     staff,
+    staffNumber: staffCount > 1 ? staffIndex + 1 : undefined,
+    voice: staffIndex * 4 + 1,
     writtenShift: getInstrument(staff.instrument).writtenOctaveShift,
     tieStops,
     tieStarts,
@@ -274,9 +285,8 @@ function writeAttributes(
   xml: XmlWriter,
   info: MeasureInfo,
   previous: MeasureInfo | undefined,
-  staff: Staff,
+  staves: StaffContext[],
   divisions: number,
-  writtenShift: number,
 ): void {
   const keyChanged = !previous || previous.key.fifths !== info.key.fifths || previous.key.mode !== info.key.mode
   const timeChanged =
@@ -291,8 +301,17 @@ function writeAttributes(
     xml.open('time').leaf('beats', info.time.beats).leaf('beat-type', info.time.beatType).close()
   }
   if (!previous) {
-    const clef = CLEFS[staff.clef]
-    xml.open('clef').leaf('sign', clef.sign).leaf('line', clef.line).close()
+    if (staves.length > 1) xml.leaf('staves', staves.length).leaf('part-symbol', 'brace')
+    for (const { staff, staffNumber } of staves) {
+      const clef = CLEFS[staff.clef]
+      xml
+        .open('clef', staffNumber ? { number: staffNumber } : {})
+        .leaf('sign', clef.sign)
+        .leaf('line', clef.line)
+      xml.close()
+    }
+    // Octave-transposing instruments (double bass) have one staff.
+    const writtenShift = staves[0].writtenShift
     if (writtenShift !== 0) {
       xml.open('transpose').leaf('diatonic', 0).leaf('chromatic', 0).leaf('octave-change', -writtenShift).close()
     }
@@ -300,14 +319,16 @@ function writeAttributes(
   xml.close()
 }
 
-function writeWedge(xml: XmlWriter, kind: 'crescendo' | 'diminuendo', mark: SpanMark): void {
+function writeWedge(xml: XmlWriter, kind: 'crescendo' | 'diminuendo', mark: SpanMark, staffNumber?: number): void {
   xml.open('direction', { placement: 'below' }).open('direction-type')
   xml.leaf('wedge', undefined, {
     type: mark.type === 'stop' ? 'stop' : kind,
     number: mark.number,
     id: mark.id,
   })
-  xml.close().close()
+  xml.close()
+  if (staffNumber) xml.leaf('staff', staffNumber)
+  xml.close()
 }
 
 interface NoteWriteContext {
@@ -337,11 +358,12 @@ function writeHead(w: NoteWriteContext, event: NoteEvent, head: NoteHead, isFirs
   xml.leaf('duration', duration)
   if (tieStop) xml.leaf('tie', undefined, { type: 'stop' })
   if (tieStart) xml.leaf('tie', undefined, { type: 'start' })
-  xml.leaf('voice', 1)
+  xml.leaf('voice', ctx.voice)
   xml.leaf('type', event.value)
   for (let i = 0; i < event.dots; i++) xml.leaf('dot')
   if (accidental) xml.leaf('accidental', accidental)
   writeTimeModification(xml, event)
+  if (ctx.staffNumber) xml.leaf('staff', ctx.staffNumber)
   if (isFirst) {
     ;(w.beams.get(event.id) ?? []).forEach((value, level) => xml.leaf('beam', value, { number: level + 1 }))
   }
@@ -441,12 +463,13 @@ function writeRest(w: NoteWriteContext, event: Event & { kind: 'rest' }, duratio
   xml.open('note', { id: event.id })
   xml.leaf('rest', undefined, event.fullMeasure ? { measure: 'yes' } : {})
   xml.leaf('duration', duration)
-  xml.leaf('voice', 1)
+  xml.leaf('voice', w.ctx.voice)
   if (!event.fullMeasure) {
     xml.leaf('type', event.value)
     for (let i = 0; i < event.dots; i++) xml.leaf('dot')
   }
   writeTimeModification(xml, event)
+  if (w.ctx.staffNumber) xml.leaf('staff', w.ctx.staffNumber)
   const notations: (() => void)[] = []
   pushTupletNotation(w, notations)
   if (notations.length > 0) {
@@ -457,33 +480,37 @@ function writeRest(w: NoteWriteContext, event: Event & { kind: 'rest' }, duratio
   xml.close()
 }
 
-function writeMeasure(xml: XmlWriter, score: Score, ctx: StaffContext, index: number, divisions: number): void {
+/** Writes the events and directions of one staff in a measure. */
+function writeStaffMeasure(
+  xml: XmlWriter,
+  score: Score,
+  ctx: StaffContext,
+  index: number,
+  divisions: number,
+  toDivisions: (value: Fraction) => number,
+): void {
   const info = score.measures[index]
   const measure = ctx.staff.measures[index]
   const length = measureLength(info.time)
-  const toDivisions = (value: Fraction): number => {
-    const result = mul(value, frac(4 * divisions))
-    if (result.d !== 1) throw new Error(`Duration not representable with ${divisions} divisions`)
-    return result.n
-  }
-
-  xml.open('measure', { number: index + 1, id: measure.id })
-  writeAttributes(xml, info, score.measures[index - 1], ctx.staff, divisions, ctx.writtenShift)
 
   // Directions are written just before the event that starts at their offset (or at the measure end).
   const wedges = ctx.wedges.get(index) ?? []
   const writeDirectionsAt = (offset: Fraction): void => {
     for (const wedge of wedges) {
-      if (wedge.mark.type === 'stop' && equals(wedge.offset, offset)) writeWedge(xml, wedge.kind, wedge.mark)
+      if (wedge.mark.type === 'stop' && equals(wedge.offset, offset))
+        writeWedge(xml, wedge.kind, wedge.mark, ctx.staffNumber)
     }
     for (const dynamic of measure.dynamics) {
       if (!equals(dynamic.offset, offset)) continue
       xml.open('direction', { placement: 'below', id: dynamic.id }).open('direction-type')
       xml.open('dynamics').leaf(dynamic.mark).close()
-      xml.close().close()
+      xml.close()
+      if (ctx.staffNumber) xml.leaf('staff', ctx.staffNumber)
+      xml.close()
     }
     for (const wedge of wedges) {
-      if (wedge.mark.type === 'start' && equals(wedge.offset, offset)) writeWedge(xml, wedge.kind, wedge.mark)
+      if (wedge.mark.type === 'start' && equals(wedge.offset, offset))
+        writeWedge(xml, wedge.kind, wedge.mark, ctx.staffNumber)
     }
   }
 
@@ -520,11 +547,42 @@ function writeMeasure(xml: XmlWriter, score: Score, ctx: StaffContext, index: nu
     }
   })
   writeDirectionsAt(length)
+}
 
+/** Writes measure `index` of a part: its staves one after the other, with `<backup>` in between. */
+function writeMeasure(xml: XmlWriter, score: Score, staves: StaffContext[], index: number, divisions: number): void {
+  const info = score.measures[index]
+  const toDivisions = (value: Fraction): number => {
+    const result = mul(value, frac(4 * divisions))
+    if (result.d !== 1) throw new Error(`Duration not representable with ${divisions} divisions`)
+    return result.n
+  }
+  // Verovio keeps the measure id of the first part only; the top staff's id is used for every part.
+  xml.open('measure', { number: index + 1, id: staves[0].staff.measures[index].id })
+  writeAttributes(xml, info, score.measures[index - 1], staves, divisions)
+  staves.forEach((ctx, position) => {
+    if (position > 0)
+      xml
+        .open('backup')
+        .leaf('duration', toDivisions(measureLength(info.time)))
+        .close()
+    writeStaffMeasure(xml, score, ctx, index, divisions, toDivisions)
+  })
   if (index === score.measures.length - 1) {
     xml.open('barline', { location: 'right' }).leaf('bar-style', 'light-heavy').close()
   }
   xml.close()
+}
+
+/** Staves grouped by part, top to bottom: a multi-staff part (piano) groups its staves. */
+export function partsOf(score: Score): Staff[][] {
+  const parts: Staff[][] = []
+  for (const staff of score.staves) {
+    const last = parts.at(-1)
+    if (staff.part && last?.[0].part?.id === staff.part.id) last.push(staff)
+    else parts.push([staff])
+  }
+  return parts
 }
 
 export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string {
@@ -542,11 +600,13 @@ export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string 
 
   xml.open('part-list')
   let channel = 1
-  for (const staff of score.staves) {
+  const parts = partsOf(score)
+  for (const [staff] of parts) {
     const instrument = getInstrument(staff.instrument)
-    const instrumentId = `${staff.id}-i1`
-    xml.open('score-part', { id: staff.id })
-    xml.leaf('part-name', staff.name)
+    const partId = staff.part?.id ?? staff.id
+    const instrumentId = `${partId}-i1`
+    xml.open('score-part', { id: partId })
+    xml.leaf('part-name', staff.part?.name ?? staff.name)
     xml.leaf('part-abbreviation', staff.abbreviation)
     xml.open('score-instrument', { id: instrumentId })
     xml.leaf('instrument-name', instrument.englishName)
@@ -561,10 +621,10 @@ export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string 
   }
   xml.close()
 
-  for (const staff of score.staves) {
-    const ctx = buildStaffContext(score, staff)
-    xml.open('part', { id: staff.id })
-    score.measures.forEach((_, index) => writeMeasure(xml, score, ctx, index, divisions))
+  for (const staves of parts) {
+    const contexts = staves.map((staff, index) => buildStaffContext(score, staff, index, staves.length))
+    xml.open('part', { id: staves[0].part?.id ?? staves[0].id })
+    score.measures.forEach((_, index) => writeMeasure(xml, score, contexts, index, divisions))
     xml.close()
   }
   xml.close()

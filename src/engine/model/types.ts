@@ -115,10 +115,22 @@ export interface Staff {
   id: Id
   /** Key into the instrument table. */
   instrument: string
+  /** Name of the staff; for a staff of a multi-staff part, the part name and the hand ("Piano main gauche"). */
   name: string
   abbreviation: string
   clef: Clef
   measures: StaffMeasure[]
+  /** Set on the staves of a multi-staff instrument (piano), which form one part with a brace. */
+  part?: StaffPart
+}
+
+export interface StaffPart {
+  /** Shared by the staves of the part: the id of its top staff. */
+  id: Id
+  /** Position of the staff in the part, 0 for the top staff. */
+  index: number
+  /** Name printed on the score for the whole part ("Piano"). */
+  name: string
 }
 
 /** Measure-wide data shared by all staves. */

@@ -5,7 +5,7 @@
 import { onsets } from './measure'
 import { measureLength } from './model/duration'
 import { equals, type Fraction } from './model/fraction'
-import { getInstrument } from './model/instruments'
+import { getInstrument, staffLayout } from './model/instruments'
 import { keyName } from './model/key'
 import { formatPitch } from './model/pitch'
 import type { Event, Score, Staff } from './model/types'
@@ -146,9 +146,13 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
   for (const staff of score.staves) {
     const instrument = getInstrument(staff.instrument)
     const last = lastWrittenMeasure(staff)
+    const part = staff.part
+      ? `${staff.part.index === 0 ? 'top' : 'bottom'} staff of the braced part "${staff.part.name}" ` +
+        `(${staff.part.index === 0 ? 'right hand' : 'left hand'}), `
+      : ''
     lines.push(
-      `  ${staff.id} "${staff.name}": ${staff.instrument}, ${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
-        `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${instrument.center}, ` +
+      `  ${staff.id} "${staff.name}": ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
+        `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${staffLayout(staff).center}, ` +
         (last ? `last written measure ${last}` : 'no notes yet'),
     )
   }
