@@ -367,6 +367,7 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 
 Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un passage du corpus 1 à 3 en coûte 6 : il faut éviter les essais répétés sur un même modèle.
 
+- **Jalon 3 validé** (28 nov. 2026) : les 21 commandes du corpus (22 entrées) réussissent avec Claude Opus 5.5 et Haiku 5.5, et André a ouvert et écouté dans MuseScore Studio la partition de test et le MusicXML final du corpus, tous deux avec piano. Détail ci-dessous.
 - **Jalon 3 implémenté, corpus complet réussi avec Gemini puis avec Claude seul** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
 
 | Commandes | Modèle (tier gratuit) | Remarques |
@@ -399,7 +400,7 @@ Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramèt
 | `2026-11-28-j3-piano-claude-3` et `-4` (Opus 5.5) | 22 sur 22 (×2) | 44 à 45, médiane 2,5 s | 0,55 à 0,56 $ | Aucun appel refusé par le moteur ; accords en `chord`, mains visées par leur id, gamme de do mineur naturelle (sib) |
 | `2026-11-28-j3-piano-haiku-2` (Haiku 5.5) | 22 sur 22 | 43, médiane 2,4 s | 0,018 $ | Aucun appel refusé |
 
-**Reste à faire** : l'ouverture dans MuseScore de la partition de test et du MusicXML final du corpus, tous deux avec piano.
+Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deux mains du piano, accords, liaison de prolongation et soufflet de la main gauche ; MuseScore colore le do7 de la flûte et du hautbois comme hors tessiture, ce que le moteur signale aussi. Le bécarre au-dessus de la trille de la flûte (m. 3 de la partition de test) manque, comme prévu (limite de MuseScore notée plus bas).
 
 **Prochaine session**
 
