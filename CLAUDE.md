@@ -358,6 +358,15 @@ Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un pas
 
 Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série). **Reste à faire** : un passage complet avec un seul modèle (Claude, ou Gemini 3.5 Flash sur plusieurs jours), et l'ouverture du MusicXML final dans MuseScore. La clé Claude ajoutée à l'environnement n'était pas visible dans la session du J3 (variable `ANTHROPIC_API_KEY` absente ; le script lit aussi `BTM_ANTHROPIC_API_KEY`).
 
+**Prochaine session**
+
+1. Vérifier que la clé Claude est visible : `test -n "$ANTHROPIC_API_KEY$BTM_ANTHROPIC_API_KEY" && echo ok`. Si elle ne l'est pas, renommer la variable d'environnement en `BTM_ANTHROPIC_API_KEY`, que le script lit aussi : la session du J3 ne voyait pas `ANTHROPIC_API_KEY`.
+2. Lancer le corpus complet avec un seul modèle : `npm run corpus -- --provider claude --budget 4`. Coût estimé : 2 à 3 $ avec Opus 5.5 ; le budget arrête le passage avant 4 $. Recopier la trace dans `docs/corpus-runs/` et le résultat dans le tableau du J3.
+3. Faire ouvrir le MusicXML final dans MuseScore Studio par André.
+4. Si les deux sont bons, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
+
+Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
+
 **Commandes**
 
 | Commande | Effet |
