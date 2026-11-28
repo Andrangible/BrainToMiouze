@@ -87,6 +87,8 @@ export interface RunCommandOptions {
    * nothing was recorded. Without it, the model learns that recording is not available.
    */
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
+  /** The app is already recording, because the command announced music (said to the model). */
+  listening?: boolean
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
@@ -232,6 +234,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         captures: captureView(draft),
         command,
         selection: options.selection,
+        listening: options.listening,
       }),
     },
   ]

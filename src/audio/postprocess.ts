@@ -109,10 +109,13 @@ function toCaptureNote(note: PitchNote): CaptureNote {
   let confidence = Math.max(0, Math.min(1, (note.amplitude - 0.2) / 0.4))
   let alt: number | undefined
   if (note.bends?.length) {
-    // Bends are in thirds of a semitone: more than about a third of a semitone on average is ambiguous.
-    const mean = note.bends.reduce((a, b) => a + b, 0) / note.bends.length / 3
-    if (Math.abs(mean) >= 0.35) {
-      alt = note.midi + Math.sign(mean)
+    // Bends are in thirds of a semitone, frame by frame. The middle half of the note says where it
+    // sat: its start and end lean toward the notes around it. Off by close to half a semitone is ambiguous.
+    const middle = note.bends.slice(Math.floor(note.bends.length / 4), Math.ceil((note.bends.length * 3) / 4))
+    const sorted = [...(middle.length ? middle : note.bends)].sort((a, b) => a - b)
+    const offset = sorted[Math.floor(sorted.length / 2)] / 3
+    if (Math.abs(offset) >= 0.4) {
+      alt = note.midi + Math.sign(offset)
       confidence = Math.min(confidence, 0.45)
     }
   }

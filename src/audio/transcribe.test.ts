@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { performance } from '../engine/capture/performance'
 import type { CaptureData } from '../engine/model/types'
 import { analyzeRecording, type CaptureKind } from './analyze'
-import { nodeModel } from './model.node'
+import { nodeModel } from './nodeModel'
 import { synthesize, type Timbre } from './synth'
 import { transcribePitches } from './transcribe'
 

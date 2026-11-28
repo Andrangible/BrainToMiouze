@@ -181,6 +181,7 @@
       selection: $state.snapshot(selection),
       askUser,
       recordAudio: audioInput ? recordForAgent : undefined,
+      listening: !!anticipated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return

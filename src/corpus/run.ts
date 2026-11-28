@@ -1,6 +1,7 @@
 import type { LLMProvider } from '../agent/provider'
 import type { CaptureData, Score } from '../engine/model/types'
 import { newSession, recordCapture, runSessionCommand, type SessionEntry, type SessionState } from '../session/session'
+import { expectsRecording } from '../audio/anticipate'
 import type { CorpusCommand } from './commands'
 import { looksEnglish } from './language'
 
@@ -57,10 +58,19 @@ export async function runCorpus(
     // Played first with the record button, then described by the command.
     if (audio?.when === 'before') state = recordCapture(state, await capture())
     const previous = state.score
+    const selection = entry.selection?.(state.score)
+    // As in the app: a command that announces music starts the recording, and the model is told.
+    const listening =
+      audio?.when === 'during' &&
+      expectsRecording(entry.command, {
+        hasSelection: !!selection,
+        justRecorded: state.entries.at(-1)?.kind === 'capture',
+      })
     state = await runSessionCommand(state, entry.command, {
       provider: () => provider,
-      selection: entry.selection?.(state.score),
+      selection,
       recordAudio: audio?.when === 'during' ? capture : undefined,
+      listening,
     })
     // The command's entry (a failed command may be followed by the capture entries it keeps).
     const session = state.entries.findLast((candidate) => candidate.kind !== 'capture')!

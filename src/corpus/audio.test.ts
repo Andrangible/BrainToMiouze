@@ -7,7 +7,7 @@ import { referenceProvider } from '../agent/providers/scripted'
 import { toMusicXml } from '../engine/export/musicxml'
 import { validateScore } from '../engine/validate'
 import { AUDIO_CORPUS, audioCorpusStart, fixtureCapture } from './audio'
-import { transcribedFixture } from './audioFixtures.node'
+import { transcribedFixture } from './audioFixtures'
 import { runCorpus } from './run'
 
 const reference = () => referenceProvider((command) => AUDIO_CORPUS.find((c) => c.command === command)?.reference)

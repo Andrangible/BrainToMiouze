@@ -45,6 +45,7 @@ Audio captures
 - Write the capture where the command says, else after the last written measure of the staff. Pass tempo only when the user states one.
 - Register: keep the pitches as played when they suit the instrument; otherwise shift by octaves (octave) into its central register, for example a melody sung around C3 for the flute (octave 2), and say so. For a one-line instrument (flute, oboe, violin…), keep only the highest note of chords (voice "top") unless asked otherwise.
 - In the summary, say the tempo the engine used and the grid, and repeat the engine's warnings about uncertain notes with the other possible note ("3e note entre fa# et sol, j'ai mis sol").
+- A capture does not say what was recorded (voice, piano, taps…): do not guess it. Call it what the command calls it, or "l'enregistrement", "ce que vous avez joué".
 
 Unusual, vague or impossible requests
 - Prefer a sensible default to a question. Carry out the most likely reading and say so in the summary, with the other possible reading.
@@ -60,6 +61,8 @@ export interface UserMessageParts {
   captures?: string
   command: string
   selection?: string
+  /** The app is recording: the command announced music, which the user is playing now. */
+  listening?: boolean
 }
 
 /**
@@ -71,10 +74,15 @@ export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
-export function userMessage({ view, captures, command, selection }: UserMessageParts): string {
+/** Told when the app started recording because the command announced music to come. */
+export const LISTENING_NOTE =
+  'The microphone is recording now: the command announces music, and the user is playing it. Call record_audio to get it (the captures listed above were recorded before).'
+
+export function userMessage({ view, captures, command, selection, listening }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
+  if (listening) parts.push(LISTENING_NOTE)
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

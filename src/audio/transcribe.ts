@@ -6,7 +6,7 @@
  *
  * This module is loaded on demand: TensorFlow.js weighs about as much as the rest of the app.
  */
-import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch/esm/toMidi.js'
+import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from './basicPitchNotes'
 import * as tf from '@tensorflow/tfjs-core'
 import '@tensorflow/tfjs-backend-cpu'
 import '@tensorflow/tfjs-backend-webgl'

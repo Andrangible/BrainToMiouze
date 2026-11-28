@@ -272,6 +272,8 @@ export interface SessionCommandOptions {
   askUser?: (question: string, choices: string[]) => Promise<string | undefined>
   /** Records and transcribes what the user plays (record_audio). */
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
+  /** The app started recording because the command announced music to come. */
+  listening?: boolean
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
 }
@@ -314,6 +316,7 @@ export async function runSessionCommand(
     focus: selectionFocus(state.score, options.selection),
     askUser: options.askUser,
     recordAudio: options.recordAudio,
+    listening: options.listening,
     signal: options.signal,
     onToolCall: options.onToolCall,
   })

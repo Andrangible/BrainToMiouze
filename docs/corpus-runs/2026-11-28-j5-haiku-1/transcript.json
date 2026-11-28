@@ -1,0 +1,483 @@
+{
+  "provider": "Claude · claude-haiku-5-5",
+  "usage": {
+    "inputTokens": 40,
+    "outputTokens": 5538,
+    "cacheReadTokens": 151998,
+    "cacheWriteTokens": 31026
+  },
+  "cost": 0.00817123,
+  "results": [
+    {
+      "id": "A1",
+      "command": "transcris ces notes en croches à la flûte mesure 5",
+      "expected": "Flûte m. 5 : sol la♭ sol fa mi♭ ré en croches (octave libre), puis des silences",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "À la mesure 5 de la flûte, j'ai transcrit les six notes de la capture c1 en croches : sol4, la♭4, sol4, fa4, mi♭4, ré4. Comme chaque note est une croche, le ré4 final ne tient pas sa durée d'origine, et la mesure se termine par un soupir de noire. La troisième note est incertaine : j'ai mis sol4, mais elle pourrait être la♭4.",
+      "warnings": [
+        "c1 note 3 (G4 at 1.47 s) is uncertain: it may be Ab4"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_capture",
+          "input": {
+            "capture": "c1",
+            "staff": "p1",
+            "measure": 5,
+            "grid": "eighth",
+            "keep": "pitches"
+          },
+          "ok": true,
+          "result": "OK. Wrote c1 (keep pitches) on p1 \"Flûte\", measures 5–5: 6 note(s) or chord(s), D4–Ab4; grid eighth.\nWarning: c1 note 3 (G4 at 1.47 s) is uncertain: it may be Ab4"
+        },
+        {
+          "name": "get_score_view",
+          "input": {
+            "from": 5,
+            "to": 5
+          },
+          "ok": true,
+          "result": "Score \"Partition de test — jalon 1\": 5 measure(s), 5 staff/staves.\nKey and time: m1–5: C minor (-3), 4/4\nStaves (top to bottom):\n  p1 \"Flûte\": flute, treble clef, range C4–D7 (comfortable C4–A6), central register C5, last written measure 5\n  p217 \"Piano main droite\": piano, top staff of the braced part \"Piano\" (right hand), treble clef, range A0–C8 (comfortable A0–C8), central register C5, last written measure 4\n  p226 \"Piano main gauche\": piano, bottom staff of the braced part \"Piano\" (left hand), bass clef, range A0–C8 (comfortable A0–C8), central register C3, last written measure 4\n  p10 \"Altos\": viola, alto clef, range C3–E6 (comfortable C3–C6), central register C4, last written measure 4\n  p19 \"Violoncelles\": cello, bass clef, range C2–A5 (comfortable C2–E5), central register C3, last written measure 4\nNotation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), \".\" dotted, \"~\" tied to the next note, \"<C4 E4>q\" chord, \"r\" rest, \"R\" whole-measure rest, \"3[...]\" triplet (n:m[...] for other tuplets), \"tr\" trill, \"tr(A5)\" trill with that upper note, \"+staccato\" and similar marks, \"(\" and \")\" slur start and end, \"!p!\" dynamic, \"!<(!\" … \"!<)!\" crescendo hairpin, \"!>(!\" … \"!>)!\" diminuendo.\nShowing measures 5–5 of 5.\np1 m5: G4e#n282 Ab4e#n284 G4e#n286 F4e#n288 Eb4e#n290 D4e#n292 rq#e303 |\np217 m5: R#e296 |\np226 m5: R#e298 |\np10 m5: R#e300 |\np19 m5: R#e302 |"
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 854,
+        "cacheReadTokens": 11705,
+        "cacheWriteTokens": 13111
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 19030,
+      "requests": 2
+    },
+    {
+      "id": "A2",
+      "command": "mets ce que je viens de fredonner aux altos mesure 6",
+      "expected": "Altos m. 6–7 : do mi♭ en noires, sol blanche | fa noire, mi♭ ré croches, do blanche",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai écrit ce que vous venez de fredonner (la capture c2) aux altos à partir de la mesure 6, sur deux mesures (6 et 7), en gardant le rythme joué, avec un tempo estimé à noire = 84. La cinquième note, entre mi♭4 et mi4, est incertaine : j'ai mis mi♭4, mais ce pourrait être mi4. Comme la mesure 5 des altos est vide, la phrase commence après un silence.",
+      "warnings": [
+        "c2 note 5 (Eb4 at 4.04 s) is uncertain: it may be E4"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_capture",
+          "input": {
+            "capture": "c2",
+            "staff": "p10",
+            "measure": 6,
+            "grid": "auto",
+            "keep": "both"
+          },
+          "ok": true,
+          "result": "OK. Wrote c2 (keep both) on p10 \"Altos\", measures 6–7: 7 note(s) or chord(s), C4–G4; grid auto, tempo quarter = 84 (estimated).\nWarning: c2 note 5 (Eb4 at 4.04 s) is uncertain: it may be E4"
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 786,
+        "cacheReadTokens": 22249,
+        "cacheWriteTokens": 2774
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 5773,
+      "requests": 2
+    },
+    {
+      "id": "A3",
+      "command": "applique ce rythme aux arpèges des violoncelles",
+      "expected": "Violoncelles m. 1–2 : noire, deux croches, deux noires, sur do mi♭ sol dans l’ordre",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai appliqué le rythme de la capture c3 (noire, croche, croche, noire, noire, tempo noire = 90 d'après le compte d'entrée) aux violoncelles, mesures 1 et 2. Chaque mesure contient maintenant cinq attaques, avec les notes des arpèges prises dans l'ordre. Les liaisons, les triolets et les ornements de ces deux mesures ont été effacés, et seules les 10 premières des 24 hauteurs ont été utilisées. Les dynamiques (p, crescendo, f) sont conservées. Annulez avec le bouton d'annulation si vous préférez garder les arpèges d'origine.",
+      "warnings": [
+        "The slurs, articulations and ornaments of the old notes in measures 1–2 of Violoncelles were removed"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "apply_rhythm",
+          "input": {
+            "capture": "c3",
+            "selection": {
+              "staff": "p19",
+              "measures": {
+                "from": 1,
+                "to": 2
+              }
+            },
+            "grid": "auto"
+          },
+          "ok": true,
+          "result": "OK. Applied the rhythm of c3 (5 attack(s), repeated every 4 quarter(s)) to p19 \"Violoncelles\", measures 1–2; only the first 10 of the 24 pitches of the selection were used; grid auto, tempo quarter = 90 (count-in).\nWarning: The slurs, articulations and ornaments of the old notes in measures 1–2 of Violoncelles were removed"
+        },
+        {
+          "name": "get_score_view",
+          "input": {
+            "from": 1,
+            "to": 2
+          },
+          "ok": true,
+          "result": "Score \"Partition de test — jalon 1\": 7 measure(s), 5 staff/staves.\nKey and time: m1–7: C minor (-3), 4/4\nStaves (top to bottom):\n  p1 \"Flûte\": flute, treble clef, range C4–D7 (comfortable C4–A6), central register C5, last written measure 5\n  p217 \"Piano main droite\": piano, top staff of the braced part \"Piano\" (right hand), treble clef, range A0–C8 (comfortable A0–C8), central register C5, last written measure 4\n  p226 \"Piano main gauche\": piano, bottom staff of the braced part \"Piano\" (left hand), bass clef, range A0–C8 (comfortable A0–C8), central register C3, last written measure 4\n  p10 \"Altos\": viola, alto clef, range C3–E6 (comfortable C3–C6), central register C4, last written measure 7\n  p19 \"Violoncelles\": cello, bass clef, range C2–A5 (comfortable C2–E5), central register C3, last written measure 4\nNotation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), \".\" dotted, \"~\" tied to the next note, \"<C4 E4>q\" chord, \"r\" rest, \"R\" whole-measure rest, \"3[...]\" triplet (n:m[...] for other tuplets), \"tr\" trill, \"tr(A5)\" trill with that upper note, \"+staccato\" and similar marks, \"(\" and \")\" slur start and end, \"!p!\" dynamic, \"!<(!\" … \"!<)!\" crescendo hairpin, \"!>(!\" … \"!>)!\" diminuendo.\nShowing measures 1–2 of 7.\np1 m1: !mf!G5w~tr#n29 | m2: G5w#n31 |\np217 m1: !mp!(G4q#n236 F4q#n238 Eb4q#n240 D4q#n242) | m2: C4h.#n245 rq#e246 |\np226 m1: !p!<C3#n259 Eb3#n260 G3#n261>h#e258 <C3#n263 Eb3#n264 G3#n265>h#e262 | m2: <Ab2#n267 C3#n268 Eb3#n269>h#e266 <G2#n271 B2#n272 D3#n273>h#e270 |\np10 m1: 3[!p!!<(!(C4e#n139 Eb4e#n141 G4e#n143)] 3[(C4e#n146 Eb4e#n148 G4e#n150)] 3[(C4e#n153 Eb4e#n155 G4e#n157)] 3[(C4e#n160 Eb4e#n162 G4e#n164)] | m2: 3[!<)!!f!(C4e#n171 Eb4e#n173 G4e#n175)] 3[(C4e#n178 Eb4e#n180 G4e#n182)] 3[(C4e#n185 Eb4e#n187 G4e#n189)] 3[(C4e#n192 Eb4e#n194 G4e#n196)] |\np19 m1: !p!!<(!C3q#n339 Eb3e#n341 G3e#n343 C3q#n345 Eb3q#n347 | m2: !<)!!f!G3q#n349 C3e#n351 Eb3e#n353 G3q#n355 C3q#n357 |"
+        }
+      ],
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 1321,
+        "cacheReadTokens": 35823,
+        "cacheWriteTokens": 4438
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 8056,
+      "requests": 3
+    },
+    {
+      "id": "A4",
+      "command": "écris ce rythme sur do et sol aux violoncelles mesure 5",
+      "expected": "Violoncelles m. 5 : noire pointée, croche, deux noires, sur do sol do sol",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai écrit le rythme de la capture c4 aux violoncelles, mesure 5, en alternant do3 et sol3 (C3 et G3, registre central du violoncelle). Le rythme est pointée-croche-noire-noire, au tempo estimé de noire = 100, faute d'indication de votre part.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_capture",
+          "input": {
+            "capture": "c4",
+            "staff": "p19",
+            "measure": 5,
+            "beat": 1,
+            "grid": "auto",
+            "keep": "rhythm",
+            "pitches": [
+              "C3",
+              "G3"
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote c4 (keep rhythm) on p19 \"Violoncelles\", measures 5–5: 4 note(s) or chord(s), C3–G3; grid auto, tempo quarter = 100 (estimated)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 671,
+        "cacheReadTokens": 22726,
+        "cacheWriteTokens": 3160
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 4612,
+      "requests": 2
+    },
+    {
+      "id": "A5",
+      "command": "insère ce motif à la mesure 7 à la flûte",
+      "expected": "Enregistrement pendant la commande, puis flûte m. 7 : sol la♭ si do en croches, ré mi♭ en noires",
+      "passed": false,
+      "problems": [
+        "no recording was made",
+        "flute m7: expected G:e Ab:e B:e C:e D:q Eb:q, got C:1/4 Eb:1/4 G:1/2"
+      ],
+      "status": "done",
+      "summary": "J'ai écrit à la flûte, à partir de la mesure 7, le motif sur deux mesures (7 et 8) de la capture c2, le fredonnement, avec son rythme joué et un tempo estimé à noire = 84. Comme c4 est seulement un rythme tapé sans hauteurs, j'ai choisi c2, le seul motif mélodique récent ; si vous vouliez le rythme c4, dites-le-moi. La cinquième note est incertaine : j'ai mis mi♭4, mais ce pourrait être mi4.",
+      "warnings": [
+        "c2 note 5 (Eb4 at 4.04 s) is uncertain: it may be E4"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_capture",
+          "input": {
+            "capture": "c2",
+            "staff": "p1",
+            "measure": 7,
+            "grid": "auto",
+            "keep": "both",
+            "voice": "top"
+          },
+          "ok": true,
+          "result": "OK. Wrote c2 (keep both) on p1 \"Flûte\", measures 7–8: 7 note(s) or chord(s), C4–G4; grid auto, tempo quarter = 84 (estimated).\nWarning: c2 note 5 (Eb4 at 4.04 s) is uncertain: it may be E4"
+        }
+      ],
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 1269,
+        "cacheReadTokens": 22870,
+        "cacheWriteTokens": 3855
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 9326,
+      "requests": 2
+    },
+    {
+      "id": "A6",
+      "command": "écoute ces accords et mets-les à la main gauche du piano mesures 5 et 6",
+      "expected": "Enregistrement pendant la commande, puis main gauche m. 5–6 : do mineur et fa mineur en blanches, sol majeur en ronde",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai écrit les accords que vous venez de jouer (capture c5) à la main gauche du piano, mesures 5 et 6 : do3-mi♭3-sol3 et fa2-la♭2-do3 à la mesure 5 (deux blanches), puis sol2-si2-ré3 sur toute la mesure 6 (ronde), au tempo estimé de noire = 91. Les notes sont conformes à la lecture par défaut, sans incertitude signalée. Si vous vouliez les accords dans la main droite, dites-le-moi.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "record_audio",
+          "input": {
+            "kind": "notes"
+          },
+          "ok": true,
+          "result": "Recorded c5:\nc5: 9 pitched note(s), 6.67 s, no count-in, range F2–G3\n  Notes (pitch, start+length in seconds; \"?\" = uncertain): <C3 Eb3 G3> 0.50+1.36, <F2 Ab2 C3> 1.86+1.23, <G2 B2 D3> 3.14+2.58\n  Default reading (grid auto, 4/4, estimated tempo quarter = 91 (first note = beat 1)): <C3 Eb3 G3>h <F2 Ab2 C3>h | <G2 B2 D3>w\nNow write it with insert_capture or apply_rhythm."
+        },
+        {
+          "name": "insert_capture",
+          "input": {
+            "capture": "c5",
+            "staff": "p226",
+            "measure": 5,
+            "grid": "auto",
+            "keep": "both"
+          },
+          "ok": true,
+          "result": "OK. Wrote c5 (keep both) on p226 \"Piano main gauche\", measures 5–6: 3 note(s) or chord(s), F2–G3; grid auto, tempo quarter = 91 (estimated)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 637,
+        "cacheReadTokens": 36625,
+        "cacheWriteTokens": 3688
+      },
+      "provider": "Claude · claude-haiku-5-5",
+      "durationMs": 17974,
+      "requests": 3
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "notes",
+      "duration": 5.463,
+      "notes": [
+        {
+          "midi": 67,
+          "start": 0.499,
+          "duration": 0.697,
+          "confidence": 1
+        },
+        {
+          "midi": 68,
+          "start": 1.196,
+          "duration": 0.279,
+          "confidence": 1
+        },
+        {
+          "midi": 67,
+          "start": 1.474,
+          "duration": 0.383,
+          "confidence": 0.45,
+          "alt": 68
+        },
+        {
+          "midi": 65,
+          "start": 1.858,
+          "duration": 0.617,
+          "confidence": 1
+        },
+        {
+          "midi": 63,
+          "start": 2.474,
+          "duration": 0.72,
+          "confidence": 1
+        },
+        {
+          "midi": 62,
+          "start": 3.194,
+          "duration": 1.418,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "kind": "notes",
+      "duration": 7.133,
+      "notes": [
+        {
+          "midi": 60,
+          "start": 0.488,
+          "duration": 0.755,
+          "confidence": 1
+        },
+        {
+          "midi": 63,
+          "start": 1.242,
+          "duration": 0.673,
+          "confidence": 1
+        },
+        {
+          "midi": 67,
+          "start": 1.916,
+          "duration": 1.453,
+          "confidence": 1
+        },
+        {
+          "midi": 65,
+          "start": 3.38,
+          "duration": 0.663,
+          "confidence": 1
+        },
+        {
+          "midi": 63,
+          "start": 4.043,
+          "duration": 0.418,
+          "confidence": 0.45,
+          "alt": 64
+        },
+        {
+          "midi": 62,
+          "start": 4.461,
+          "duration": 0.36,
+          "confidence": 1
+        },
+        {
+          "midi": 60,
+          "start": 4.821,
+          "duration": 1.429,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "kind": "rhythm",
+      "duration": 3.53,
+      "click": {
+        "qpm": 90,
+        "downbeat": 0.5
+      },
+      "notes": [
+        {
+          "start": 0.488,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 1.184,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 1.463,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 1.834,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 2.473,
+          "duration": 0.05,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "c4",
+      "kind": "rhythm",
+      "duration": 3.365,
+      "notes": [
+        {
+          "start": 0.488,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 1.416,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 1.66,
+          "duration": 0.05,
+          "confidence": 1
+        },
+        {
+          "start": 2.299,
+          "duration": 0.05,
+          "confidence": 1
+        }
+      ]
+    },
+    {
+      "id": "c5",
+      "kind": "notes",
+      "duration": 6.67,
+      "notes": [
+        {
+          "midi": 48,
+          "start": 0.499,
+          "duration": 1.37,
+          "confidence": 1
+        },
+        {
+          "midi": 51,
+          "start": 0.499,
+          "duration": 1.3,
+          "confidence": 1
+        },
+        {
+          "midi": 55,
+          "start": 0.511,
+          "duration": 1.3,
+          "confidence": 1
+        },
+        {
+          "midi": 41,
+          "start": 1.858,
+          "duration": 1.186,
+          "confidence": 1
+        },
+        {
+          "midi": 44,
+          "start": 1.869,
+          "duration": 1.22,
+          "confidence": 1
+        },
+        {
+          "midi": 48,
+          "start": 1.869,
+          "duration": 1.186,
+          "confidence": 1
+        },
+        {
+          "midi": 43,
+          "start": 3.136,
+          "duration": 2.532,
+          "confidence": 1
+        },
+        {
+          "midi": 47,
+          "start": 3.136,
+          "duration": 2.555,
+          "confidence": 1
+        },
+        {
+          "midi": 50,
+          "start": 3.136,
+          "duration": 2.579,
+          "confidence": 1
+        }
+      ]
+    }
+  ]
+}

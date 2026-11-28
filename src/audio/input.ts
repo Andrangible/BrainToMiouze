@@ -62,7 +62,7 @@ registerProcessor('btm-recorder', BtmRecorder)
 `
 
 /** Time kept before the downbeat of a count-in, for notes played slightly early (seconds). */
-const PRE_ROLL = 0.25
+export const PRE_ROLL = 0.25
 
 const ERRORS: Record<string, string> = {
   NotAllowedError: 'Micro refusé : autorisez-le pour ce site dans le navigateur.',

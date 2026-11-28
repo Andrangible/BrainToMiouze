@@ -6,14 +6,15 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { analyzeRecording, type Recording } from '../audio/analyze'
-import { nodeModel } from '../audio/model.node'
+import { PRE_ROLL } from '../audio/input'
+import { nodeModel } from '../audio/nodeModel'
 import { synthesize } from '../audio/synth'
 import { transcribePitches } from '../audio/transcribe'
 import { decodeWav } from '../audio/wav'
 import type { CaptureData } from '../engine/model/types'
 import { AUDIO_FIXTURES, fixtureCapture } from './audio'
 
-/** Where real recordings go: `corpus-audio/<fixture>.wav`, with the count-in tempo in its name if any. */
+/** Where real recordings go: `corpus-audio/<fixture>.wav` (see corpus-audio/README.md). */
 export const RECORDINGS_DIR = 'corpus-audio'
 
 export function fixtureRecording(
@@ -25,7 +26,9 @@ export function fixtureRecording(
   const file = join(RECORDINGS_DIR, `${name}.wav`)
   if (existsSync(file)) {
     const { samples, sampleRate: rate } = decodeWav(readFileSync(file))
-    return { samples, sampleRate: rate, ...(played.click ? { click: played.click } : {}), source: 'recording' }
+    // Saved by the app after a count-in: the file starts a little before the downbeat.
+    const click = played.click ? { qpm: played.click.qpm, downbeat: PRE_ROLL } : undefined
+    return { samples, sampleRate: rate, ...(click ? { click } : {}), source: 'recording' }
   }
   const samples = synthesize(played, { timbre: fixture.timbre, sampleRate })
   return { samples, sampleRate, ...(played.click ? { click: played.click } : {}), source: 'synthesized' }

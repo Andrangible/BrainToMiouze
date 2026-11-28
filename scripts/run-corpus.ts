@@ -6,6 +6,7 @@
  *   ANTHROPIC_API_KEY=… npm run corpus -- --provider claude --budget 4
  *   npm run corpus -- --provider ollama --model gemma4:e4b
  *   npm run corpus -- --resume corpus-runs/<dir> [--from 10]   (continue a stopped run)
+ *   npm run corpus -- --corpus audio   (milestone 5: recordings transcribed under Node, see src/corpus/audio.ts)
  *
  * Writes progress.json (session and scores after each command), transcript.json and the
  * final MusicXML to corpus-runs/<date>-<provider>/.
@@ -16,6 +17,8 @@ import { parseArgs } from 'node:util'
 import { addUsage, EMPTY_USAGE, type LLMProvider, type TokenUsage } from '../src/agent/provider'
 import { CLAUDE_MODELS, type ClaudeEffort } from '../src/agent/providers/claude'
 import { availableModels, createProvider, type ProviderKind, type ProviderSettings } from '../src/agent/providers/index'
+import { AUDIO_CORPUS, audioCorpusStart } from '../src/corpus/audio'
+import { fixtureRecording, transcribedFixture } from '../src/corpus/audioFixtures'
 import { CORPUS } from '../src/corpus/commands'
 import { type CorpusProgress, type CorpusResult, runCorpus } from '../src/corpus/run'
 import { toMusicXml } from '../src/engine/export/musicxml'
@@ -26,7 +29,8 @@ const { values } = parseArgs({
     model: { type: 'string', default: '' },
     'base-url': { type: 'string', default: '' },
     effort: { type: 'string', default: 'medium' },
-    upto: { type: 'string', default: String(CORPUS.length) },
+    corpus: { type: 'string', default: 'main' },
+    upto: { type: 'string', default: '' },
     from: { type: 'string', default: '' },
     resume: { type: 'string', default: '' },
     budget: { type: 'string', default: '' },
@@ -49,6 +53,14 @@ const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
   'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
   'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
 }
+
+const audioCorpus = values.corpus === 'audio'
+if (values.corpus !== 'main' && !audioCorpus) {
+  console.error(`Unknown corpus "${values.corpus}". Use main or audio.`)
+  process.exit(2)
+}
+const corpus = audioCorpus ? AUDIO_CORPUS : CORPUS
+const upto = values.upto ? Number(values.upto) : corpus.length
 
 const kind = values.provider as ProviderKind
 if (!(kind in KEY_VARIABLES)) {
@@ -116,7 +128,9 @@ const provider: LLMProvider = {
 let resume: CorpusProgress | undefined
 let previousResults: unknown[] = []
 const outDir =
-  values.out || values.resume || join('corpus-runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${kind}`)
+  values.out ||
+  values.resume ||
+  join('corpus-runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${audioCorpus ? 'audio-' : ''}${kind}`)
 mkdirSync(outDir, { recursive: true })
 if (values.resume) {
   const file = join(values.resume, 'progress.json')
@@ -129,7 +143,7 @@ if (values.resume) {
   previousResults = saved.results ?? []
 }
 const start = values.from ? Number(values.from) - 1 : previousResults.length
-const entries = CORPUS.slice(start, Number(values.upto))
+const entries = corpus.slice(start, upto)
 console.log(
   `Corpus ${entries[0]?.id ?? '-'}–${entries.at(-1)?.id ?? '-'} (${entries.length} commands) with ${provider.label}\n`,
 )
@@ -156,8 +170,16 @@ const results: ReturnType<typeof summarize>[] = previousResults as ReturnType<ty
 for (const result of results) if (result.provider === provider.label) total = addUsage(total, result.usage)
 if (results.length > 0 && prices) console.log(`Already spent on this run: $${cost(total).toFixed(3)}\n`)
 
+if (audioCorpus) {
+  for (const entry of entries) {
+    if (entry.audio) console.log(`  ${entry.id}: ${entry.audio.fixture} (${fixtureRecording(entry.audio.fixture).source})`)
+  }
+  console.log('')
+}
+
 const { progress } = await runCorpus(provider, entries, {
   resume,
+  ...(audioCorpus ? { start: audioCorpusStart, audio: transcribedFixture } : {}),
   pauseMs: Number(values.pause),
   shouldStop: () => {
     if (cost(total) < budget) return false
@@ -195,7 +217,17 @@ const { progress } = await runCorpus(provider, entries, {
 
 writeFileSync(
   join(outDir, 'transcript.json'),
-  JSON.stringify({ provider: provider.label, usage: total, cost: cost(total), results }, null, 2),
+  JSON.stringify(
+    {
+      provider: provider.label,
+      usage: total,
+      cost: cost(total),
+      results,
+      ...(audioCorpus ? { captures: progress.state.score.captures ?? [] } : {}),
+    },
+    null,
+    2,
+  ),
 )
 writeFileSync(join(outDir, 'score.musicxml'), toMusicXml(progress.state.score))
 
@@ -203,6 +235,6 @@ const checked = results.filter((r) => r.passed !== undefined)
 const passedCount = checked.filter((r) => r.passed).length
 const spent = prices ? ` Coût estimé de ce passage : $${cost(total).toFixed(3)}.` : ''
 console.log(
-  `${passedCount}/${checked.length} commandes vérifiées réussies (sur ${CORPUS.length}).${spent} Dossier : ${outDir}`,
+  `${passedCount}/${checked.length} commandes vérifiées réussies (sur ${corpus.length}).${spent} Dossier : ${outDir}`,
 )
-process.exit(passedCount === checked.length && checked.length === CORPUS.slice(0, Number(values.upto)).length ? 0 : 1)
+process.exit(passedCount === checked.length && checked.length === corpus.slice(0, upto).length ? 0 : 1)
