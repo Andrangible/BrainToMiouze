@@ -326,7 +326,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Claude et Gemma 4 en local restent à mesurer ; les 16 commandes du J3 trancheront.
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude et Gemma 4 en local restent à mesurer sur un passage complet.
 
 ## Développement
 
@@ -347,15 +347,27 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 
 Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un passage du corpus 1 à 3 en coûte 6 : il faut éviter les essais répétés sur un même modèle.
 
+- **Jalon 3 implémenté, corpus complet réussi avec Gemini** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
+
+| Commandes | Modèle (tier gratuit) | Remarques |
+| --- | --- | --- |
+| 1–4 | `gemini-3.6-flash` | Commande 4 : trille sur fa# (vers sol) à la place de la trille de la commande 3, le résumé propose le trémolo sol–fa# comme autre lecture |
+| 5–14 | `gemini-3-flash-preview` | Commande 8 : mauvais id de portée corrigé après l'erreur du moteur ; 12 : ids de la sélection ; 14 : avertissement « registre extrême » repris |
+| 10 | (application) | « Annule » traité sans le modèle |
+| 15a–16 | `gemini-3.5-flash-lite` | Commande 16 : `ask_user` puis une proposition présentée comme telle |
+
+Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série). **Reste à faire** : un passage complet avec un seul modèle (Claude, ou Gemini 3.5 Flash sur plusieurs jours), et l'ouverture du MusicXML final dans MuseScore. La clé Claude ajoutée à l'environnement n'était pas visible dans la session du J3 (variable `ANTHROPIC_API_KEY` absente ; le script lit aussi `BTM_ANTHROPIC_API_KEY`).
+
 **Commandes**
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle |
+| `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur, vue texte, boucle d'agent, adaptateurs (`fetch` simulé), corpus scripté, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 17 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
-| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash --upto 3`. Affiche chaque requête et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--list-models`, `--base-url`, `--effort`. Écrit transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
+| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
 | `npm run build` | Build statique dans `dist/` |
@@ -365,8 +377,11 @@ Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un pas
 ```
 src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
   model/               types, fractions, durées, hauteurs (Tonal), instruments, ids
-  ops/                 opérations appelées par les outils : addStaff, setKeyTime, insertNotes, insertPattern
+  ops/                 opérations appelées par les outils : addStaff, setKeyTime, insertNotes, insertPattern,
+                       transpose, double, addArticulation, addOrnament, addDynamic, delete
     timeline.ts        réécriture d'une zone de portée (découpe aux barres, liaisons, silences, ajout de mesures)
+    selection.ts       sélection : ids de notes, ou portée et plage de mesures
+  validate.ts          validation globale de la partition, après chaque appel d'outil
   scoreView.ts         vue texte compacte de la partition, envoyée au LLM
   build.ts             constructeur interne pour écrire des partitions en code (partition de test, tests)
   measure.ts           remplissage des mesures par des silences
@@ -379,9 +394,11 @@ src/agent/
   tools.ts             schémas Zod des outils : types, validation, JSON Schema
   prompt.ts            prompt système (défauts de ce document) et message utilisateur
   agent.ts             boucle d'une commande (transaction)
-src/corpus/            les 16 commandes de test, vérifications et exécuteur
+src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
+src/storage/db.ts      sauvegarde de la session dans IndexedDB
+src/corpus/            les 16 commandes de test (17 entrées), vérifications, appels de référence, exécuteur reprenable
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages
+src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages, sélection et surlignage
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
@@ -402,7 +419,10 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 
 - Un outil = un schéma Zod dans `src/agent/tools.ts` + une opération dans `src/engine/ops/`. Les schémas n'utilisent que des mots-clés acceptés partout (pas de bornes numériques ni de tailles de tableau) : le moteur valide les plages.
 - Une opération lève `EngineError` avec un message destiné au LLM : portée, mesure, raison, et si possible la correction.
-- Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte.
+- Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte. `validateScore` vérifie toute la partition après chaque appel : une violation est un bogue du moteur, renvoyé comme erreur interne, jamais appliqué.
+- Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
+- `ask_user` est répondu par la personne dans l'historique ; dans les scripts, le modèle reçoit « pas de réponse » et termine par une question ou une proposition.
+- Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
 - Claude : modèle par défaut `claude-opus-5-5`, effort `medium`, outils `strict`, prompt système en cache, repli serveur `fallbacks: "default"`, `baseURL` toujours explicite.
@@ -420,5 +440,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Trémolo à une note seulement ; le trémolo à deux notes (cas « trille sol–fa# ») viendra avec `add_ornament`.
 - Ligature simple : par temps, et par groupe pour les n-olets.
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
-- Les ornements autres que la trille, les nuances, les liaisons et les articulations n'ont pas encore d'outil (J3) ; la vue texte ne montre pas encore les nuances ni les liaisons.
-- L'ambitus de la flûte va jusqu'à C7 inclus : la commande 14 du corpus (« do7 », avertissement attendu) demandera de préciser la convention d'octave ou l'ambitus au J3.
+- Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
+- La sélection se fait par clic sur une note ou sur une mesure d'une portée (Maj pour étendre) ; le glisser et le tactile viendront au J4.
+- Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
+- Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
