@@ -326,7 +326,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 **Questions ouvertes**
 
 - [x] Quel framework d'interface ? → Svelte 5 + Vite (le moteur reste indépendant du framework)
-- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude et Gemma 4 en local restent à mesurer sur un passage complet.
+- [ ] Quel modèle par défaut, Claude ou local, selon les scores du corpus, la latence et le coût ? Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées deux fois de suite, sans un seul appel d'outil refusé, pour environ 0,50 $ par passage (3 centimes par commande) et 2 s par requête : premier candidat pour le défaut. Gemma 4 en local reste à mesurer sur un passage complet.
 
 ## Développement
 
@@ -347,7 +347,7 @@ Cette section décrit l'état réel du dépôt ; elle se met à jour à chaque j
 
 Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un passage du corpus 1 à 3 en coûte 6 : il faut éviter les essais répétés sur un même modèle.
 
-- **Jalon 3 implémenté, corpus complet réussi avec Gemini** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
+- **Jalon 3 implémenté, corpus complet réussi avec Gemini puis avec Claude seul** (28 nov. 2026) : les 12 outils, la validation globale, annuler/rétablir, le surlignage, la sélection de mesures et la sauvegarde IndexedDB sont en place. Les 16 commandes du corpus (la 15 en deux parties, soit 17 entrées) réussissent avec des appels de référence (Vitest et Playwright) et avec de vrais modèles :
 
 | Commandes | Modèle (tier gratuit) | Remarques |
 | --- | --- | --- |
@@ -356,14 +356,23 @@ Le tier gratuit plafonne à environ 20 requêtes par jour et par modèle. Un pas
 | 10 | (application) | « Annule » traité sans le modèle |
 | 15a–16 | `gemini-3.5-flash-lite` | Commande 16 : `ask_user` puis une proposition présentée comme telle |
 
-Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série). **Reste à faire** : un passage complet avec un seul modèle (Claude, ou Gemini 3.5 Flash sur plusieurs jours), et l'ouverture du MusicXML final dans MuseScore. La clé Claude ajoutée à l'environnement n'était pas visible dans la session du J3 (variable `ANTHROPIC_API_KEY` absente ; le script lit aussi `BTM_ANTHROPIC_API_KEY`).
+Le passage mélange trois modèles parce que le quota gratuit (environ 20 requêtes par jour et par modèle) ne couvre pas les quelque 40 requêtes du corpus ; `--resume` a enchaîné les modèles. Gemma 4 26B via AI Studio n'a pas pu finir (503 et 429 en série).
+
+Passages complets avec un seul modèle, Claude Opus 5.5 (effort `medium`, clé lue dans `BTM_ANTHROPIC_API_KEY`) :
+
+| Passage | Résultat | Requêtes | Coût | Remarques |
+| --- | --- | --- | --- | --- |
+| `2026-11-28-j3-claude-1` | 17 sur 17 | 34, médiane 2 s | 0,50 $ | Aucun appel d'outil refusé par le moteur. Résumés en anglais pour les commandes 2 et 7. Flûte en sol5 (commande 3) |
+| `2026-11-28-j3-claude-2` | 17 sur 17 | 35, médiane 2,3 s | 0,52 $ | Après la consigne de langue précisée dans le prompt : un seul résumé en anglais (15a, « Ajoute un hautbois »). Flûte en sol4, le sol le plus proche de do5 |
+
+Le premier essai a révélé une limite de l'API : en mode `strict`, 24 paramètres optionnels au plus sur l'ensemble des outils, d'où la règle de l'adaptateur décrite plus bas. Le cache du prompt système fonctionne (environ 7 300 jetons lus en cache par requête). Les deux MusicXML finaux sont valides pour la XSD et le rendu Verovio correspond aux résultats attendus. **Reste à faire** : l'ouverture du MusicXML final dans MuseScore.
 
 **Prochaine session**
 
-1. Vérifier que la clé Claude est visible : `test -n "$ANTHROPIC_API_KEY$BTM_ANTHROPIC_API_KEY" && echo ok`. Si elle ne l'est pas, renommer la variable d'environnement en `BTM_ANTHROPIC_API_KEY`, que le script lit aussi : la session du J3 ne voyait pas `ANTHROPIC_API_KEY`.
-2. Lancer le corpus complet avec un seul modèle : `npm run corpus -- --provider claude --budget 4`. Coût estimé : 2 à 3 $ avec Opus 5.5 ; le budget arrête le passage avant 4 $. Recopier la trace dans `docs/corpus-runs/` et le résultat dans le tableau du J3.
-3. Faire ouvrir le MusicXML final dans MuseScore Studio par André.
-4. Si les deux sont bons, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
+1. Faire ouvrir par André dans MuseScore Studio le MusicXML final du passage Claude : `docs/corpus-runs/2026-11-28-j3-claude-2/score.musicxml`. Points à regarder : trille sur fa#4 liée sur 2 mesures (flûte et hautbois), do7 en m. 3, clé d'ut des altos, liaisons de triolets, soufflet p < f des violoncelles.
+2. Si c'est bon, le J3 est validé : passer au J4 (lecteur SoundFont, PWA, interface tactile).
+3. Choisir le modèle par défaut de l'application (question ouverte ci-dessus) : Claude Opus 5.5 au vu des deux passages, à moins de vouloir d'abord mesurer Gemma 4 en local.
+4. À surveiller : la langue du résumé (1 ou 2 résumés sur 16 en anglais avec Claude). Piste si cela persiste : rappeler la langue dans le message utilisateur, juste avant la commande, plutôt que seulement dans le prompt système.
 
 Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 

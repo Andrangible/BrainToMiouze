@@ -2,8 +2,10 @@
 
 Traces des passages cités dans `CLAUDE.md` (section « Développement ») : `transcript.json` (commande, résultat attendu, vérification, résumé de l'agent, appels d'outils, avertissements, questions) et `score.musicxml` (partition finale). Les passages en cours s'écrivent dans `corpus-runs/`, ignoré par git ; on recopie ici ceux qui servent de référence.
 
-| Dossier | Jalon | Modèles | Résultat |
-| --- | --- | --- | --- |
-| `2026-11-27-j2-gemini-3.5-flash-1` | J2 | `gemini-3.5-flash` | Commandes 1 à 3 réussies |
-| `2026-11-27-j2-gemini-3.5-flash-2` | J2 | `gemini-3.5-flash` | Commandes 1 à 3 réussies |
-| `2026-11-28-j3-gemini` | J3 | `gemini-3.6-flash` (1–4), `gemini-3-flash-preview` (5–14), `gemini-3.5-flash-lite` (15a–16) | 17 entrées sur 17 réussies |
+| Dossier                            | Jalon | Modèles                                                                                     | Résultat                           |
+| ---------------------------------- | ----- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `2026-11-27-j2-gemini-3.5-flash-1` | J2    | `gemini-3.5-flash`                                                                          | Commandes 1 à 3 réussies           |
+| `2026-11-27-j2-gemini-3.5-flash-2` | J2    | `gemini-3.5-flash`                                                                          | Commandes 1 à 3 réussies           |
+| `2026-11-28-j3-gemini`             | J3    | `gemini-3.6-flash` (1–4), `gemini-3-flash-preview` (5–14), `gemini-3.5-flash-lite` (15a–16) | 17 entrées sur 17 réussies         |
+| `2026-11-28-j3-claude-1`           | J3    | `claude-opus-5-5` (effort `medium`)                                                         | 17 entrées sur 17 réussies, 0,50 $ |
+| `2026-11-28-j3-claude-2`           | J3    | `claude-opus-5-5` (effort `medium`), consigne de langue précisée                            | 17 entrées sur 17 réussies, 0,52 $ |
