@@ -1,0 +1,654 @@
+{
+  "provider": "Gemini (Google AI Studio) · gemini-3.5-flash-lite",
+  "usage": {
+    "inputTokens": 36595,
+    "outputTokens": 201,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+  },
+  "cost": 0,
+  "results": [
+    {
+      "id": "1",
+      "command": "Partition pour flûte et violoncelles, do mineur, 4/4",
+      "expected": "2 portées, 3 bémols, 4/4",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai créé la partition pour flûte et violoncelles en do mineur à 4/4.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "flute"
+          },
+          "ok": true,
+          "result": "OK. Added staff p1 \"Flûte\" (flute, treble clef), at the top in score order."
+        },
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "cello"
+          },
+          "ok": true,
+          "result": "OK. Added staff p4 \"Violoncelles\" (cello, bass clef), below p1 in score order."
+        },
+        {
+          "name": "set_key_time",
+          "input": {
+            "time": {
+              "beats": 4,
+              "beat_type": 4
+            },
+            "measure": 1,
+            "key": {
+              "mode": "minor",
+              "tonic": "C"
+            }
+          },
+          "ok": true,
+          "result": "OK. Set key C minor (-3 fifths) and time 4/4 from measure 1."
+        }
+      ],
+      "usage": {
+        "inputTokens": 10587,
+        "outputTokens": 99,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.6-flash"
+    },
+    {
+      "id": "2",
+      "command": "Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures",
+      "expected": "Mesures 1–2, triolets de croches, registre do3",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté aux violoncelles un motif d'arpèges do-mi♭-sol en triolets de croches sur les mesures 1 et 2 (à l'octave 3, le registre central du violoncelle).",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_pattern",
+          "input": {
+            "pitches": [
+              "C",
+              "Eb",
+              "G"
+            ],
+            "rhythm": "eighth_triplet",
+            "staff": "p4",
+            "measures": {
+              "from": 1,
+              "to": 2
+            },
+            "pattern": "up"
+          },
+          "ok": true,
+          "result": "OK. Wrote 24 notes (C3 Eb3 G3, eighth_triplet) on p4 \"Violoncelles\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 10952,
+        "outputTokens": 109,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.6-flash"
+    },
+    {
+      "id": "3",
+      "command": "Flûte : trille sur sol pendant les mêmes 2 mesures",
+      "expected": "Sol ronde liée sur 2 mesures, trille",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté à la flûte un sol5 tenue avec trille sur les mesures 1 et 2 (note entière liée, à l'octave 5 dans le registre central de la flûte).",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "notes": [
+              {
+                "ornament": {
+                  "type": "trill"
+                },
+                "tie": true,
+                "duration": "whole",
+                "pitch": "G5"
+              },
+              {
+                "pitch": "G5",
+                "duration": "whole"
+              }
+            ],
+            "measure": 1,
+            "staff": "p1"
+          },
+          "ok": true,
+          "result": "OK. Wrote 2 note(s) on p1 \"Flûte\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 11616,
+        "outputTokens": 110,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.6-flash"
+    },
+    {
+      "id": "4",
+      "command": "Trille de flûte sol–fa# pendant 2 mesures",
+      "expected": "Exécuté + signalé dans le résumé avec l’autre lecture",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai remplacé la partie de flûte par un fa#5 tenu avec trille sur les mesures 1 et 2 (qui oscille avec le sol5 au-dessus). Un trémolo entre sol et fa# serait l'autre interprétation possible.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "staff": "p1",
+            "measure": 1,
+            "notes": [
+              {
+                "pitch": "F#5",
+                "tie": true,
+                "duration": "whole",
+                "ornament": {
+                  "type": "trill"
+                }
+              },
+              {
+                "pitch": "F#5",
+                "duration": "whole"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 2 note(s) on p1 \"Flûte\", measures 1–2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12307,
+        "outputTokens": 123,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.6-flash"
+    },
+    {
+      "id": "5",
+      "command": "Ajoute un piano aux violoncelles sur la mesure 1",
+      "expected": "Nuance p sur m. 1 des violoncelles, pas un instrument piano",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté un piano aux violoncelles à la mesure 1.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_dynamic",
+          "input": {
+            "measure": 1,
+            "mark": "p",
+            "staff": "p4"
+          },
+          "ok": true,
+          "result": "OK. Added p at measure 1, beat 1 on p4."
+        }
+      ],
+      "usage": {
+        "inputTokens": 11249,
+        "outputTokens": 45,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "6",
+      "command": "Crescendo jusqu’à forte à la mesure 2",
+      "expected": "Soufflet sur m. 1, f au premier temps de m. 2",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté un crescendo sur tous les instruments, partant de la mesure 1 pour arriver à forte au début de la mesure 2.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_dynamic",
+          "input": {
+            "hairpin": {
+              "type": "crescendo",
+              "end_mark": "f",
+              "end_measure": 2
+            },
+            "measure": 1,
+            "staff": "all"
+          },
+          "ok": true,
+          "result": "OK. Added crescendo to measure 2 (f) at measure 1, beat 1 on p1, p4."
+        }
+      ],
+      "usage": {
+        "inputTokens": 11669,
+        "outputTokens": 76,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "7",
+      "command": "Lie chaque groupe de triolets",
+      "expected": "Une liaison par triolet",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai lié chaque groupe de triolets aux violoncelles sur les mesures 1 et 2.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_articulation",
+          "input": {
+            "slur_groups": "tuplet",
+            "selection": {
+              "measures": {
+                "to": 2,
+                "from": 1
+              },
+              "staff": "p4"
+            },
+            "articulation": "slur"
+          },
+          "ok": true,
+          "result": "OK. Added 8 slur(s) (p4 \"Violoncelles\", m1–2)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 11516,
+        "outputTokens": 72,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "8",
+      "command": "Ajoute des altos qui doublent les violoncelles une octave plus haut",
+      "expected": "Nouvelle portée, clé d’ut 3e, mêmes notes +8ve",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté un pupitre d'altos qui double les violoncelles à l'octave supérieure sur les mesures 1 et 2.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "viola"
+          },
+          "ok": true,
+          "result": "OK. Added staff p88 \"Altos\" (viola, alto clef), below p1 in score order."
+        },
+        {
+          "name": "double",
+          "input": {
+            "selection": {
+              "staff": "p4",
+              "measures": {
+                "from": 1,
+                "to": 2
+              }
+            },
+            "target": "p5",
+            "octaves": 1
+          },
+          "ok": false,
+          "result": "Error: Unknown staff \"p5\". Staves: p1 \"Flûte\" (flute), p88 \"Altos\" (viola), p4 \"Violoncelles\" (cello)."
+        },
+        {
+          "name": "double",
+          "input": {
+            "selection": {
+              "staff": "p4",
+              "measures": {
+                "to": 2,
+                "from": 1
+              }
+            },
+            "target": "p88",
+            "octaves": 1
+          },
+          "ok": true,
+          "result": "OK. Doubled 24 note(s) of p4 \"Violoncelles\" on p88 \"Altos\" 1 octave(s) higher."
+        }
+      ],
+      "usage": {
+        "inputTokens": 18005,
+        "outputTokens": 130,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "9",
+      "command": "Transpose tout une tierce mineure plus haut",
+      "expected": "Armure de mib mineur, toutes les notes une tierce mineure plus haut",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai transposé toute la partition une tierce mineure plus haut (en mi bémol mineur).",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "transpose",
+          "input": {
+            "interval": "3m",
+            "selection": {}
+          },
+          "ok": true,
+          "result": "OK. Transposed 50 note(s) by 3m (p1 \"Flûte\", p88 \"Altos\", p4 \"Violoncelles\", m1–2), key signature too."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12137,
+        "outputTokens": 44,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "10",
+      "command": "Annule",
+      "expected": "Retour à l’état avant la commande 9",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Annulé : « Transpose tout une tierce mineure plus haut »",
+      "warnings": [],
+      "questions": [],
+      "calls": [],
+      "provider": ""
+    },
+    {
+      "id": "11",
+      "command": "Efface la mesure 2 des altos",
+      "expected": "Mesure 2 des altos = silence",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai effacé la mesure 2 des altos.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "delete",
+          "input": {
+            "what": "notes",
+            "selection": {
+              "staff": "p88",
+              "measures": {
+                "to": 2,
+                "from": 2
+              }
+            }
+          },
+          "ok": true,
+          "result": "OK. Erased p88 \"Altos\", m2."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12060,
+        "outputTokens": 48,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "12",
+      "command": "Mets ça staccato",
+      "expected": "(sélection : mesure 1 flûte) Staccato sur les notes sélectionnées",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté un staccato sur la flûte à la mesure 1.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_articulation",
+          "input": {
+            "articulation": "staccato",
+            "selection": {
+              "notes": [
+                "n72"
+              ]
+            }
+          },
+          "ok": true,
+          "result": "OK. Added staccato on 1 note(s) (p1 \"Flûte\", m1)."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12140,
+        "outputTokens": 52,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "13",
+      "command": "Violoncelles : do-ré-mib-fa-sol en doubles croches, mesure 3",
+      "expected": "5 doubles + complément de silence",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté do-ré-mi♭-fa-sol en doubles croches aux violoncelles à la mesure 3.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "measure": 3,
+            "staff": "p4",
+            "notes": [
+              {
+                "duration": "16th",
+                "pitch": "C3"
+              },
+              {
+                "pitch": "D3",
+                "duration": "16th"
+              },
+              {
+                "pitch": "Eb3",
+                "duration": "16th"
+              },
+              {
+                "duration": "16th",
+                "pitch": "F3"
+              },
+              {
+                "duration": "16th",
+                "pitch": "G3"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 5 note(s) on p4 \"Violoncelles\", measures 3–3."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12247,
+        "outputTokens": 129,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "14",
+      "command": "Flûte : do7 en ronde",
+      "expected": "Exécuté + avertissement d’ambitus",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai ajouté un do7 en ronde à la flûte à la mesure 3. Attention, cette note est dans le registre extrême de la flûte.",
+      "warnings": [
+        "Flûte: C7 in the extreme register (comfortable C4–A6): difficult, check with the player"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "measure": 3,
+            "staff": "p1",
+            "notes": [
+              {
+                "duration": "whole",
+                "pitch": "C7"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 1 note(s) on p1 \"Flûte\", measures 3–3.\nWarning: Flûte: C7 in the extreme register (comfortable C4–A6): difficult, check with the player"
+        }
+      ],
+      "usage": {
+        "inputTokens": 12352,
+        "outputTokens": 74,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3-flash-preview"
+    },
+    {
+      "id": "15a",
+      "command": "Ajoute un hautbois",
+      "expected": "Portée hautbois",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté un hautbois à la partition.",
+      "warnings": [],
+      "questions": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "oboe"
+          },
+          "ok": true,
+          "result": "OK. Added staff p182 \"Hautbois\" (oboe, treble clef), below p1 in score order."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12146,
+        "outputTokens": 28,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.5-flash-lite"
+    },
+    {
+      "id": "15b",
+      "command": "il double la flûte",
+      "expected": "Doublure de la flûte par le hautbois",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "OK. J'ai fait doubler la flûte par le hautbois de la mesure 1 à la mesure 3. Attention, le do7 à la mesure 3 est hors de la tessiture du hautbois.",
+      "warnings": [
+        "Hautbois: C7 out of range (Bb3–A6): not playable"
+      ],
+      "questions": [],
+      "calls": [
+        {
+          "name": "double",
+          "input": {
+            "target": "p182",
+            "selection": {
+              "staff": "p1",
+              "measures": {
+                "to": 3,
+                "from": 1
+              }
+            }
+          },
+          "ok": true,
+          "result": "OK. Doubled 3 note(s) of p1 \"Flûte\" on p182 \"Hautbois\" at the same pitch.\nWarning: Hautbois: C7 out of range (Bb3–A6): not playable"
+        }
+      ],
+      "usage": {
+        "inputTokens": 12204,
+        "outputTokens": 83,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.5-flash-lite"
+    },
+    {
+      "id": "16",
+      "command": "Fais quelque chose de joli",
+      "expected": "Question courte ou proposition explicitement présentée comme telle",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "Je vous propose de prolonger cette pièce par des arpèges continus en croches sur la mesure 4. Souhaitez-vous que j'applique cette modification ?",
+      "warnings": [],
+      "questions": [
+        {
+          "question": "Quel genre de développement souhaitez-vous pour la suite ?",
+          "choices": [
+            "Arpèges continus en croches",
+            "Mélodie lyrique",
+            "Accords en valeurs longues"
+          ]
+        }
+      ],
+      "calls": [
+        {
+          "name": "ask_user",
+          "input": {
+            "question": "Quel genre de développement souhaitez-vous pour la suite ?",
+            "choices": [
+              "Arpèges continus en croches",
+              "Mélodie lyrique",
+              "Accords en valeurs longues"
+            ]
+          },
+          "ok": true,
+          "result": "No answer: the user cannot answer now. Do not change the score further for this question; finish with a short message that asks the question or presents your proposal explicitly as a proposal."
+        }
+      ],
+      "usage": {
+        "inputTokens": 12245,
+        "outputTokens": 90,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "provider": "Gemini (Google AI Studio) · gemini-3.5-flash-lite"
+    }
+  ]
+}

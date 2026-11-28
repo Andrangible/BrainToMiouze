@@ -1,0 +1,117 @@
+{
+  "provider": "Gemini (Google AI Studio) · gemini-3.5-flash",
+  "results": [
+    {
+      "id": 1,
+      "command": "Partition pour flûte et violoncelles, do mineur, 4/4",
+      "expected": "2 portées, 3 bémols, 4/4",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai créé une partition avec une portée de flûte et une portée de violoncelles, configurée en do mineur et à 4/4.",
+      "warnings": [],
+      "calls": [
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "flute"
+          },
+          "ok": true,
+          "result": "OK. Added staff p1 \"Flûte\" (flute, treble clef)."
+        },
+        {
+          "name": "add_staff",
+          "input": {
+            "instrument": "cello"
+          },
+          "ok": true,
+          "result": "OK. Added staff p4 \"Violoncelles\" (cello, bass clef)."
+        },
+        {
+          "name": "set_key_time",
+          "input": {
+            "key": {
+              "mode": "minor",
+              "tonic": "C"
+            },
+            "time": {
+              "beat_type": 4,
+              "beats": 4
+            },
+            "measure": 1
+          },
+          "ok": true,
+          "result": "OK. Set key C minor (-3 fifths) and time 4/4 from measure 1."
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "id": 2,
+      "command": "Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures",
+      "expected": "Mesures 1–2, triolets de croches, registre do3",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté les arpèges de do mineur (do-mi♭-sol) en triolets de croches aux violoncelles (octave C3 par défaut) sur les mesures 1 et 2.",
+      "warnings": [],
+      "calls": [
+        {
+          "name": "insert_pattern",
+          "input": {
+            "staff": "p4",
+            "pitches": [
+              "C",
+              "Eb",
+              "G"
+            ],
+            "measures": {
+              "to": 2,
+              "from": 1
+            },
+            "rhythm": "eighth_triplet"
+          },
+          "ok": true,
+          "result": "OK. Wrote 24 notes (C3 Eb3 G3, eighth_triplet) on p4 \"Violoncelles\", measures 1–2."
+        }
+      ],
+      "turns": 2
+    },
+    {
+      "id": 3,
+      "command": "Flûte : trille sur sol pendant les mêmes 2 mesures",
+      "expected": "Sol ronde liée sur 2 mesures, trille",
+      "passed": true,
+      "problems": [],
+      "status": "done",
+      "summary": "J'ai ajouté un trille sur le sol5 à la flûte, prolongé et lié sur les 2 premières mesures (en ronde sur la mesure 1 et la mesure 2).",
+      "warnings": [],
+      "calls": [
+        {
+          "name": "insert_notes",
+          "input": {
+            "measure": 1,
+            "staff": "p1",
+            "notes": [
+              {
+                "pitch": "G5",
+                "ornament": {
+                  "type": "trill"
+                },
+                "tie": true,
+                "duration": "whole"
+              },
+              {
+                "duration": "whole",
+                "pitch": "G5"
+              }
+            ]
+          },
+          "ok": true,
+          "result": "OK. Wrote 2 note(s) on p1 \"Flûte\", measures 1–2."
+        }
+      ],
+      "turns": 2
+    }
+  ]
+}
