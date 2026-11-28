@@ -1,4 +1,4 @@
-import type { Clef } from './types'
+import type { Clef, Staff } from './types'
 
 export interface Instrument {
   /** Name shown on the score (French, as used in commands). */
@@ -21,6 +21,11 @@ export interface Instrument {
   sound: string
   /** General MIDI program, 1-based. */
   midiProgram: number
+  /**
+   * Staves of a multi-staff instrument, top to bottom: clef, default register and the word added
+   * to the staff name. `clef` and `center` above are those of the top staff.
+   */
+  staves?: readonly { clef: Clef; center: string; hand: string }[]
 }
 
 export const INSTRUMENTS = {
@@ -62,6 +67,23 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'wind.reed.bassoon',
     midiProgram: 71,
+  },
+  piano: {
+    name: 'Piano',
+    abbreviation: 'Pno.',
+    englishName: 'Piano',
+    clef: 'treble',
+    range: { low: 'A0', high: 'C8' },
+    comfortable: { low: 'A0', high: 'C8' },
+    order: 50,
+    center: 'C5',
+    writtenOctaveShift: 0,
+    sound: 'keyboard.piano',
+    midiProgram: 1,
+    staves: [
+      { clef: 'treble', center: 'C5', hand: 'main droite' },
+      { clef: 'bass', center: 'C3', hand: 'main gauche' },
+    ],
   },
   violin: {
     name: 'Violons',
@@ -118,6 +140,13 @@ export const INSTRUMENTS = {
 } as const satisfies Record<string, Instrument>
 
 export type InstrumentKey = keyof typeof INSTRUMENTS
+
+/** Clef, default register and hand of a staff, for one-staff and multi-staff instruments alike. */
+export function staffLayout(staff: Staff): { clef: Clef; center: string; hand?: string } {
+  const instrument = getInstrument(staff.instrument)
+  const layout = staff.part ? instrument.staves?.[staff.part.index] : undefined
+  return layout ?? { clef: instrument.clef, center: instrument.center }
+}
 
 export function getInstrument(key: string): Instrument {
   const instrument = (INSTRUMENTS as Record<string, Instrument>)[key]

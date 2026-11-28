@@ -5,39 +5,43 @@ import type { OpResult } from './errors'
 import { emptyMeasure } from './timeline'
 
 export interface AddStaffParams {
-  /** Key of the instrument table (flute, oboe, bassoon, violin, viola, cello, contrabass). */
+  /** Key of the instrument table (flute, oboe, bassoon, piano, violin, viola, cello, contrabass). */
   instrument: string
   /** Name printed on the score; defaults to the instrument name. */
   name?: string
 }
 
 /**
- * Adds a staff in orchestral score order (woodwinds, then strings; after staves of the same
- * instrument), filled with whole-measure rests. A repeated name gets a number ("Violons 2").
+ * Adds an instrument in orchestral score order (woodwinds, keyboards, then strings; after staves of
+ * the same instrument), filled with whole-measure rests. A repeated name gets a number ("Violons 2").
+ * A piano adds two staves forming one part: right hand (treble clef) above left hand (bass clef).
  */
-export function addStaff(score: Score, params: AddStaffParams): OpResult & { staff: Staff } {
+export function addStaff(score: Score, params: AddStaffParams): OpResult & { staff: Staff; staves: Staff[] } {
   const instrument = getInstrument(params.instrument)
   const baseName = params.name?.trim() || instrument.name
+  const taken = (name: string) => score.staves.some((staff) => (staff.part?.name ?? staff.name) === name)
   let name = baseName
-  for (let n = 2; score.staves.some((staff) => staff.name === name); n++) name = `${baseName} ${n}`
-  const staff: Staff = {
+  for (let n = 2; taken(name); n++) name = `${baseName} ${n}`
+
+  const layouts = instrument.staves ?? [{ clef: instrument.clef, center: instrument.center, hand: undefined }]
+  const staves: Staff[] = layouts.map((layout) => ({
     id: newId(score, 'p'),
     instrument: params.instrument,
-    name,
+    name: layout.hand ? `${name} ${layout.hand}` : name,
     abbreviation: instrument.abbreviation,
-    clef: instrument.clef,
-    measures: [],
-  }
-  staff.measures = score.measures.map(() => emptyMeasure(score))
+    clef: layout.clef,
+    measures: score.measures.map(() => emptyMeasure(score)),
+  }))
+  if (staves.length > 1) staves.forEach((staff, index) => (staff.part = { id: staves[0].id, index, name }))
+
   const index = score.staves.findIndex((other) => getInstrument(other.instrument).order > instrument.order)
-  if (index === -1) score.staves.push(staff)
-  else score.staves.splice(index, 0, staff)
-  const position = score.staves.indexOf(staff)
+  score.staves.splice(index === -1 ? score.staves.length : index, 0, ...staves)
+  const position = score.staves.indexOf(staves[0])
   const neighbour = position > 0 ? `below ${score.staves[position - 1].id}` : 'at the top'
-  return {
-    staff,
-    changedIds: [staff.id],
-    warnings: [],
-    summary: `Added staff ${staff.id} "${staff.name}" (${params.instrument}, ${staff.clef} clef), ${neighbour} in score order`,
-  }
+  const summary =
+    staves.length > 1
+      ? `Added ${params.instrument} "${name}" with ${staves.length} braced staves: ` +
+        `${staves.map((staff) => `${staff.id} "${staff.name}" (${staff.clef} clef)`).join(' and ')}, ${neighbour} in score order`
+      : `Added staff ${staves[0].id} "${name}" (${params.instrument}, ${staves[0].clef} clef), ${neighbour} in score order`
+  return { staff: staves[0], staves, changedIds: staves.map((staff) => staff.id), warnings: [], summary }
 }
