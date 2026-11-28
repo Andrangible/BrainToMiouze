@@ -149,6 +149,10 @@ const summarize = ({ entry, session, problems, passed }: CorpusResult) => ({
   provider: session.provider,
 })
 const results: ReturnType<typeof summarize>[] = previousResults as ReturnType<typeof summarize>[]
+// A resumed run counts the commands already done with the same provider, so that the cost and the
+// budget cover the whole run, not just this process.
+for (const result of results) if (result.provider === provider.label) total = addUsage(total, result.usage)
+if (results.length > 0 && prices) console.log(`Already spent on this run: $${cost(total).toFixed(3)}\n`)
 
 const { progress } = await runCorpus(provider, entries, {
   resume,
