@@ -12,6 +12,12 @@
     onNewScore: () => void
     onTestScore: () => void
     onSettings: () => void
+    /** Control listening: idle, loading the sounds, or playing. */
+    playState: 'idle' | 'loading' | 'playing'
+    /** Why listening failed (no network for the sounds…), shown next to the button. */
+    playError?: string
+    onPlay: () => void
+    onStopPlay: () => void
   }
 
   let {
@@ -27,6 +33,10 @@
     onNewScore,
     onTestScore,
     onSettings,
+    playState,
+    playError,
+    onPlay,
+    onStopPlay,
   }: Props = $props()
 
   function exportMusicXml(): void {
@@ -55,11 +65,32 @@
     </button>
     <button type="button" class="secondary" onclick={onNewScore} disabled={busy}>Nouvelle partition</button>
     <button type="button" class="secondary" onclick={onTestScore} disabled={busy}>Partition de test</button>
+    {#if playState === 'idle'}
+      <button
+        type="button"
+        class="secondary"
+        onclick={onPlay}
+        disabled={!musicXml}
+        title="Depuis la sélection, sinon depuis le début"
+      >
+        ▶ Écouter
+      </button>
+    {:else}
+      <button type="button" class="secondary playing" onclick={onStopPlay}>
+        ■ {playState === 'loading' ? 'Chargement des sons…' : 'Arrêter l’écoute'}
+      </button>
+    {/if}
+    {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
     <button type="button" onclick={exportMusicXml} disabled={!musicXml}>Exporter MusicXML</button>
   </div>
 </header>
 
 <style>
+  .play-error {
+    color: var(--danger);
+    font-size: 0.85rem;
+  }
+
   .toolbar {
     display: flex;
     align-items: center;

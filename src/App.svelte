@@ -20,6 +20,8 @@
     type UISelection,
     undo,
   } from './session/session'
+  import { playbackNotes } from './playback/events'
+  import { fakePlayer, type Player, soundfontPlayer } from './playback/player'
   import { matchChoice } from './speech/choice'
   import { webSpeechInput } from './speech/input'
   import { webSpeechOutput } from './speech/output'
@@ -41,6 +43,13 @@
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
   let controller: AbortController | undefined
+  // Control listening. Development only: ?player=fake records the notes in window.__played (tests).
+  const player: Player =
+    import.meta.env.DEV && new URLSearchParams(location.search).get('player') === 'fake'
+      ? fakePlayer((notes) => ((window as unknown as { __played: unknown[] }).__played = notes))
+      : soundfontPlayer()
+  let playState = $state<'idle' | 'loading' | 'playing'>('idle')
+  let playError = $state<string | undefined>()
   // Voice: the browser's speech recognition and synthesis, when it has them.
   const speechInput = webSpeechInput()
   const speechOutput = webSpeechOutput()
@@ -144,6 +153,32 @@
     if (voice.speakReplies && last) speechOutput?.speak(last.summary)
   }
 
+  /** Plays the score from the selected measure, or from the start. */
+  async function play(): Promise<void> {
+    playError = undefined
+    const sel = selection
+    const fromMeasure =
+      sel?.kind === 'range' ? sel.from : sel?.kind === 'notes' ? (locate(score, sel.ids[0])?.measureIndex ?? 0) + 1 : 1
+    const { notes, duration } = playbackNotes(score, { fromMeasure })
+    if (notes.length === 0) {
+      playError = 'Aucune note à écouter.'
+      return
+    }
+    playState = 'loading'
+    try {
+      await player.play(notes, duration, () => (playState = 'idle'))
+      if (playState === 'loading') playState = 'playing'
+    } catch (error) {
+      playState = 'idle'
+      playError = `Sons indisponibles : ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+
+  function stopPlay(): void {
+    player.stop()
+    playState = 'idle'
+  }
+
   /** A spoken answer to the agent's question: false when it names no choice. */
   function answerBySpeech(spoken: string): boolean {
     const question = pending?.question
@@ -195,6 +230,10 @@
     onNewScore={() => replaceScore(createEmptyScore())}
     onTestScore={() => replaceScore(buildTestScore())}
     onSettings={() => (settingsOpen = true)}
+    {playState}
+    {playError}
+    onPlay={play}
+    onStopPlay={stopPlay}
   />
   <main>
     <section class="score-area" aria-label="Partition">

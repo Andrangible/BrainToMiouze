@@ -21,6 +21,8 @@ export interface Instrument {
   sound: string
   /** General MIDI program, 1-based. */
   midiProgram: number
+  /** General MIDI sound for control listening (FluidR3 soundfont names, as used by smplr). */
+  soundfont: string
   /**
    * Staves of a multi-staff instrument, top to bottom: clef, default register and the word added
    * to the staff name. `clef` and `center` above are those of the top staff.
@@ -41,6 +43,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'wind.flutes.flute',
     midiProgram: 74,
+    soundfont: 'flute',
   },
   oboe: {
     name: 'Hautbois',
@@ -54,6 +57,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'wind.reed.oboe',
     midiProgram: 69,
+    soundfont: 'oboe',
   },
   bassoon: {
     name: 'Basson',
@@ -67,6 +71,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'wind.reed.bassoon',
     midiProgram: 71,
+    soundfont: 'bassoon',
   },
   piano: {
     name: 'Piano',
@@ -80,6 +85,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'keyboard.piano',
     midiProgram: 1,
+    soundfont: 'acoustic_grand_piano',
     staves: [
       { clef: 'treble', center: 'C5', hand: 'main droite' },
       { clef: 'bass', center: 'C3', hand: 'main gauche' },
@@ -97,6 +103,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'strings.violin',
     midiProgram: 41,
+    soundfont: 'violin',
   },
   viola: {
     name: 'Altos',
@@ -110,6 +117,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'strings.viola',
     midiProgram: 42,
+    soundfont: 'viola',
   },
   cello: {
     name: 'Violoncelles',
@@ -123,6 +131,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 0,
     sound: 'strings.cello',
     midiProgram: 43,
+    soundfont: 'cello',
   },
   contrabass: {
     name: 'Contrebasses',
@@ -136,6 +145,7 @@ export const INSTRUMENTS = {
     writtenOctaveShift: 1,
     sound: 'strings.contrabass',
     midiProgram: 44,
+    soundfont: 'contrabass',
   },
 } as const satisfies Record<string, Instrument>
 
