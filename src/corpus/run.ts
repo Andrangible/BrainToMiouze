@@ -2,6 +2,7 @@ import type { LLMProvider } from '../agent/provider'
 import type { Score } from '../engine/model/types'
 import { newSession, runSessionCommand, type SessionEntry, type SessionState } from '../session/session'
 import type { CorpusCommand } from './commands'
+import { looksEnglish } from './language'
 
 export interface CorpusResult {
   entry: CorpusCommand
@@ -27,6 +28,12 @@ export interface RunCorpusOptions {
   pauseMs?: number
 }
 
+/** The corpus commands are in French: the summary and the questions must be too. */
+export function languageProblems(session: SessionEntry): string[] {
+  const texts = [session.summary, ...session.questions.map((q) => [q.question, ...q.choices].join(' '))]
+  return texts.some(looksEnglish) ? ['the summary or the question is in English, not in French like the command'] : []
+}
+
 /** Runs commands in order through a session, as typed in the app (undo, selection included). */
 export async function runCorpus(
   provider: LLMProvider,
@@ -49,6 +56,7 @@ export async function runCorpus(
       ? [
           ...(session.status === 'failed' ? [`command failed: ${session.summary}`] : []),
           ...entry.check({ score: state.score, previous, entry: session, scores }),
+          ...languageProblems(session),
         ]
       : undefined
     const result: CorpusResult = { entry, session, problems, passed: problems ? problems.length === 0 : undefined }

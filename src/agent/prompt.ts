@@ -46,15 +46,23 @@ export interface UserMessageParts {
   selection?: string
 }
 
-/** The user message for one command: the score as it is now, the selection, then the command. */
+/**
+ * Reminder after the command: everything else the model reads is in English (prompt, score view,
+ * tool results), and Opus 5.5 sometimes answered French commands in English with the system
+ * prompt rule alone.
+ */
+export const LANGUAGE_REMINDER =
+  'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
+
+/** The user message for one command: the score as it is now, the selection, the command, the reminder. */
 export function userMessage({ view, command, selection }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (selection) parts.push(`Current selection: ${selection}`)
-  parts.push(`Command: ${command}`)
+  parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }
 
 /** Extracts the command from a user message built by `userMessage`. */
 export function commandOf(text: string): string {
-  return text.match(/Command: ([^\n]*)\s*$/)?.[1] ?? text
+  return [...text.matchAll(/^Command: (.*)$/gm)].at(-1)?.[1] ?? text
 }

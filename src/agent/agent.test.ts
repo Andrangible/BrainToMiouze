@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createEmptyScore } from '../engine/empty'
 import { addStaff } from '../engine/ops/addStaff'
 import { runCommand } from './agent'
+import { commandOf, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
 
@@ -44,7 +45,7 @@ describe('runCommand', () => {
     ])
     expect(first.messages[0]).toMatchObject({ role: 'user' })
     expect(first.messages[0].role === 'user' && first.messages[0].text).toMatch(
-      /p1 m1: R \|[\s\S]*Command: Flûte : do5 en ronde$/,
+      /p1 m1: R \|[\s\S]*Command: Flûte : do5 en ronde\n\nWrite your final summary, and any ask_user question, in the language of this command/,
     )
   })
 
@@ -228,5 +229,14 @@ describe('runCommand', () => {
       role: 'assistant',
       text: '(Undone by the user, no longer in the score: Transposé.)',
     })
+  })
+})
+
+describe('user message', () => {
+  it('ends with the language reminder, and the command can still be read back', () => {
+    const text = userMessage({ view: 'VIEW', command: 'Ajoute un hautbois', selection: 'p1 m1' })
+    expect(text.endsWith('not in English unless the command is in English.')).toBe(true)
+    expect(commandOf(text)).toBe('Ajoute un hautbois')
+    expect(commandOf('Command: Annule')).toBe('Annule')
   })
 })
