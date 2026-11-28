@@ -28,6 +28,29 @@
   })
   const shown = $derived(narrow && !expanded ? items.slice(-1) : items)
 
+  // Folded away (any screen), kept in this browser: a thin strip on a computer, the title on a phone.
+  // A question from the agent unfolds it: it is answered here.
+  const FOLDED_KEY = 'braintomiouze.historyFolded'
+  let folded = $state(readFolded())
+  const hidden = $derived(folded && !pending?.question)
+
+  function readFolded(): boolean {
+    try {
+      return localStorage.getItem(FOLDED_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function setFolded(value: boolean): void {
+    folded = value
+    try {
+      localStorage.setItem(FOLDED_KEY, value ? '1' : '0')
+    } catch {
+      // Not kept; still folded until the page is reloaded.
+    }
+  }
+
   // While a command runs, the elapsed time is updated every second.
   $effect(() => {
     if (!pending) return
@@ -57,17 +80,58 @@
   }
 </script>
 
-<aside class="history" aria-label="Historique des commandes">
-  {#if narrow && items.length > 1}
+{#snippet chevron(path: string)}
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d={path} /></svg>
+{/snippet}
+
+<aside class="history" class:folded={hidden} class:wide={!narrow} aria-label="Historique des commandes">
+  {#if hidden && !narrow}
+    <!-- Computer: a thin strip, the score takes the width. -->
+    <button
+      type="button"
+      class="strip"
+      aria-expanded="false"
+      aria-label="Afficher l’historique"
+      title="Afficher l’historique"
+      onclick={() => setFolded(false)}
+    >
+      {@render chevron('M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z')}
+      <span class="strip-label">Historique{items.length > 0 ? ` · ${items.length}` : ''}</span>
+      {#if pending}<span class="spinner" aria-label="L’agent travaille"></span>{/if}
+    </button>
+  {:else}
     <h2>
-      <button type="button" class="fold" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-        Historique · {items.length} commandes {expanded ? '▴' : '▾'}
+      {#if narrow && items.length > 1 && !hidden}
+        <button type="button" class="fold" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+          Historique · {items.length} commandes {expanded ? '▴' : '▾'}
+        </button>
+      {:else}
+        <span>
+          Historique{hidden && items.length > 0 ? ` · ${items.length}` : ''}
+          {#if hidden && pending}<span class="spinner" aria-label="L’agent travaille"></span>{/if}
+        </span>
+      {/if}
+      <button
+        type="button"
+        class="collapse"
+        aria-expanded={!hidden}
+        aria-label={hidden ? 'Afficher l’historique' : 'Masquer l’historique'}
+        title={hidden ? 'Afficher l’historique' : 'Masquer l’historique'}
+        onclick={() => setFolded(!hidden)}
+      >
+        {#if narrow}
+          {@render chevron(
+            hidden ? 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z' : 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+          )}
+        {:else}
+          {@render chevron('M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z')}
+        {/if}
       </button>
     </h2>
-  {:else}
-    <h2>Historique</h2>
   {/if}
-  {#if items.length === 0 && !pending}
+  {#if hidden}
+    <!-- Folded: no list. -->
+  {:else if items.length === 0 && !pending}
     <p class="empty">Les commandes et les résumés de l’agent s’afficheront ici.</p>
   {:else}
     <ol bind:this={list}>
@@ -153,10 +217,63 @@
   }
 
   h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     margin: 0;
-    padding: 10px 14px;
+    padding: 6px 8px 6px 14px;
+    min-height: 42px;
     font-size: 0.95rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .folded h2 {
+    border-bottom: none;
+  }
+
+  button.collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  button.collapse:hover {
+    background: var(--border);
+    color: var(--text);
+  }
+
+  /* Computer, folded: a narrow vertical strip at the right of the score. */
+  button.strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 40px;
+    padding: 10px 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button.strip:hover {
+    background: var(--border);
+  }
+
+  .strip-label {
+    writing-mode: vertical-rl;
   }
 
   .empty {
