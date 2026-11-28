@@ -1,0 +1,213 @@
+/**
+ * Project file (.btm): the whole writing session (score, command history, undo/redo snapshots) as
+ * JSON, to save it outside the browser and open it again elsewhere. Unlike MusicXML, nothing is lost.
+ */
+import { z } from 'zod'
+import type { Score } from '../engine/model/types'
+import { validateScore } from '../engine/validate'
+import type { SessionState } from '../session/session'
+
+export const PROJECT_FORMAT = 'braintomiouze-project'
+export const PROJECT_VERSION = 1
+export const PROJECT_EXTENSION = '.btm'
+/** JSON, so that more share sheets accept it than a custom type would. */
+export const PROJECT_MIME = 'application/json'
+
+export interface ProjectFile {
+  format: typeof PROJECT_FORMAT
+  version: typeof PROJECT_VERSION
+  /** Id of the project in the browser's list, so that opening the file again can find it. */
+  id: string
+  savedAt: string
+  session: SessionState
+}
+
+const id = z.string().min(1)
+const fraction = z.object({ n: z.number().int(), d: z.number().int().positive() })
+const pitch = z.object({
+  step: z.enum(['C', 'D', 'E', 'F', 'G', 'A', 'B']),
+  alter: z.number().int(),
+  octave: z.number().int(),
+})
+const noteValue = z.enum(['whole', 'half', 'quarter', 'eighth', '16th', '32nd'])
+const tuplet = z.object({ id, actual: z.number().int().positive(), normal: z.number().int().positive() })
+const ornament = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('trill'), auxiliary: pitch.optional(), lineEnd: id.optional() }),
+  z.object({ type: z.literal('mordent') }),
+  z.object({ type: z.literal('inverted-mordent') }),
+  z.object({ type: z.literal('turn') }),
+])
+const eventBase = { id, value: noteValue, dots: z.number().int().nonnegative(), tuplet: tuplet.optional() }
+const event = z.discriminatedUnion('kind', [
+  z.object({
+    ...eventBase,
+    kind: z.literal('note'),
+    heads: z.array(z.object({ id, pitch, tieToNext: z.boolean() })).min(1),
+    articulations: z.array(z.enum(['staccato', 'staccatissimo', 'accent', 'marcato', 'tenuto'])),
+    ornament: ornament.optional(),
+    tremolo: z.number().int().optional(),
+  }),
+  z.object({ ...eventBase, kind: z.literal('rest'), fullMeasure: z.boolean().optional() }),
+])
+const anchor = z.object({ measure: z.number().int().nonnegative(), offset: fraction })
+const scoreSchema = z.object({
+  title: z.string(),
+  nextId: z.number().int().positive(),
+  measures: z
+    .array(
+      z.object({
+        key: z.object({ fifths: z.number().int(), mode: z.enum(['major', 'minor']) }),
+        time: z.object({ beats: z.number().int().positive(), beatType: z.number().int().positive() }),
+      }),
+    )
+    .min(1),
+  staves: z.array(
+    z.object({
+      id,
+      instrument: z.string(),
+      name: z.string(),
+      abbreviation: z.string(),
+      clef: z.enum(['treble', 'bass', 'alto', 'tenor']),
+      measures: z.array(
+        z.object({
+          id,
+          events: z.array(event),
+          dynamics: z.array(
+            z.object({
+              id,
+              mark: z.enum(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz', 'fp']),
+              offset: fraction,
+            }),
+          ),
+        }),
+      ),
+      part: z.object({ id, index: z.number().int().nonnegative(), name: z.string() }).optional(),
+    }),
+  ),
+  spanners: z.array(
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('slur'), id, staffId: id, start: id, end: id }),
+      z.object({
+        kind: z.literal('hairpin'),
+        id,
+        staffId: id,
+        type: z.enum(['crescendo', 'diminuendo']),
+        start: anchor,
+        end: anchor,
+      }),
+    ]),
+  ),
+}) satisfies z.ZodType<Score>
+
+const entry = z.object({
+  id: z.number().int(),
+  command: z.string(),
+  kind: z.enum(['agent', 'undo', 'redo', 'import']),
+  status: z.enum(['done', 'failed', 'undone']),
+  summary: z.string(),
+  warnings: z.array(z.string()),
+  calls: z.array(z.object({ name: z.string(), input: z.unknown(), ok: z.boolean(), result: z.string() })),
+  questions: z.array(z.object({ question: z.string(), choices: z.array(z.string()), answer: z.string().optional() })),
+  provider: z.string(),
+  selection: z.string().optional(),
+  usage: z
+    .object({
+      inputTokens: z.number(),
+      outputTokens: z.number(),
+      cacheReadTokens: z.number(),
+      cacheWriteTokens: z.number(),
+    })
+    .optional(),
+  durationMs: z.number().optional(),
+  requests: z.number().optional(),
+})
+const snapshot = z.object({ entryId: z.number().int(), before: scoreSchema, after: scoreSchema })
+const sessionSchema = z.object({
+  version: z.literal(1),
+  score: scoreSchema,
+  entries: z.array(entry),
+  undoStack: z.array(snapshot),
+  redoStack: z.array(snapshot),
+  lastChangedIds: z.array(z.string()),
+  nextEntryId: z.number().int().positive(),
+})
+const projectSchema = z.object({
+  format: z.literal(PROJECT_FORMAT),
+  version: z.literal(PROJECT_VERSION),
+  id,
+  savedAt: z.string(),
+  session: sessionSchema,
+})
+
+/** A project file that cannot be opened; the message is meant for the user (French). */
+export class ProjectError extends Error {}
+
+export function serializeProject(session: SessionState, projectId: string, now = new Date()): string {
+  const file: ProjectFile = {
+    format: PROJECT_FORMAT,
+    version: PROJECT_VERSION,
+    id: projectId,
+    savedAt: now.toISOString(),
+    session,
+  }
+  return JSON.stringify(file, null, 1)
+}
+
+/** Brings an older project file to the current version. Only version 1 exists so far. */
+function migrateProject(raw: Record<string, unknown>): Record<string, unknown> {
+  if (typeof raw.version === 'number' && raw.version > PROJECT_VERSION) {
+    throw new ProjectError(
+      `Ce projet vient d’une version plus récente de BrainToMiouze (format ${raw.version}) : mettez l’application à jour.`,
+    )
+  }
+  return raw
+}
+
+function scoreProblems(score: Score): string[] {
+  try {
+    return validateScore(score)
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)]
+  }
+}
+
+/** Reads a project file and checks every score it holds. Throws ProjectError with a French message. */
+export function parseProject(text: string): { id: string; savedAt: string; session: SessionState } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new ProjectError('Ce fichier n’est pas un projet BrainToMiouze (JSON illisible).')
+  }
+  if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== PROJECT_FORMAT) {
+    throw new ProjectError('Ce fichier n’est pas un projet BrainToMiouze.')
+  }
+  const parsed = projectSchema.safeParse(migrateProject(raw as Record<string, unknown>))
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new ProjectError(`Projet BrainToMiouze abîmé : ${issue.path.join('.') || 'racine'} (${issue.message}).`)
+  }
+  const session = parsed.data.session as SessionState
+  const snapshots = (label: string, stack: SessionState['undoStack']): [string, Score][] =>
+    stack.flatMap((s, i): [string, Score][] => [
+      [`${label} ${i + 1}`, s.before],
+      [`${label} ${i + 1}`, s.after],
+    ])
+  const scores: [string, Score][] = [
+    ['partition', session.score],
+    ...snapshots('annuler', session.undoStack),
+    ...snapshots('rétablir', session.redoStack),
+  ]
+  for (const [label, score] of scores) {
+    const problems = scoreProblems(score)
+    if (problems.length > 0) {
+      throw new ProjectError(`Projet BrainToMiouze abîmé (${label}) : ${problems.slice(0, 3).join(' ; ')}.`)
+    }
+  }
+  return { id: parsed.data.id, savedAt: parsed.data.savedAt, session }
+}
+
+/** File name for a project: the score title, made safe for file systems. */
+export function fileBaseName(title: string): string {
+  return title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'
+}

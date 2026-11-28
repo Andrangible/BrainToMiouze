@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import { openAccept } from './files'
+
   interface Props {
     title: string
     musicXml: string
@@ -9,13 +12,20 @@
     canRedo: boolean
     onUndo: () => void
     onRedo: () => void
+    onExport: () => void
     onNewScore: () => void
     onTestScore: () => void
+    onProjects: () => void
+    onSaveProject: () => void
+    onOpenFile: (file: File) => void
+    onRename: (title: string) => void
     onSettings: () => void
     /** Control listening: idle, loading the sounds, or playing. */
     playState: 'idle' | 'loading' | 'playing'
     /** Why listening failed (no network for the sounds…), shown next to the button. */
     playError?: string
+    /** Where an exported or saved file went (phone), or why a file could not be opened or saved. */
+    notice?: { text: string; error: boolean }
     onPlay: () => void
     onStopPlay: () => void
   }
@@ -30,17 +40,26 @@
     canRedo,
     onUndo,
     onRedo,
+    onExport,
     onNewScore,
     onTestScore,
+    onProjects,
+    onSaveProject,
+    onOpenFile,
+    onRename,
     onSettings,
     playState,
     playError,
+    notice,
     onPlay,
     onStopPlay,
   }: Props = $props()
 
-  let exportNotice = $state<string | undefined>()
   let menuOpen = $state(false)
+  let editing = $state(false)
+  let draftTitle = $state('')
+  let titleInput = $state<HTMLInputElement>()
+  let fileInput: HTMLInputElement
 
   /** Material Design icon paths (Apache 2.0). */
   const ICONS = {
@@ -54,35 +73,32 @@
       'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
   }
 
-  /**
-   * On a phone, the file goes to the share sheet (to open it in MuseScore); elsewhere it is downloaded.
-   * Chrome on Android only shares some file types (images, audio, video, PDF, text…), not .musicxml:
-   * the file is then downloaded, and the phone is told where to find it.
-   */
-  async function exportMusicXml(): Promise<void> {
-    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
-    const type = 'application/vnd.recordare.musicxml+xml'
-    const touch = matchMedia('(pointer: coarse)').matches
-    const file = new File([musicXml], name, { type })
-    if (touch && navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title })
-        return
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return
-        // Sharing failed: download instead.
-      }
-    }
-    const url = URL.createObjectURL(new Blob([musicXml], { type }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = name
-    link.click()
-    URL.revokeObjectURL(url)
-    if (touch) {
-      exportNotice = `${name} est dans les Téléchargements : ouvrez-le depuis l’app Fichiers avec MuseScore.`
-      setTimeout(() => (exportNotice = undefined), 8000)
-    }
+  async function startRename(): Promise<void> {
+    if (busy) return
+    draftTitle = title
+    editing = true
+    await tick()
+    titleInput?.select()
+  }
+
+  function finishRename(save: boolean): void {
+    if (!editing) return
+    editing = false
+    if (save && draftTitle.trim() !== title) onRename(draftTitle)
+  }
+
+  function chooseFile(): void {
+    menuOpen = false
+    const accept = openAccept()
+    if (accept) fileInput.accept = accept
+    else fileInput.removeAttribute('accept')
+    fileInput.click()
+  }
+
+  function fileChosen(): void {
+    const file = fileInput.files?.[0]
+    fileInput.value = ''
+    if (file) onOpenFile(file)
   }
 </script>
 
@@ -95,7 +111,31 @@
 <header class="toolbar">
   <div class="titles">
     <span class="app-name">BrainToMiouze</span>
-    <span class="score-title">{title}</span>
+    {#if editing}
+      <input
+        class="score-title-input"
+        aria-label="Titre de la partition"
+        bind:this={titleInput}
+        bind:value={draftTitle}
+        maxlength="120"
+        onblur={() => finishRename(true)}
+        onkeydown={(event) => {
+          if (event.key === 'Enter') finishRename(true)
+          else if (event.key === 'Escape') finishRename(false)
+        }}
+      />
+    {:else}
+      <button
+        type="button"
+        class="score-title"
+        onclick={startRename}
+        disabled={busy}
+        aria-label={`Renommer la partition « ${title} »`}
+        title="Renommer la partition"
+      >
+        {title}
+      </button>
+    {/if}
   </div>
   <div class="actions">
     <button
@@ -157,7 +197,7 @@
     <button
       type="button"
       class="icon"
-      onclick={exportMusicXml}
+      onclick={onExport}
       disabled={!musicXml}
       aria-label="Exporter MusicXML"
       title="Exporter MusicXML (pour MuseScore)"
@@ -181,6 +221,16 @@
       </button>
       {#if menuOpen}
         <div class="menu-items" role="menu">
+          <button type="button" role="menuitem" class="secondary" onclick={onProjects} disabled={busy}>
+            Mes partitions…
+          </button>
+          <button type="button" role="menuitem" class="secondary" onclick={chooseFile} disabled={busy}>
+            Ouvrir un fichier…
+          </button>
+          <button type="button" role="menuitem" class="secondary" onclick={onSaveProject} disabled={busy}>
+            Enregistrer le projet
+          </button>
+          <hr />
           <button type="button" role="menuitem" class="secondary" onclick={onNewScore} disabled={busy}>
             Nouvelle partition
           </button>
@@ -189,12 +239,23 @@
           </button>
         </div>
       {/if}
+      <input
+        type="file"
+        class="file-input"
+        data-testid="open-file"
+        tabindex="-1"
+        aria-hidden="true"
+        bind:this={fileInput}
+        onchange={fileChosen}
+      />
     </div>
   </div>
-  {#if playError || exportNotice}
+  {#if playError || notice}
     <div class="notices">
       {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
-      {#if exportNotice}<span class="export-notice" role="status" data-testid="export-notice">{exportNotice}</span>{/if}
+      {#if notice}<span class="export-notice" class:error={notice.error} role="status" data-testid="export-notice">
+          {notice.text}
+        </span>{/if}
     </div>
   {/if}
 </header>
@@ -208,6 +269,21 @@
     font-size: 0.85rem;
     color: var(--muted);
     white-space: normal;
+  }
+
+  .export-notice.error {
+    color: var(--danger);
+  }
+
+  .file-input {
+    display: none;
+  }
+
+  .menu-items hr {
+    width: 100%;
+    margin: 2px 0;
+    border: none;
+    border-top: 1px solid var(--border);
   }
 
   .play-error {
@@ -236,9 +312,36 @@
     font-size: 1.1rem;
   }
 
-  .score-title {
+  button.score-title {
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: none;
     color: var(--muted);
     font-size: 0.9rem;
+    text-align: left;
+    cursor: text;
+  }
+
+  button.score-title:hover:not(:disabled) {
+    color: var(--text);
+    text-decoration: underline dotted;
+  }
+
+  button.score-title:disabled {
+    opacity: 1;
+  }
+
+  .score-title-input {
+    font: inherit;
+    font-size: 0.9rem;
+    padding: 2px 6px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--text);
+    min-width: 0;
+    width: min(320px, 100%);
   }
 
   .actions {

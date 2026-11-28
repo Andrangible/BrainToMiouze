@@ -1,0 +1,91 @@
+import { IDBFactory } from 'fake-indexeddb'
+import { describe, expect, it } from 'vitest'
+import { createEmptyScore } from '../engine/empty'
+import { buildTestScore } from '../engine/fixtures/testScore'
+import { newSession, undo } from '../session/session'
+import {
+  deleteProject,
+  duplicateProject,
+  getCurrentProjectId,
+  listProjects,
+  loadCurrentProject,
+  loadProject,
+  saveProject,
+  setCurrentProjectId,
+} from './db'
+
+/** Writes a version 1 database, as the app did before projects: one session under "current". */
+function writeLegacy(factory: IDBFactory, value: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open('braintomiouze', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('session')
+    request.onsuccess = () => {
+      const db = request.result
+      const transaction = db.transaction('session', 'readwrite')
+      transaction.objectStore('session').put(value, 'current')
+      transaction.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onerror = () => reject(transaction.error)
+    }
+    request.onerror = () => reject(request.error)
+  })
+}
+
+describe('projects in IndexedDB', () => {
+  it('saves, lists, loads, duplicates and deletes projects', async () => {
+    const factory = new IDBFactory()
+    expect(await listProjects(factory)).toEqual([])
+    expect(await loadCurrentProject(factory)).toBeUndefined()
+
+    const test = undo(newSession(buildTestScore()))
+    expect(await saveProject('a', newSession(createEmptyScore('Premier')), factory)).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(await saveProject('b', test, factory)).toBe(true)
+
+    const list = await listProjects(factory)
+    expect(list.map((p) => [p.id, p.title, p.commands])).toEqual([
+      ['b', test.score.title, 0],
+      ['a', 'Premier', 0],
+    ])
+    expect(list[0].staves).toBe(test.score.staves.length)
+    expect((await loadProject('b', factory))?.session).toEqual(test)
+
+    // Without a current project, the most recent opens.
+    expect((await loadCurrentProject(factory))?.id).toBe('b')
+    await setCurrentProjectId('a', factory)
+    expect(await getCurrentProjectId(factory)).toBe('a')
+    expect((await loadCurrentProject(factory))?.id).toBe('a')
+
+    const copy = await duplicateProject('a', factory)
+    expect(copy).toBeDefined()
+    expect((await loadProject(copy!, factory))?.title).toBe('Premier (copie)')
+    expect((await loadProject('a', factory))?.title).toBe('Premier')
+
+    await deleteProject('a', factory)
+    expect(await loadProject('a', factory)).toBeUndefined()
+    expect(await getCurrentProjectId(factory)).toBeUndefined()
+    expect((await listProjects(factory)).length).toBe(2)
+  })
+
+  it('turns the single session of version 1 into the first project', async () => {
+    const factory = new IDBFactory()
+    const legacy = newSession(buildTestScore())
+    await writeLegacy(factory, legacy)
+    const current = await loadCurrentProject(factory)
+    expect(current?.session).toEqual(legacy)
+    expect(current?.title).toBe(legacy.score.title)
+    expect(await getCurrentProjectId(factory)).toBe(current?.id)
+    expect((await listProjects(factory)).length).toBe(1)
+  })
+
+  it('drops an unreadable version 1 session and works without IndexedDB', async () => {
+    const factory = new IDBFactory()
+    await writeLegacy(factory, { version: 0 })
+    expect(await listProjects(factory)).toEqual([])
+    expect(await listProjects(undefined)).toEqual([])
+    expect(await saveProject('x', newSession(), undefined)).toBe(false)
+    expect(await loadCurrentProject(undefined)).toBeUndefined()
+  })
+})
