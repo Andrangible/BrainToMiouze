@@ -51,7 +51,14 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
     })),
   })
   if (options.kind === 'rhythm') return rhythm()
-  const notes = cleanNotes(await options.transcriber(audio), { onsets, monophonic: options.monophonic })
+  const level = (start: number, end: number) => {
+    const from = Math.max(0, Math.floor(start * ANALYSIS_RATE))
+    const to = Math.min(audio.length, Math.ceil(end * ANALYSIS_RATE))
+    let energy = 0
+    for (let i = from; i < to; i++) energy += audio[i] * audio[i]
+    return 10 * Math.log10(energy / Math.max(1, to - from) + 1e-12)
+  }
+  const notes = cleanNotes(await options.transcriber(audio), { onsets, level, monophonic: options.monophonic })
   if (options.kind === 'auto' && onsets.length >= 2 && notes.length < 0.5 * onsets.length) return rhythm()
   return { kind: 'notes', ...base, notes }
 }

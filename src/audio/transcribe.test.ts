@@ -27,6 +27,7 @@ function expectOnsets(played: CaptureData, capture: CaptureData) {
 
 const midis = (capture: CaptureData) => capture.notes.map((n) => n.midi)
 
+// Chords, humming and taps are covered by the audio corpus (src/corpus/audio.test.ts).
 describe('analyzeRecording with Basic Pitch', { timeout: 120_000 }, () => {
   it('transcribes a piano melody', async () => {
     const played = performance('C4q D4e E4e F4q G4q | A4e B4e C5q G4h', { jitter: JITTER })
@@ -36,31 +37,10 @@ describe('analyzeRecording with Basic Pitch', { timeout: 120_000 }, () => {
     expectOnsets(played, capture)
   })
 
-  it('transcribes piano chords', async () => {
-    const played = performance('<C4 E4 G4>q <D4 F4 A4>q <B3 D4 G4>h', { jitter: JITTER })
-    const capture = await heard(played, 'piano')
-    expect(midis(capture).sort()).toEqual(midis(played).sort())
-    expectOnsets(played, capture)
-  })
-
   it('transcribes a sung melody without splitting held notes, from a 48 kHz recording', async () => {
     const played = performance('G4q A4e B4e C5q D5h B4q', { jitter: JITTER, legato: 0.95 })
     const capture = await heard(played, 'voice', 'auto', 48000)
     expect(midis(capture)).toEqual(midis(played))
-    expectOnsets(played, capture)
-  })
-
-  it('transcribes a hummed melody', async () => {
-    const played = performance('E4q G4q A4h G4q E4q', { legato: 0.95 })
-    const capture = await heard(played, 'hum')
-    expect(midis(capture)).toEqual(midis(played))
-    expectOnsets(played, capture)
-  })
-
-  it('hears a tapped rhythm as a rhythm', async () => {
-    const played = performance('xq xe xe xq xq', { taps: true, jitter: JITTER })
-    const capture = await heard(played, 'taps')
-    expect(capture.kind).toBe('rhythm')
     expectOnsets(played, capture)
   })
 })

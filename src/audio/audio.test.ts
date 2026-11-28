@@ -54,6 +54,28 @@ describe('cleanNotes', () => {
     expect(cleanNotes(notes, { onsets, monophonic: false }).map((n) => n.midi)).toEqual([60, 48, 60])
   })
 
+  it('removes weak short notes heard inside louder ones, without an attack', () => {
+    const chord = [note(41, 1.86, 1.2, 0.9), note(44, 1.87, 1.2, 0.9), note(29, 2.06, 0.17, 0.32)]
+    expect(cleanNotes(chord, { onsets: [{ time: 1.86, strength: 1 }], monophonic: false }).map((n) => n.midi)).toEqual([
+      41, 44,
+    ])
+    const attacked = cleanNotes(chord, {
+      onsets: [
+        { time: 1.86, strength: 1 },
+        { time: 2.06, strength: 1 },
+      ],
+      monophonic: false,
+    })
+    expect(attacked).toHaveLength(3)
+  })
+
+  it('drops notes heard in silence', () => {
+    const level = (start: number) => (start < 3 ? -20 : -120)
+    expect(
+      cleanNotes([note(67, 0.5, 0.3), note(43, 4.17, 0.34, 0.45)], { onsets: [], level }).map((n) => n.midi),
+    ).toEqual([67])
+  })
+
   it('joins a held note split in pieces, unless a new attack is heard', () => {
     const pieces = [note(67, 0, 0.5), note(67, 0.53, 0.5)]
     expect(cleanNotes(pieces, { onsets: [{ time: 0, strength: 1 }] })).toEqual([

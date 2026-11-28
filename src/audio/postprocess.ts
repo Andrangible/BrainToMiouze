@@ -13,6 +13,8 @@ const HARMONICS = new Set([12, 19, 24, 28, 31])
 export interface PostprocessOptions {
   /** Onsets found by spectral flux: a repeated note is kept separate only where one is heard. */
   onsets: DetectedOnset[]
+  /** RMS level of the audio between two times, in dBFS: notes heard in silence are dropped. */
+  level?: (start: number, end: number) => number
   /** One note at a time (voice, flute…); "auto" decides from how often notes overlap. */
   monophonic?: boolean | 'auto'
 }
@@ -31,6 +33,24 @@ function withoutHarmonics(notes: PitchNote[]): PitchNote[] {
           note.amplitude < 0.8 * base.amplitude,
       ),
   )
+}
+
+/**
+ * Weak, short notes that start inside louder notes without an attack of their own: artefacts of the
+ * model (subharmonics, resonance), not played notes.
+ */
+function withoutGhosts(notes: PitchNote[], onsets: DetectedOnset[]): PitchNote[] {
+  return notes.filter((note) => {
+    if (note.amplitude >= 0.45 || note.duration >= 0.3) return true
+    if (onsets.some((onset) => Math.abs(onset.time - note.start) <= 0.06)) return true
+    return !notes.some(
+      (other) =>
+        other !== note &&
+        other.start < note.start - 0.03 &&
+        end(other) > note.start + 0.05 &&
+        other.amplitude > note.amplitude,
+    )
+  })
 }
 
 function joinFragments(notes: PitchNote[], onsets: DetectedOnset[]): PitchNote[] {
@@ -105,8 +125,13 @@ function toCaptureNote(note: PitchNote): CaptureNote {
   }
 }
 
+/** Below this level there is no sound to transcribe (the model can imagine notes in digital silence). */
+const SILENCE_DB = -55
+
 export function cleanNotes(notes: PitchNote[], options: PostprocessOptions): CaptureNote[] {
-  let result = joinFragments(withoutHarmonics(notes), options.onsets)
+  const level = options.level
+  const audible = level ? notes.filter((note) => level(note.start, end(note)) > SILENCE_DB) : notes
+  let result = joinFragments(withoutGhosts(withoutHarmonics(audible), options.onsets), options.onsets)
   const mono =
     options.monophonic === 'auto' || options.monophonic === undefined ? isMonophonic(result) : options.monophonic
   if (mono) result = monophonic(result)

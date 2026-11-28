@@ -10,9 +10,14 @@
     /** Entry that the undo button undoes. */
     undoableId?: number
     onUndo: () => void
+    /** Sound of the captures recorded in this page, by "entry id:capture id" (object URLs). */
+    captureAudio?: Record<string, string>
+    /** Captures in the current score, which can be listened to. */
+    captureIds?: string[]
+    onPlayCapture?: (id: string) => void
   }
 
-  let { items, pending, undoableId, onUndo }: Props = $props()
+  let { items, pending, undoableId, onUndo, captureAudio = {}, captureIds = [], onPlayCapture }: Props = $props()
   let list: HTMLOListElement | undefined = $state()
   let now = $state(Date.now())
 
@@ -149,6 +154,17 @@
           {#each item.warnings as warning (warning)}
             <p class="warning">⚠ {warning}</p>
           {/each}
+          {#each item.captures ?? [] as id (id)}
+            <p class="capture" data-testid="capture">
+              <span class="capture-id">🎙 {id}</span>
+              {#if captureIds.includes(id) && item.status !== 'undone'}
+                <button type="button" class="link" onclick={() => onPlayCapture?.(id)}>Écouter les notes</button>
+              {/if}
+              {#if captureAudio[`${item.id}:${id}`]}
+                <a href={captureAudio[`${item.id}:${id}`]} download="enregistrement-{id}.wav">Son (WAV)</a>
+              {/if}
+            </p>
+          {/each}
           {#if timing(item)}<p class="meta" data-testid="timing">{timing(item)}</p>{/if}
           {#if item.calls.length > 0}
             <details>
@@ -196,6 +212,33 @@
 </aside>
 
 <style>
+  .capture {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 0;
+    font-size: 0.85rem;
+  }
+
+  .capture-id {
+    font-weight: 600;
+  }
+
+  .capture .link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .capture a {
+    color: var(--accent);
+  }
+
   .fold {
     font: inherit;
     font-weight: 600;

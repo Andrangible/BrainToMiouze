@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import type { SpeechInput } from '../speech/input'
+  import type { RecordingView } from './pending'
 
   interface Props {
     busy: boolean
@@ -22,6 +23,15 @@
     onSubmit: (command: string) => void
     onStop: () => void
     onClearSelection: () => void
+    /** The browser can record music: shows the record button. */
+    recorder?: boolean
+    /** A recording in progress, or its transcription. */
+    recording?: RecordingView
+    /** Why the last recording gave nothing ("rien entendu", microphone refused…). */
+    recordNotice?: string
+    onRecord?: () => void
+    onFinishRecording?: () => void
+    onCancelRecording?: () => void
   }
 
   let {
@@ -37,6 +47,12 @@
     onSubmit,
     onStop,
     onClearSelection,
+    recorder = false,
+    recording,
+    recordNotice,
+    onRecord,
+    onFinishRecording,
+    onCancelRecording,
   }: Props = $props()
   let text = $state('')
   let listening = $state(false)
@@ -44,12 +60,27 @@
   let voiceNotice = $state<string | undefined>()
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  const micDisabled = $derived(busy && !answering)
+  const micDisabled = $derived((busy && !answering) || !!recording)
+  const seconds = (value: number) =>
+    value.toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })
+  const recordingText: Record<RecordingView['phase'], string> = {
+    starting: 'Ouverture du micro…',
+    'count-in': 'Décompte… jouez au premier temps',
+    recording: 'À vous : jouez',
+    waiting: 'Enregistré, l’agent continue…',
+    analyzing: 'Transcription de l’enregistrement…',
+  }
+
+  function record(): void {
+    if (listening) speech?.stop()
+    cancelAutoSend()
+    onRecord?.()
+  }
 
   function send(): void {
     cancelAutoSend()
     const command = text.trim()
-    if (!command || busy) return
+    if (!command || busy || (recording && !recording.forAgent)) return
     onSubmit(command)
     text = ''
   }
@@ -106,7 +137,26 @@
 </script>
 
 <form class="command-bar" onsubmit={submit}>
-  {#if selection || notice || voiceNotice || sendingSoon || (answering && speech)}
+  {#if recording}
+    <div class="recording" role="status" data-testid="recording" data-phase={recording.phase}>
+      {#if recording.phase === 'analyzing' || recording.phase === 'waiting' || recording.phase === 'starting'}
+        <span class="spinner" aria-hidden="true"></span>
+        <span>{recordingText[recording.phase]}</span>
+      {:else}
+        <span class="dot" aria-hidden="true"></span>
+        <strong>{recordingText[recording.phase]}</strong>
+        <span class="meta">
+          {seconds(recording.seconds)} s · {recording.onsets} attaque{recording.onsets > 1 ? 's' : ''}
+        </span>
+        <span class="level" aria-hidden="true"><span style:width="{Math.round(recording.level * 100)}%"></span></span>
+        <span class="actions">
+          <button type="button" class="small" onclick={onFinishRecording}>Terminer</button>
+          <button type="button" class="small secondary" onclick={onCancelRecording}>Abandonner</button>
+        </span>
+      {/if}
+    </div>
+  {/if}
+  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || (answering && speech)}
     <div class="context">
       {#if selection}
         <span class="chip" data-testid="selection">
@@ -125,6 +175,7 @@
         </span>
       {/if}
       {#if voiceNotice}<span class="notice" role="status" data-testid="voice-notice">{voiceNotice}</span>{/if}
+      {#if recordNotice}<span class="notice" role="status" data-testid="record-notice">{recordNotice}</span>{/if}
     </div>
   {/if}
   <div class="row">
@@ -147,6 +198,24 @@
         </svg>
       </button>
     {/if}
+    {#if recorder}
+      <button
+        type="button"
+        class="mic record"
+        class:recording={!!recording}
+        aria-label="Enregistrer de la musique"
+        title="Enregistrer ce que vous jouez, chantez ou tapez"
+        disabled={busy || !!recording}
+        onclick={record}
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm0-13a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"
+          />
+        </svg>
+      </button>
+    {/if}
     <input
       bind:value={text}
       aria-label="Commande"
@@ -162,7 +231,7 @@
     {#if busy}
       <button type="button" class="stop" onclick={onStop}>Arrêter</button>
     {:else}
-      <button type="submit" disabled={!text.trim()}>Envoyer</button>
+      <button type="submit" disabled={!text.trim() || (!!recording && !recording.forAgent)}>Envoyer</button>
     {/if}
   </div>
 </form>
@@ -264,6 +333,88 @@
     border: 1px solid var(--border);
   }
 
+  .record {
+    color: var(--danger);
+  }
+
+  .record.recording {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
+
+  .recording {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--danger);
+    border-radius: 10px;
+    background: var(--panel);
+    font-size: 0.9rem;
+  }
+
+  .recording .meta {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .recording .actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .level {
+    width: 80px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .level span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.1s linear;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  button.small {
+    padding: 4px 10px;
+    font-size: 0.85rem;
+  }
+
+  button.secondary {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
   .mic.listening {
     background: var(--danger);
     border-color: var(--danger);
@@ -278,6 +429,88 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .record {
+      color: var(--danger);
+    }
+
+    .record.recording {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+
+    .recording {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 1px solid var(--danger);
+      border-radius: 10px;
+      background: var(--panel);
+      font-size: 0.9rem;
+    }
+
+    .recording .meta {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .recording .actions {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--danger);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .level {
+      width: 80px;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .level span {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.1s linear;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    button.small {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+    }
+
+    button.secondary {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
     .mic.listening {
       animation: none;
     }
