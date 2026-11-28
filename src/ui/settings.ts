@@ -1,4 +1,6 @@
-/** Provider settings, kept in this browser only (one entry per provider, so keys are not mixed up). */
+/**
+ * Settings kept in this browser only: one entry per provider (so keys are not mixed up), and voice.
+ */
 import { DEFAULT_SETTINGS, type ProviderKind, type ProviderSettings } from '../agent/providers/index'
 
 const STORAGE_KEY = 'braintomiouze.settings'
@@ -6,6 +8,21 @@ const STORAGE_KEY = 'braintomiouze.settings'
 export interface StoredSettings {
   active: ProviderKind
   byKind: Partial<Record<ProviderKind, ProviderSettings>>
+  voice?: VoiceSettings
+}
+
+/** Voice commands and spoken replies. */
+export interface VoiceSettings {
+  /** Read the agent's summaries and questions aloud. */
+  speakReplies: boolean
+  /** Send a dictated command at the end of the phrase, after a short pause to correct it. */
+  autoSend: boolean
+}
+
+export const DEFAULT_VOICE: VoiceSettings = { speakReplies: false, autoSend: true }
+
+export function voiceSettings(stored: StoredSettings): VoiceSettings {
+  return { ...DEFAULT_VOICE, ...stored.voice }
 }
 
 export function settingsFor(stored: StoredSettings, kind: ProviderKind = stored.active): ProviderSettings {
