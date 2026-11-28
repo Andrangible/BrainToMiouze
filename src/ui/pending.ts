@@ -10,6 +10,8 @@ export interface PendingQuestion {
 /** The command being run, shown at the end of the history. */
 export interface PendingCommand {
   command: string
+  /** Date.now() when the command was sent, for the elapsed time shown while it runs. */
+  startedAt: number
   calls: ToolCallLog[]
   notice?: string
   question?: PendingQuestion

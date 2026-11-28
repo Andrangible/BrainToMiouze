@@ -12,6 +12,12 @@
     onNewScore: () => void
     onTestScore: () => void
     onSettings: () => void
+    /** Control listening: idle, loading the sounds, or playing. */
+    playState: 'idle' | 'loading' | 'playing'
+    /** Why listening failed (no network for the sounds…), shown next to the button. */
+    playError?: string
+    onPlay: () => void
+    onStopPlay: () => void
   }
 
   let {
@@ -27,14 +33,31 @@
     onNewScore,
     onTestScore,
     onSettings,
+    playState,
+    playError,
+    onPlay,
+    onStopPlay,
   }: Props = $props()
 
-  function exportMusicXml(): void {
-    const blob = new Blob([musicXml], { type: 'application/vnd.recordare.musicxml+xml' })
-    const url = URL.createObjectURL(blob)
+  /** On a phone, the file goes to the share sheet (to open it in MuseScore); elsewhere it is downloaded. */
+  async function exportMusicXml(): Promise<void> {
+    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
+    const type = 'application/vnd.recordare.musicxml+xml'
+    const touch = matchMedia('(pointer: coarse)').matches
+    const file = new File([musicXml], name, { type })
+    if (touch && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title })
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        // Sharing failed: download instead.
+      }
+    }
+    const url = URL.createObjectURL(new Blob([musicXml], { type }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
+    link.download = name
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -55,11 +78,32 @@
     </button>
     <button type="button" class="secondary" onclick={onNewScore} disabled={busy}>Nouvelle partition</button>
     <button type="button" class="secondary" onclick={onTestScore} disabled={busy}>Partition de test</button>
+    {#if playState === 'idle'}
+      <button
+        type="button"
+        class="secondary"
+        onclick={onPlay}
+        disabled={!musicXml}
+        title="Depuis la sélection, sinon depuis le début"
+      >
+        ▶ Écouter
+      </button>
+    {:else}
+      <button type="button" class="secondary playing" onclick={onStopPlay}>
+        ■ {playState === 'loading' ? 'Chargement des sons…' : 'Arrêter l’écoute'}
+      </button>
+    {/if}
+    {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
     <button type="button" onclick={exportMusicXml} disabled={!musicXml}>Exporter MusicXML</button>
   </div>
 </header>
 
 <style>
+  .play-error {
+    color: var(--danger);
+    font-size: 0.85rem;
+  }
+
   .toolbar {
     display: flex;
     align-items: center;
@@ -90,6 +134,27 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* Phone: one row of actions that scrolls sideways, instead of three rows above the score. */
+  @media (max-width: 700px) {
+    .toolbar {
+      flex-wrap: nowrap;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      padding: 8px 12px;
+    }
+
+    .actions {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .actions > * {
+      flex: none;
+    }
   }
 
   button {

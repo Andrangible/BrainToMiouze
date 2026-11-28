@@ -98,7 +98,37 @@
     return undefined
   }
 
+  // Dragging across measures of one staff selects them (mouse, finger or pen). The score keeps
+  // vertical scrolling on touch screens (touch-action: pan-y), so a drag is mostly horizontal.
+  let drag: { staffId: string; from: number; moved: boolean } | undefined
+
+  function onpointerdown(event: PointerEvent): void {
+    if (event.button !== 0 || pickNote(event.clientX, event.clientY, event.target)) return
+    const hit = pickMeasure(event.clientX, event.clientY)
+    drag = hit ? { staffId: hit.staffId, from: hit.number, moved: false } : undefined
+  }
+
+  function onpointermove(event: PointerEvent): void {
+    if (!drag) return
+    const hit = pickMeasure(event.clientX, event.clientY)
+    if (!hit || hit.staffId !== drag.staffId || (hit.number === drag.from && !drag.moved)) return
+    drag.moved = true
+    selection = {
+      kind: 'range',
+      staffId: drag.staffId,
+      from: Math.min(drag.from, hit.number),
+      to: Math.max(drag.from, hit.number),
+    }
+  }
+
+  function onpointerup(): void {
+    // The click that follows a drag must not replace the dragged range.
+    if (drag?.moved) setTimeout(() => (drag = undefined))
+    else drag = undefined
+  }
+
   function onclick(event: MouseEvent): void {
+    if (drag?.moved) return
     const note = pickNote(event.clientX, event.clientY, event.target)
     if (note?.id) {
       const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
@@ -119,7 +149,17 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="score-view" data-testid="score" bind:this={container} bind:clientWidth={width} {onclick}>
+<div
+  class="score-view"
+  data-testid="score"
+  bind:this={container}
+  bind:clientWidth={width}
+  {onclick}
+  {onpointerdown}
+  {onpointermove}
+  {onpointerup}
+  onpointercancel={() => (drag = undefined)}
+>
   {#if error}
     <p class="message">Erreur de rendu : {error}</p>
   {:else if pages.length === 0}
@@ -133,6 +173,7 @@
 
 <style>
   .score-view {
+    touch-action: pan-y;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;

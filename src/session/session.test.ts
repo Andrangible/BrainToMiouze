@@ -50,7 +50,8 @@ describe('session', () => {
   it('records commands, snapshots and highlights', async () => {
     let state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
     expect(firstPitch(state)).toBe('C5')
-    expect(state.entries).toMatchObject([{ id: 1, kind: 'agent', status: 'done', summary: 'C5 écrit.' }])
+    expect(state.entries).toMatchObject([{ id: 1, kind: 'agent', status: 'done', summary: 'C5 écrit.', requests: 2 }])
+    expect(state.entries[0].durationMs).toBeGreaterThanOrEqual(0)
     expect(state.lastChangedIds).toHaveLength(1)
     expect(canUndo(state)).toBe(true)
     state = await runSessionCommand(state, 'Flûte : ré5', { provider: writes('D5') })

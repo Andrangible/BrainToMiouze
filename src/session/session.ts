@@ -29,6 +29,10 @@ export interface SessionEntry {
   provider: string
   selection?: string
   usage?: TokenUsage
+  /** Agent commands: time from sending to the summary (answering a question included), in ms. */
+  durationMs?: number
+  /** Agent commands: number of requests to the model. */
+  requests?: number
 }
 
 interface Snapshot {
@@ -245,6 +249,7 @@ export async function runSessionCommand(
     })
     return { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId }
   }
+  const started = Date.now()
   const outcome = await runCommand({
     score: state.score,
     command,
@@ -267,6 +272,8 @@ export async function runSessionCommand(
     provider: provider.label,
     selection: selectionText,
     usage: outcome.usage,
+    durationMs: Date.now() - started,
+    requests: outcome.turns,
   })
   if (outcome.status !== 'done' || !outcome.changed) {
     return { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId, lastChangedIds: [] }
