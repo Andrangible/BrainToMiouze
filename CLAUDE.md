@@ -407,10 +407,15 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 - **Jalon 4 commencé : la voix** (28 nov. 2026). Bouton micro dans la barre de commande (Web Speech API derrière `SpeechInput`, en français) : la transcription remplit la barre au fil de la parole, puis la commande part 1,5 s après la fin de la phrase, sauf si l'on touche le texte pour le corriger. En option dans les réglages : envoi automatique (activé par défaut) et lecture à voix haute du résumé et des questions de l'agent ; une question se répond à la voix (« la deuxième », « 2 », ou les mots d'un choix). « Annule » dicté reste traité sans le modèle. Testé avec des API vocales simulées (Vitest et Playwright) ; **reste à essayer avec un vrai micro**.
 
+- **Jalon 4 implémenté** (28 nov. 2026), à valider sur téléphone :
+  - **Écoute de contrôle** : « ▶ Écouter » joue la partition depuis la mesure sélectionnée, sinon depuis le début (`src/playback/`). Notes liées fusionnées, n-olets exacts, nuances en vélocité, staccato raccourci, tempo ♩ = 90. Sons General MIDI FluidR3 chargés par `smplr` depuis gleitz.github.io à la première écoute (le conteneur de développement n'y a pas accès : testé avec un lecteur simulé, `?player=fake`).
+  - **PWA** : manifeste, icônes, service worker écrit à la main (`public/sw.js`) : pages d'abord par le réseau, fichiers du build (`precache.json`, listé par un petit plugin Vite) et sons d'abord par le cache, appels d'API jamais mis en cache. Testé : le build ouvert une fois s'affiche hors ligne, Verovio compris.
+  - **Tactile et téléphone** : glisser sur des mesures d'une portée les sélectionne (la partition défile toujours verticalement) ; sur téléphone, « Exporter » passe par le partage du système pour ouvrir le fichier dans MuseScore, l'historique montre la dernière commande et se déplie, la barre d'outils tient sur une ligne qui défile.
+
 **Prochaine session**
 
-1. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. L'application est en ligne et fonctionne (https://andrangible.github.io/BrainToMiouze/) ; reste à essayer la voix sur téléphone. Elle se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
-2. Suite du J4 : lecteur SoundFont, PWA installable, interface tactile (glisser pour sélectionner).
+1. Valider le J4 sur téléphone, sur le site publié : installer l'application (« Ajouter à l'écran d'accueil »), dicter quelques commandes, écouter, exporter vers MuseScore, sélectionner au doigt, puis rouvrir hors ligne.
+2. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. L'application est en ligne et fonctionne (https://andrangible.github.io/BrainToMiouze/) ; reste à essayer la voix sur téléphone. Elle se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
 3. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173.
 
 Étapes précédentes, faites :
@@ -432,7 +437,8 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, voix (reconnaissance, synthèse et réponses parlées, avec des API simulées), rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
 | `npm run e2e` (voix) | `voice.spec.ts` remplace la reconnaissance et la synthèse vocales du navigateur par des simulations : commande dictée puis envoyée, correction avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, pas de micro sans reconnaissance |
-| `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
+| `npm run e2e` (J4) | `playback.spec.ts` (écoute simulée, depuis une mesure sélectionnée), `touch.spec.ts` (glisser pour sélectionner ; téléphone : historique replié, partage de l'export), `pwa.spec.ts` (build sous `/BrainToMiouze/`, service worker, hors ligne) |
+| `npm run e2e` | Tests Playwright dans Chromium. Deux serveurs : Vite en développement et le build en aperçu (port 4322). Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
@@ -460,6 +466,7 @@ src/agent/
   tools.ts             schémas Zod des outils : types, validation, JSON Schema
   prompt.ts            prompt système (défauts de ce document) et message utilisateur
   agent.ts             boucle d'une commande (transaction)
+src/playback/          écoute : events.ts (partition → notes datées en secondes), player.ts (smplr, FluidR3 ; lecteur simulé)
 src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
@@ -522,7 +529,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Ligature simple : par temps, et par groupe pour les n-olets.
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
 - Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
-- La sélection se fait par clic sur une note ou sur une mesure d'une portée (Maj pour étendre) ; le glisser et le tactile viendront au J4.
+- La sélection se fait par clic ou toucher sur une note, ou sur des mesures d'une portée (Maj ou glisser pour étendre) ; un glisser surtout vertical fait défiler la partition au lieu de sélectionner.
+- Écoute : sons General MIDI (FluidR3) téléchargés à la première écoute, puis gardés hors ligne ; pas de soufflets ni d'ornements joués (trilles comprises), tempo fixe ♩ = 90, pas de suivi visuel de la lecture.
 - Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
