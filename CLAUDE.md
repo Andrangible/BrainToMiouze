@@ -10,9 +10,11 @@ C'est une application web personnelle qui tourne entièrement dans le navigateur
 
 **Dans le MVP**
 
-- Commandes en texte libre, par exemple « ligne de violoncelles en do mineur, arpèges do-mib-sol en triolets, trille de flûte sur 2 mesures »
+- Commandes en langage naturel, surtout dictées à la voix (tapées aussi), par exemple « ligne de violoncelles en do mineur, arpèges do-mib-sol en triolets, trille de flûte sur 2 mesures »
+- Micro dans l'application, et lecture à voix haute du résumé de l'agent en option
 - Partition affichée et mise à jour après chaque commande
 - Une dizaine d'opérations : portées, notes et motifs, transposition, doublures, articulations, ornements, nuances
+- Instruments à une portée et piano à deux portées (main droite, main gauche, accolade)
 - Annuler et rétablir chaque commande
 - Export MusicXML
 - Écoute de contrôle simple dans le navigateur
@@ -69,6 +71,7 @@ La partition vit dans un seul modèle interne, dans le navigateur ; tous les aut
 - Chaque note porte un identifiant stable, pour que « la trille de la mesure 3 » reste adressable après d'autres modifications.
 - Chaque commande produit un instantané du modèle : annuler revient à l'instantané précédent. Le modèle est aussi sauvegardé dans le navigateur (IndexedDB) après chaque commande.
 - Les mesures sont toujours complètes après une opération ; le moteur ajoute les silences manquants.
+- Un instrument à plusieurs portées (le piano) est une partie de deux portées liées par une accolade : main droite en clé de sol, main gauche en clé de fa. Chaque portée garde son identifiant, une seule voix et ses accords ; les outils visent une portée, comme pour les autres instruments.
 - La vue ABC envoyée au LLM est tronquée autour de la zone concernée quand la partition grandit.
 
 ## Agent LLM et outils
@@ -88,7 +91,7 @@ L'agent traduit une commande en appels d'outils typés ; le moteur exécute et v
 
 | Outil | Paramètres principaux | Exemple de commande |
 | --- | --- | --- |
-| `add_staff` | instrument, nom, clé | « ajoute une flûte et des violoncelles » |
+| `add_staff` | instrument, nom, clé | « ajoute une flûte et des violoncelles », « ajoute un piano » (deux portées) |
 | `set_key_time` | mesure, armure, chiffrage | « do mineur en 4/4 » |
 | `insert_notes` | portée, position, liste de notes (hauteur, durée, n-olet) | « do-ré-mib en noires mesure 1 » |
 | `insert_pattern` | portée, mesures, hauteurs, motif, rythme, octave | « arpèges do-mib-sol en triolets » |
@@ -145,6 +148,8 @@ L'agent choisit un défaut sensé et le montre, plutôt que de poser des questio
 - Triolets sans valeur précisée : triolets de croches.
 - Durée non précisée d'un ornement : la durée de la phrase demandée.
 - Altérations : celles de la tonalité annoncée, sauf indication contraire.
+- Piano : la mélodie à la main droite, la basse et les accords d'accompagnement à la main gauche, sauf indication ; « main droite » et « main gauche » désignent les portées du piano.
+- Commandes dictées : sans ponctuation, nombres en chiffres ou en lettres, homophones (« ré » et « raie », « do » et « dos », « si » et « 6 ») ; l'agent les lit comme de la musique.
 
 **Cas où l'agent signale au lieu de deviner**
 
@@ -186,7 +191,17 @@ Les notes ajoutées ou modifiées par la dernière commande sont surlignées jus
 - Hors ligne, tout fonctionne sauf l'agent quand son fournisseur LLM est distant.
 - Toucher une note la sélectionne ; glisser sur des mesures sélectionne une plage.
 - Partition en défilement vertical, barre de commande fixée en bas de l'écran.
-- La dictée du clavier du téléphone suffit pour dicter les commandes.
+- La dictée du clavier du téléphone reste un repli si le micro de l'application n'est pas disponible.
+
+**Commandes vocales**
+
+La voix est le mode d'utilisation principal, sur ordinateur comme sur téléphone.
+
+- Bouton micro dans la barre de commande : on parle, la transcription s'affiche dans la barre, puis part à la fin de la phrase ; on peut aussi la corriger au clavier avant l'envoi.
+- Reconnaissance : Web Speech API du navigateur (Chrome, Edge, Safari ; pas Firefox), en français par défaut. L'audio part chez Google (Chrome) ou Apple (Safari). Elle passe par une interface `SpeechInput`, pour pouvoir passer plus tard à Whisper dans le navigateur (privé, hors ligne).
+- Réponse parlée, en option dans les réglages : le résumé de l'agent et les questions `ask_user` sont lus par la synthèse vocale du navigateur ; une question se répond à la voix (« la deuxième »).
+- « Annule » ou « rétablis » dits seuls restent traités sans le modèle.
+- Le corpus contient des commandes au style dicté : sans ponctuation, en minuscules, nombres en chiffres.
 
 **Plus tard : stylet**
 
@@ -279,6 +294,11 @@ Un corpus de commandes avec résultat attendu sert à mesurer chaque changement 
 | 14 | « Flûte : do7 en ronde » | Exécuté + avertissement d'ambitus | Validation d'ambitus |
 | 15 | « Ajoute un hautbois » puis « il double la flûte » | Portée hautbois, puis doublure de la flûte | Contexte entre commandes |
 | 16 | « Fais quelque chose de joli » | Question courte ou proposition explicitement présentée comme telle | Demande vague |
+| 17 | « Ajoute un piano » | Partie de piano : deux portées, clés de sol et de fa, accolade, entre le hautbois et les altos | Instrument à deux portées, ordre de la partition |
+| 18 | « Piano main gauche : accords de do mineur en blanches, mesures 1 et 2 » | 4 accords do3–mib3–sol3 en blanches à la main gauche, main droite inchangée | Accords, portée du piano |
+| 19 | « main droite sol fa mi bémol ré en noires mesure 1 » (dicté) | 4 noires sol4–fa4–mib4–ré4 à la main droite, m. 1 | Style dicté, portée désignée par la main |
+| 20 | « violoncelles mesure 4 gamme de do mineur en croches en montant » (dicté) | 8 croches de do3 à do4 avec les altérations de la tonalité, nouvelle mesure 4 | Style dicté, gamme, ajout de mesure |
+| 21 | « le piano joue la même chose que les violoncelles à la main gauche mesure 4 » (dicté) | Main gauche m. 4 = gamme des violoncelles, à l'unisson | Doublure vers une portée de piano |
 
 ## Pile technique, licences et partage
 
@@ -316,8 +336,8 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | --- | --- | --- |
 | 1 · Squelette sans IA | Moteur TypeScript, rendu Verovio, export MusicXML. Partition de test écrite en dur | La partition de test s'affiche et s'ouvre dans MuseScore |
 | 2 · Agent minimal | Boucle d'outils avec `add_staff`, `set_key_time`, `insert_notes` et `insert_pattern` | Commandes 1 à 3 du corpus réussies |
-| 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies | Les 16 commandes du corpus réussies |
-| 4 · Écoute et téléphone | Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : écrire, écouter, exporter, aussi sur téléphone |
+| 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies. Piano à deux portées | Les 21 commandes du corpus réussies, MusicXML ouvert dans MuseScore |
+| 4 · Voix, écoute et téléphone | Micro (Web Speech API) et réponse parlée en option. Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : dicter, écouter, exporter, aussi sur téléphone |
 | 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture` et `apply_rhythm` | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
