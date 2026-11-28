@@ -1,0 +1,51 @@
+import { devices, expect, test } from '@playwright/test'
+import { CORPUS } from '../src/corpus/commands'
+
+test('dragging across measures of a staff selects them', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Partition de test' }).click()
+  const measures = page.getByTestId('score').locator('g.measure')
+  await measures.first().waitFor({ timeout: 30_000 })
+  // The flute's whole notes leave the right part of measures 1 and 2 empty.
+  const first = (await measures.nth(0).locator('> g.staff').first().boundingBox())!
+  const second = (await measures.nth(1).locator('> g.staff').first().boundingBox())!
+  await page.mouse.move(first.x + first.width - 12, first.y + first.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(second.x + second.width - 12, second.y + second.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByTestId('selection')).toContainText('Flûte, mesures 1–2')
+})
+
+// The iPhone's size, touch and user agent, in Chromium (the project's only browser).
+const { defaultBrowserType: _webkit, ...iPhone } = devices['iPhone 13']
+
+test.describe('on a phone', () => {
+  test.use(iPhone)
+
+  test('the history shows the last command and unfolds; the export is shared', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shared: string[] }
+      w.__shared = []
+      Object.assign(navigator, {
+        canShare: () => true,
+        share: async ({ files }: { files: File[] }) => void w.__shared.push(files[0].name),
+      })
+    })
+    await page.goto('/?provider=scripted')
+    for (const entry of CORPUS.slice(0, 2)) {
+      await page.getByRole('textbox', { name: 'Commande' }).fill(entry.command)
+      await page.getByRole('button', { name: 'Envoyer' }).click()
+      await expect(page.getByTestId('history-pending')).toHaveCount(0)
+    }
+    const items = page.getByTestId('history-item')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText(CORPUS[1].command)
+    await page.getByRole('button', { name: /Historique · 2 commandes/ }).click()
+    await expect(items).toHaveCount(2)
+
+    await page.getByRole('button', { name: 'Exporter MusicXML' }).click()
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __shared: string[] }).__shared))
+      .toEqual(['Sans-titre.musicxml'])
+  })
+})

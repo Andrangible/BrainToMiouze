@@ -16,6 +16,18 @@
   let list: HTMLOListElement | undefined = $state()
   let now = $state(Date.now())
 
+  // Phone (narrow screen): the history shows the last command only, and unfolds on demand.
+  let narrow = $state(false)
+  let expanded = $state(false)
+  $effect(() => {
+    const query = matchMedia('(max-width: 900px)')
+    narrow = query.matches
+    const listener = (event: MediaQueryListEvent) => (narrow = event.matches)
+    query.addEventListener('change', listener)
+    return () => query.removeEventListener('change', listener)
+  })
+  const shown = $derived(narrow && !expanded ? items.slice(-1) : items)
+
   // While a command runs, the elapsed time is updated every second.
   $effect(() => {
     if (!pending) return
@@ -46,12 +58,20 @@
 </script>
 
 <aside class="history" aria-label="Historique des commandes">
-  <h2>Historique</h2>
+  {#if narrow && items.length > 1}
+    <h2>
+      <button type="button" class="fold" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+        Historique · {items.length} commandes {expanded ? '▴' : '▾'}
+      </button>
+    </h2>
+  {:else}
+    <h2>Historique</h2>
+  {/if}
   {#if items.length === 0 && !pending}
     <p class="empty">Les commandes et les résumés de l’agent s’afficheront ici.</p>
   {:else}
     <ol bind:this={list}>
-      {#each items as item (item.id)}
+      {#each shown as item (item.id)}
         <li class="{item.status} {item.kind}" data-testid="history-item">
           <p class="command">
             {item.command}
@@ -112,6 +132,16 @@
 </aside>
 
 <style>
+  .fold {
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
   .history {
     display: flex;
     flex-direction: column;

@@ -39,12 +39,25 @@
     onStopPlay,
   }: Props = $props()
 
-  function exportMusicXml(): void {
-    const blob = new Blob([musicXml], { type: 'application/vnd.recordare.musicxml+xml' })
-    const url = URL.createObjectURL(blob)
+  /** On a phone, the file goes to the share sheet (to open it in MuseScore); elsewhere it is downloaded. */
+  async function exportMusicXml(): Promise<void> {
+    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
+    const type = 'application/vnd.recordare.musicxml+xml'
+    const touch = matchMedia('(pointer: coarse)').matches
+    const file = new File([musicXml], name, { type })
+    if (touch && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title })
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        // Sharing failed: download instead.
+      }
+    }
+    const url = URL.createObjectURL(new Blob([musicXml], { type }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
+    link.download = name
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -121,6 +134,27 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* Phone: one row of actions that scrolls sideways, instead of three rows above the score. */
+  @media (max-width: 700px) {
+    .toolbar {
+      flex-wrap: nowrap;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      padding: 8px 12px;
+    }
+
+    .actions {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .actions > * {
+      flex: none;
+    }
   }
 
   button {
