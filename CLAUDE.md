@@ -405,7 +405,7 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | --- | --- |
 | `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 17 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, rendu Verovio sous Node, validation XSD si `xmllint` est installé |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
 | `npm run e2e` | Tests Playwright dans Chromium. Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
@@ -437,7 +437,7 @@ src/agent/
   agent.ts             boucle d'une commande (transaction)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
-src/corpus/            les 16 commandes de test (17 entrées), vérifications, appels de référence, exécuteur reprenable
+src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
 src/ui/                composants Svelte 5 (runes) : barre de commande, historique, réglages, sélection et surlignage
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
@@ -453,6 +453,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
 - Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
+- Instrument à plusieurs portées (piano) : ses portées se suivent dans `score.staves` et portent `part: {id, index, name}` (id de la portée du haut, rang, nom imprimé « Piano ») ; le nom de chaque portée ajoute la main (« Piano main gauche »). Le registre par défaut et la clé viennent de `staves` dans la table des instruments (`staffLayout`). Retirer une main retire le piano entier ; `validateScore` vérifie que la partie reste complète et d'un seul tenant.
+- Le sérialiseur écrit une partie à plusieurs portées dans une seule `<part>` : `<staves>2</staves>`, accolade, clés numérotées, `<staff>` sur chaque note et direction, voix 5 et `<backup>` d'une mesure pour la seconde portée, numéros de liaisons, soufflets et lignes de trille à partir de 9. Une partie à une portée s'écrit comme avant. Verovio garde l'ordre des portées : l'interface relie un clic à la portée par son rang dans la mesure.
 - Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
 - Le code, les noms, les commentaires et les commits sont en anglais ; les textes de l'interface et ce document, en français.
 
@@ -480,7 +482,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 
 **Limites connues (à traiter aux jalons suivants)**
 
-- Une seule voix par portée ; pas de piano à deux portées ni d'instruments transpositeurs autres qu'à l'octave.
+- Une seule voix par portée (au piano, une voix par main, avec des accords) ; pas d'instruments transpositeurs autres qu'à l'octave. Pas encore de pédale de piano ni de notes qui passent d'une main à l'autre.
 - Trémolo à une note seulement ; le trémolo à deux notes (cas « trille sol–fa# ») viendra avec `add_ornament`.
 - Ligature simple : par temps, et par groupe pour les n-olets.
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
