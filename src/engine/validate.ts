@@ -1,0 +1,89 @@
+/**
+ * Whole-score consistency checks, run after every tool call. A problem here is an engine bug,
+ * never a mistake of the model.
+ */
+import { isMeasureFull, onsets } from './measure'
+import { dottedLength, measureLength } from './model/duration'
+import { add, compare, equals, frac, mul, ZERO } from './model/fraction'
+import type { Event, Score } from './model/types'
+
+export function validateScore(score: Score): string[] {
+  const problems: string[] = []
+  const ids = new Map<string, number>()
+  const count = (id: string) => ids.set(id, (ids.get(id) ?? 0) + 1)
+
+  for (const staff of score.staves) {
+    count(staff.id)
+    if (staff.measures.length !== score.measures.length) {
+      problems.push(`${staff.id} has ${staff.measures.length} measures, the score ${score.measures.length}`)
+    }
+    const eventIds = new Set<string>()
+    staff.measures.forEach((measure, index) => {
+      count(measure.id)
+      const info = score.measures[index]
+      if (!info) return
+      if (!isMeasureFull(measure.events, info.time)) problems.push(`${staff.id} m${index + 1} is not full`)
+      const starts = onsets(measure.events)
+      const valid = [...starts, measureLength(info.time)]
+      for (const dynamic of measure.dynamics) {
+        count(dynamic.id)
+        if (!valid.some((onset) => equals(onset, dynamic.offset))) problems.push(`${dynamic.id} is not on an onset`)
+      }
+      // Tuplets: contiguous groups inside one measure that add up to `actual` equal units.
+      const groups = new Map<string, Event[]>()
+      measure.events.forEach((event) => {
+        count(event.id)
+        eventIds.add(event.id)
+        if (event.kind === 'note') event.heads.forEach((head) => count(head.id))
+        if (event.tuplet) groups.set(event.tuplet.id, [...(groups.get(event.tuplet.id) ?? []), event])
+      })
+      for (const [id, group] of groups) {
+        const first = measure.events.indexOf(group[0])
+        if (measure.events.slice(first, first + group.length).some((event) => event.tuplet?.id !== id)) {
+          problems.push(`tuplet ${id} is not contiguous in ${staff.id} m${index + 1}`)
+        }
+        const lengths = group.map((event) => dottedLength(event.value, event.dots))
+        const written = lengths.reduce(add, ZERO)
+        const unit = lengths.reduce((min, length) => (compare(length, min) < 0 ? length : min))
+        if (!equals(written, mul(unit, frac(group[0].tuplet!.actual)))) problems.push(`tuplet ${id} is incomplete`)
+      }
+    })
+    for (const measure of staff.measures) {
+      for (const event of measure.events) {
+        if (
+          event.kind === 'note' &&
+          event.ornament?.type === 'trill' &&
+          event.ornament.lineEnd &&
+          !eventIds.has(event.ornament.lineEnd)
+        ) {
+          problems.push(`trill line of ${event.id} ends on a missing event`)
+        }
+      }
+    }
+    for (const spanner of score.spanners.filter((s) => s.staffId === staff.id)) {
+      count(spanner.id)
+      if (spanner.kind === 'slur' && (!eventIds.has(spanner.start) || !eventIds.has(spanner.end))) {
+        problems.push(`slur ${spanner.id} refers to a missing event`)
+      }
+      if (spanner.kind === 'hairpin') {
+        for (const anchor of [spanner.start, spanner.end]) {
+          const measure = staff.measures[anchor.measure]
+          const info = score.measures[anchor.measure]
+          if (!measure || !info) {
+            problems.push(`hairpin ${spanner.id} refers to a missing measure`)
+            continue
+          }
+          const valid = [...onsets(measure.events), measureLength(info.time)]
+          if (!valid.some((onset) => equals(onset, anchor.offset)))
+            problems.push(`hairpin ${spanner.id} is not on an onset`)
+        }
+      }
+    }
+  }
+  const staffIds = new Set(score.staves.map((staff) => staff.id))
+  for (const spanner of score.spanners) {
+    if (!staffIds.has(spanner.staffId)) problems.push(`spanner ${spanner.id} refers to a missing staff`)
+  }
+  for (const [id, n] of ids) if (n > 1) problems.push(`id ${id} is used ${n} times`)
+  return problems
+}

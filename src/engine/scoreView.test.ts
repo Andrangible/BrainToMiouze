@@ -3,7 +3,8 @@ import { createEmptyScore } from './empty'
 import { buildTestScore } from './fixtures/testScore'
 import { addStaff } from './ops/addStaff'
 import { setKeyTime } from './ops/setKeyTime'
-import { keyName, scoreView } from './scoreView'
+import { keyName, lastWrittenMeasure, scoreView, viewRange } from './scoreView'
+import { ensureMeasureCount } from './ops/timeline'
 
 describe('scoreView', () => {
   it('describes an empty score', () => {
@@ -38,5 +39,15 @@ describe('scoreView', () => {
     for (const staff of score.staves) staff.measures.push(staff.measures[0], staff.measures[0])
     setKeyTime(score, { key: { tonic: 'G', mode: 'major' } })
     expect(scoreView(score)).toContain('Key and time: m1–2: G major (+1), 4/4; m3: C minor (-3), 3/4')
+  })
+
+  it('limits long scores to the last measures and the focus', () => {
+    const score = createEmptyScore()
+    addStaff(score, { instrument: 'flute' })
+    expect(viewRange(score)).toEqual({ from: 1, to: 1 })
+    ensureMeasureCount(score, 40)
+    expect(viewRange(score)).toEqual({ from: 25, to: 40 })
+    expect(viewRange(score, { from: 3, to: 4 })).toEqual({ from: 3, to: 40 })
+    expect(lastWrittenMeasure(score.staves[0])).toBe(0)
   })
 })

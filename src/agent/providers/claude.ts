@@ -122,6 +122,12 @@ export class ClaudeProvider implements LLMProvider {
       toolCalls,
       stopReason: STOP_REASONS[response.stop_reason ?? ''] ?? 'other',
       raw: response.content,
+      usage: {
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
+        cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
+      },
     }
   }
 }

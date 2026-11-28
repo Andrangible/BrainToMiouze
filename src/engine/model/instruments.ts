@@ -7,8 +7,12 @@ export interface Instrument {
   /** English name for MusicXML `<instrument-name>`. */
   englishName: string
   clef: Clef
-  /** Sounding range, in scientific pitch notation. */
+  /** Absolute sounding range, in scientific pitch notation: outside it, a warning "out of range". */
   range: { low: string; high: string }
+  /** Comfortable sounding range: outside it (but in range), a warning "extreme register". */
+  comfortable: { low: string; high: string }
+  /** Position in the orchestral score order (woodwinds, then strings), used to place new staves. */
+  order: number
   /** Default register for unspecified octaves (sounding). */
   center: string
   /** Written pitch = sounding pitch + this many octaves (double bass: 1). */
@@ -25,7 +29,9 @@ export const INSTRUMENTS = {
     abbreviation: 'Fl.',
     englishName: 'Flute',
     clef: 'treble',
-    range: { low: 'C4', high: 'C7' },
+    range: { low: 'C4', high: 'D7' },
+    comfortable: { low: 'C4', high: 'A6' },
+    order: 10,
     center: 'C5',
     writtenOctaveShift: 0,
     sound: 'wind.flutes.flute',
@@ -37,6 +43,8 @@ export const INSTRUMENTS = {
     englishName: 'Oboe',
     clef: 'treble',
     range: { low: 'Bb3', high: 'A6' },
+    comfortable: { low: 'C4', high: 'E6' },
+    order: 20,
     center: 'A4',
     writtenOctaveShift: 0,
     sound: 'wind.reed.oboe',
@@ -48,6 +56,8 @@ export const INSTRUMENTS = {
     englishName: 'Bassoon',
     clef: 'bass',
     range: { low: 'Bb1', high: 'Eb5' },
+    comfortable: { low: 'Bb1', high: 'C5' },
+    order: 40,
     center: 'C3',
     writtenOctaveShift: 0,
     sound: 'wind.reed.bassoon',
@@ -59,6 +69,8 @@ export const INSTRUMENTS = {
     englishName: 'Violins',
     clef: 'treble',
     range: { low: 'G3', high: 'E7' },
+    comfortable: { low: 'G3', high: 'A6' },
+    order: 60,
     center: 'A4',
     writtenOctaveShift: 0,
     sound: 'strings.violin',
@@ -70,6 +82,8 @@ export const INSTRUMENTS = {
     englishName: 'Violas',
     clef: 'alto',
     range: { low: 'C3', high: 'E6' },
+    comfortable: { low: 'C3', high: 'C6' },
+    order: 70,
     center: 'C4',
     writtenOctaveShift: 0,
     sound: 'strings.viola',
@@ -81,6 +95,8 @@ export const INSTRUMENTS = {
     englishName: 'Cellos',
     clef: 'bass',
     range: { low: 'C2', high: 'A5' },
+    comfortable: { low: 'C2', high: 'E5' },
+    order: 80,
     center: 'C3',
     writtenOctaveShift: 0,
     sound: 'strings.cello',
@@ -92,6 +108,8 @@ export const INSTRUMENTS = {
     englishName: 'Contrabasses',
     clef: 'bass',
     range: { low: 'E1', high: 'G4' },
+    comfortable: { low: 'E1', high: 'D4' },
+    order: 90,
     center: 'C2',
     writtenOctaveShift: 1,
     sound: 'strings.contrabass',

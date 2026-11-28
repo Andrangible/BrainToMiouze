@@ -117,6 +117,7 @@ const FINISH_REASONS: Partial<Record<string, StopReason>> = {
 }
 
 interface ChatResponse {
+  usage?: { prompt_tokens?: number; completion_tokens?: number }
   choices?: {
     finish_reason?: string
     message?: {
@@ -281,7 +282,15 @@ export class OpenAICompatibleProvider implements LLMProvider {
         : {}),
     }
     const stopReason = toolCalls.length > 0 ? 'tool_use' : (FINISH_REASONS[choice?.finish_reason ?? ''] ?? 'other')
-    return { text: stripThoughts(message.content ?? ''), toolCalls, stopReason, raw }
+    const usage = parsed.usage
+      ? {
+          inputTokens: parsed.usage.prompt_tokens ?? 0,
+          outputTokens: parsed.usage.completion_tokens ?? 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        }
+      : undefined
+    return { text: stripThoughts(message.content ?? ''), toolCalls, stopReason, raw, usage }
   }
 
   /** Model ids offered by the provider (Gemini's "models/" prefix removed). */

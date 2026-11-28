@@ -28,7 +28,20 @@ describe('runCommand', () => {
     expect(score.staves[0].measures[0].events[0].kind).toBe('rest')
     // The request carried the score view, the command and the tools.
     const first = provider.requests[0]
-    expect(first.tools.map((t) => t.name)).toEqual(['add_staff', 'set_key_time', 'insert_notes', 'insert_pattern'])
+    expect(first.tools.map((t) => t.name)).toEqual([
+      'add_staff',
+      'set_key_time',
+      'insert_notes',
+      'insert_pattern',
+      'transpose',
+      'double',
+      'add_articulation',
+      'add_ornament',
+      'add_dynamic',
+      'delete',
+      'get_score_view',
+      'ask_user',
+    ])
     expect(first.messages[0]).toMatchObject({ role: 'user' })
     expect(first.messages[0].role === 'user' && first.messages[0].text).toMatch(
       /p1 m1: R \|[\s\S]*Command: Flûte : do5 en ronde$/,
@@ -145,5 +158,75 @@ describe('runCommand', () => {
     })
     expect(seen).toEqual(['insert_notes'])
     expect(outcome).toMatchObject({ status: 'failed', failure: 'aborted', summary: 'Commande interrompue.' })
+  })
+
+  it('asks the user and passes the answer back to the model', async () => {
+    const asked: string[][] = []
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'ask_user', input: { question: 'Quel style ?', choices: ['Valse', 'Marche'] } }] },
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'Valse écrite.' },
+    ])
+    const outcome = await runCommand({
+      score: scoreWithFlute(),
+      command: 'Fais quelque chose de joli',
+      provider,
+      askUser: async (question, choices) => {
+        asked.push([question, ...choices])
+        return 'Valse'
+      },
+    })
+    expect(asked).toEqual([['Quel style ?', 'Valse', 'Marche']])
+    expect(outcome).toMatchObject({ status: 'done', questions: [{ question: 'Quel style ?', answer: 'Valse' }] })
+    const toolMessage = provider.requests[1].messages.at(-1)
+    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toBe('The user answered: "Valse"')
+  })
+
+  it('tells the model when nobody can answer, and checks the choices', async () => {
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'ask_user', input: { question: 'Seul choix ?', choices: ['A'] } }] },
+      { toolCalls: [{ name: 'ask_user', input: { question: 'Quel style ?', choices: ['Valse', 'Marche'] } }] },
+      { text: 'Quel style voulez-vous : valse ou marche ?' },
+    ])
+    const outcome = await runCommand({ score: scoreWithFlute(), command: 'Fais quelque chose de joli', provider })
+    expect(outcome.calls.map((c) => c.ok)).toEqual([false, true])
+    expect(outcome.calls[1].result).toMatch(/^No answer/)
+    expect(outcome.questions).toEqual([{ question: 'Quel style ?', choices: ['Valse', 'Marche'], answer: undefined }])
+  })
+
+  it('returns the detailed view as text and sums token usage', async () => {
+    const usage = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 }
+    const provider = {
+      label: 'x',
+      calls: 0,
+      async send() {
+        this.calls += 1
+        return this.calls === 1
+          ? {
+              text: '',
+              toolCalls: [{ id: 'c1', name: 'get_score_view', input: { from: 1, to: 1 } }],
+              stopReason: 'tool_use' as const,
+              usage,
+            }
+          : { text: 'Lu.', toolCalls: [], stopReason: 'end' as const, usage }
+      },
+    }
+    const outcome = await runCommand({ score: scoreWithFlute(), command: 'Lis la mesure 1', provider })
+    expect(outcome.calls[0].result).toMatch(/^Score "Sans titre"[\s\S]*p1 m1: R#e\d+ \|$/)
+    expect(outcome.usage).toEqual({ inputTokens: 200, outputTokens: 20, cacheReadTokens: 100, cacheWriteTokens: 0 })
+  })
+
+  it('marks undone commands in the context', async () => {
+    const provider = new ScriptedProvider([{ text: 'Ok.' }])
+    await runCommand({
+      score: scoreWithFlute(),
+      command: 'x',
+      provider,
+      history: [{ command: 'Transpose tout', summary: 'Transposé.', status: 'undone' }],
+    })
+    expect(provider.requests[0].messages[1]).toMatchObject({
+      role: 'assistant',
+      text: '(Undone by the user, no longer in the score: Transposé.)',
+    })
   })
 })

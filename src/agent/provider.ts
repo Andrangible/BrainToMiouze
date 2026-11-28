@@ -45,11 +45,33 @@ export interface ProviderRequest {
 
 export type StopReason = 'end' | 'tool_use' | 'max_tokens' | 'refusal' | 'other'
 
+export interface TokenUsage {
+  inputTokens: number
+  outputTokens: number
+  /** Prompt tokens read from the provider's cache (cheaper). */
+  cacheReadTokens: number
+  /** Prompt tokens written to the provider's cache. */
+  cacheWriteTokens: number
+}
+
+export const EMPTY_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+
+export function addUsage(a: TokenUsage, b: TokenUsage | undefined): TokenUsage {
+  if (!b) return a
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+  }
+}
+
 export interface ProviderResponse {
   text: string
   toolCalls: ToolCall[]
   stopReason: StopReason
   raw?: unknown
+  usage?: TokenUsage
 }
 
 export interface LLMProvider {

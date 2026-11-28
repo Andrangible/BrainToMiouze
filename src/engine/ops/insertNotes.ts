@@ -125,7 +125,8 @@ export function extendTrillLines(staff: Staff, placed: Event[]): void {
   for (const event of placed) {
     if (event.kind !== 'note' || event.ornament?.type !== 'trill') continue
     let index = flat.indexOf(event)
-    while (index >= 0 && index < flat.length - 1) {
+    if (index < 0) continue
+    while (index < flat.length - 1) {
       const current = flat[index]
       const next = flat[index + 1]
       if (current.kind !== 'note' || next.kind !== 'note') break

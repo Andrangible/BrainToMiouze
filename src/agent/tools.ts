@@ -8,8 +8,15 @@ import type { OpResult } from '../engine/ops/errors'
 import { insertNotes } from '../engine/ops/insertNotes'
 import { insertPattern, PATTERNS, RHYTHMS } from '../engine/ops/insertPattern'
 import { setKeyTime } from '../engine/ops/setKeyTime'
+import { addArticulation } from '../engine/ops/addArticulation'
+import { addDynamic, DYNAMIC_MARKS } from '../engine/ops/addDynamic'
+import { addOrnament } from '../engine/ops/addOrnament'
+import { deleteSelection } from '../engine/ops/delete'
+import { double } from '../engine/ops/double'
+import { transpose } from '../engine/ops/transpose'
 import { INSTRUMENTS } from '../engine/model/instruments'
-import type { Score } from '../engine/model/types'
+import type { DynamicMark, Score } from '../engine/model/types'
+import { scoreView } from '../engine/scoreView'
 import { sanitizeSchema, type JsonSchema, type ToolSpec } from './provider'
 
 const INSTRUMENT_KEYS = Object.keys(INSTRUMENTS) as [string, ...string[]]
@@ -110,11 +117,118 @@ const insertPatternInput = z.strictObject({
     ),
 })
 
+const selectionInput = z
+  .strictObject({
+    notes: z
+      .array(z.string())
+      .optional()
+      .describe('Note or rest ids, from the current selection or from get_score_view'),
+    staff: z.string().optional().describe('Staff id; omit for every staff'),
+    measures: z
+      .strictObject({ from: z.int(), to: z.int() })
+      .optional()
+      .describe('1-based inclusive measure range; omit for the whole score'),
+  })
+  .describe('What to act on: note ids, or a staff and/or a measure range. {} means the whole score')
+
+const DYNAMICS = DYNAMIC_MARKS as unknown as [DynamicMark, ...DynamicMark[]]
+
+const transposeInput = z.strictObject({
+  selection: selectionInput,
+  interval: z
+    .string()
+    .describe(
+      'Interval: "3m" minor third up, "-3M" major third down, "2M", "4P", "5P", "8P" octave up, "-8P" octave down',
+    ),
+  key: z
+    .boolean()
+    .optional()
+    .describe('Transpose the key signature too. Default: yes when the whole score is selected'),
+})
+
+const doubleInput = z.strictObject({
+  selection: selectionInput.describe('Notes of ONE staff to copy: a staff and measures, or note ids'),
+  target: staffRef.describe('Staff that plays the copy; add it first with add_staff if it does not exist'),
+  octaves: z.int().optional().describe('1 = an octave higher, -1 = an octave lower, 0 = same pitch (default)'),
+})
+
+const articulationInput = z.strictObject({
+  selection: selectionInput,
+  articulation: z
+    .enum(['staccato', 'staccatissimo', 'accent', 'marcato', 'tenuto', 'slur'])
+    .describe('slur = liaison (phrasing slur). A tie between equal notes is written with insert_notes'),
+  slur_groups: z
+    .enum(['selection', 'tuplet', 'beat', 'measure'])
+    .optional()
+    .describe('Slurs only: one slur per run of notes in the selection (default), per tuplet, per beat or per measure'),
+  remove: z.boolean().optional().describe('true to remove the articulation or slurs instead'),
+})
+
+const ornamentInput = z.strictObject({
+  selection: selectionInput,
+  ornament: z
+    .enum(['trill', 'mordent', 'inverted_mordent', 'turn', 'tremolo', 'none'])
+    .describe('none removes ornaments and tremolos. On tied notes, a trill lasts until the end of the tie'),
+  auxiliary: z
+    .string()
+    .optional()
+    .describe(
+      'Trill only: the upper note when it is not the one given by the key, e.g. "A5" (natural) on G5 in C minor',
+    ),
+  strokes: z.int().optional().describe('Tremolo only: 1 to 3 strokes (default 3)'),
+})
+
+const dynamicInput = z.strictObject({
+  staff: z.string().describe('Staff id, or "all" for every staff'),
+  measure: z.int().describe('1-based measure of the dynamic, or of the start of the hairpin'),
+  beat: z.number().optional().describe('1-based beat (default 1); must be where a note or rest starts'),
+  mark: z
+    .enum(DYNAMICS)
+    .optional()
+    .describe('Dynamic at this position: p = piano, f = forte, mf, mp, pp, ff, sfz, fp…'),
+  hairpin: z
+    .strictObject({
+      type: z.enum(['crescendo', 'diminuendo']),
+      end_measure: z.int().describe('1-based measure where the hairpin ends'),
+      end_beat: z.number().optional().describe('Beat where it ends (default 1)'),
+      end_mark: z
+        .enum(DYNAMICS)
+        .optional()
+        .describe('Dynamic reached at the end, e.g. "f" for "crescendo jusqu\'à forte"'),
+    })
+    .optional(),
+})
+
+const deleteInput = z.strictObject({
+  selection: selectionInput,
+  what: z
+    .enum(['notes', 'measures', 'staff'])
+    .optional()
+    .describe(
+      'notes (default): erase the notes, leaving rests; measures: remove the measures from every staff; staff: remove the staff',
+    ),
+})
+
+const scoreViewInput = z.strictObject({
+  from: z.int().optional().describe('First measure (default 1)'),
+  to: z.int().optional().describe('Last measure (default: the last one)'),
+})
+
+export const askUserInput = z.strictObject({
+  question: z.string().describe('Short question, in the language of the command'),
+  choices: z.array(z.string()).describe('2 to 4 short answers the user can pick'),
+})
+
+/** What a tool gives back: an engine result, or text for the model (read tools). */
+export type ToolOutput = OpResult & { raw?: boolean }
+
 export interface ToolDefinition<S extends z.ZodType = z.ZodType> {
   name: string
   description: string
   schema: S
-  run(score: Score, input: z.infer<S>): OpResult
+  /** Read-only tools do not change the score. */
+  readOnly?: boolean
+  run(score: Score, input: z.infer<S>): ToolOutput
 }
 
 function defineTool<S extends z.ZodType>(tool: ToolDefinition<S>): ToolDefinition {
@@ -125,8 +239,8 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'add_staff',
     description:
-      'Add a staff (one instrument) at the bottom of the score. Call it for every instrument the user asks for, ' +
-      'in score order (woodwinds before strings). Returns the new staff id.',
+      'Add a staff (one instrument). It is placed in orchestral score order automatically. Call it once per ' +
+      'instrument the user asks for. Returns the new staff id.',
     schema: addStaffInput,
     run: (score, input) => addStaff(score, input),
   }),
@@ -159,7 +273,94 @@ export const TOOLS: ToolDefinition[] = [
     schema: insertPatternInput,
     run: (score, input) => insertPattern(score, input),
   }),
+  defineTool({
+    name: 'transpose',
+    description:
+      'Transpose notes by an interval ("monte d\'une tierce", "transpose tout un ton plus bas"). With the whole score ' +
+      'selected, the key signature is transposed too.',
+    schema: transposeInput,
+    run: (score, input) => transpose(score, input),
+  }),
+  defineTool({
+    name: 'double',
+    description:
+      'Copy the notes of one staff to another staff at the same positions, optionally octaves apart ("les altos ' +
+      'doublent les violoncelles à l\'octave"). Dynamics, slurs and articulations are copied too.',
+    schema: doubleInput,
+    run: (score, input) => double(score, input),
+  }),
+  defineTool({
+    name: 'add_articulation',
+    description:
+      'Add or remove an articulation (staccato, accent, tenuto…) on the selected notes, or slurs ("lie chaque groupe de triolets").',
+    schema: articulationInput,
+    run: (score, input) =>
+      addArticulation(score, {
+        selection: input.selection,
+        articulation: input.articulation,
+        slurGroups: input.slur_groups,
+        remove: input.remove,
+      }),
+  }),
+  defineTool({
+    name: 'add_ornament',
+    description:
+      'Put an ornament on the selected notes: trill, mordent, inverted mordent, turn, or a single-note tremolo. ' +
+      'A trill always alternates with the note above.',
+    schema: ornamentInput,
+    run: (score, input) => addOrnament(score, input),
+  }),
+  defineTool({
+    name: 'add_dynamic',
+    description:
+      'Write a dynamic (p, f, mf…) and/or a hairpin (crescendo, diminuendo) with the dynamic it reaches. "piano" or ' +
+      '"forte" in a command is usually a dynamic, not an instrument.',
+    schema: dynamicInput,
+    run: (score, input) =>
+      addDynamic(score, {
+        staff: input.staff,
+        measure: input.measure,
+        beat: input.beat,
+        mark: input.mark,
+        hairpin: input.hairpin
+          ? {
+              type: input.hairpin.type,
+              endMeasure: input.hairpin.end_measure,
+              endBeat: input.hairpin.end_beat,
+              endMark: input.hairpin.end_mark,
+            }
+          : undefined,
+      }),
+  }),
+  defineTool({
+    name: 'delete',
+    description:
+      'Erase notes (they become rests, with their dynamics and slurs), remove whole measures, or remove a staff ("efface la mesure 3").',
+    schema: deleteInput,
+    run: (score, input) => deleteSelection(score, input),
+  }),
+  defineTool({
+    name: 'get_score_view',
+    description: 'Read a range of measures in detail, with the note ids, when the view in the message is not enough.',
+    schema: scoreViewInput,
+    readOnly: true,
+    run: (score, input) => ({
+      changedIds: [],
+      warnings: [],
+      raw: true,
+      summary: scoreView(score, { from: input.from, to: input.to, withIds: true }),
+    }),
+  }),
 ]
+
+/** ask_user is answered by the person, not by the engine: the agent loop handles it. */
+export const ASK_USER_TOOL = {
+  name: 'ask_user',
+  description:
+    'Ask the user a short question with 2 to 4 choices. Only when a default would be risky or the request is too vague ' +
+    'to act on; otherwise choose a sensible default and say so in the summary.',
+  schema: askUserInput,
+}
 
 export function findTool(name: string): ToolDefinition | undefined {
   return TOOLS.find((tool) => tool.name === name)
@@ -167,7 +368,7 @@ export function findTool(name: string): ToolDefinition | undefined {
 
 /** Tool specs for providers: JSON Schema generated from Zod, reduced to widely supported keywords. */
 export function toolSpecs(): ToolSpec[] {
-  return TOOLS.map((tool) => ({
+  return [...TOOLS, ASK_USER_TOOL].map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: sanitizeSchema(z.toJSONSchema(tool.schema)) as JsonSchema,

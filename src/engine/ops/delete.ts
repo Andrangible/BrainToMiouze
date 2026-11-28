@@ -1,0 +1,134 @@
+import { newId } from '../model/ids'
+import type { Event, Id, Score } from '../model/types'
+import { EngineError, type OpResult } from './errors'
+import { describeSelection, resolveSelection, type SelectionInput } from './selection'
+import { findStaff } from './staves'
+import { dropReferences, fullMeasureRest } from './timeline'
+
+export type DeleteWhat = 'notes' | 'measures' | 'staff'
+
+export interface DeleteParams {
+  selection: SelectionInput
+  /**
+   * notes (default): the selected notes become rests, with their dynamics, hairpins and slurs;
+   * measures: the measures are removed from every staff; staff: the selected staff is removed.
+   */
+  what?: DeleteWhat
+}
+
+/** A measure made only of plain rests becomes a whole-measure rest. */
+function collapse(score: Score, events: Event[]): Event[] {
+  return events.every((event) => event.kind === 'rest' && !event.tuplet) ? [fullMeasureRest(score)] : events
+}
+
+function deleteNotes(score: Score, params: DeleteParams): OpResult {
+  const selection = resolveSelection(score, params.selection)
+  const removed = new Set<Id>()
+  const changed: string[] = []
+  if (selection.byNotes) {
+    for (const { staff, measure, event, head } of selection.events) {
+      const staffMeasure = staff.measures[measure]
+      if (event.kind === 'rest') continue
+      if (head && event.heads.length > 1) {
+        // One head of a chord: the rest of the chord stays.
+        event.heads = event.heads.filter((h) => h.id !== head.id)
+        continue
+      }
+      const rest: Event = {
+        kind: 'rest',
+        id: newId(score, 'e'),
+        value: event.value,
+        dots: event.dots,
+        ...(event.tuplet ? { tuplet: event.tuplet } : {}),
+      }
+      staffMeasure.events = staffMeasure.events.map((other) => (other === event ? rest : other))
+      removed.add(event.id)
+      changed.push(rest.id)
+    }
+    for (const { staff, measure } of selection.events) {
+      staff.measures[measure].events = collapse(score, staff.measures[measure].events)
+    }
+    for (const staff of selection.staves) dropReferences(score, staff, removed)
+  } else {
+    for (const staff of selection.staves) {
+      for (let index = selection.from; index <= selection.to; index++) {
+        const measure = staff.measures[index]
+        measure.events.forEach((event) => removed.add(event.id))
+        measure.events = [fullMeasureRest(score)]
+        measure.dynamics = []
+        changed.push(measure.events[0].id)
+      }
+      dropReferences(score, staff, removed)
+      score.spanners = score.spanners.filter(
+        (spanner) =>
+          spanner.kind !== 'hairpin' ||
+          spanner.staffId !== staff.id ||
+          ((spanner.start.measure < selection.from || spanner.start.measure > selection.to) &&
+            (spanner.end.measure < selection.from || spanner.end.measure > selection.to)),
+      )
+    }
+  }
+  return { changedIds: changed, warnings: [], summary: `Erased ${describeSelection(selection)}` }
+}
+
+function deleteMeasures(score: Score, params: DeleteParams): OpResult {
+  if (params.selection.notes?.length || params.selection.staff) {
+    throw new EngineError(
+      'Removing measures applies to every staff: give only a measure range (or erase the notes instead)',
+    )
+  }
+  const selection = resolveSelection(score, params.selection)
+  const count = selection.to - selection.from + 1
+  const firstRemoved = structuredClone(score.measures[selection.from])
+  const removed = new Set<Id>()
+  for (const staff of score.staves) {
+    staff.measures
+      .slice(selection.from, selection.to + 1)
+      .forEach((measure) => measure.events.forEach((event) => removed.add(event.id)))
+    staff.measures.splice(selection.from, count)
+  }
+  score.measures.splice(selection.from, count)
+  score.spanners = score.spanners.filter(
+    (spanner) =>
+      spanner.kind !== 'hairpin' ||
+      ((spanner.start.measure < selection.from || spanner.start.measure > selection.to) &&
+        (spanner.end.measure < selection.from || spanner.end.measure > selection.to)),
+  )
+  for (const spanner of score.spanners) {
+    if (spanner.kind !== 'hairpin') continue
+    if (spanner.start.measure > selection.to)
+      spanner.start = { ...spanner.start, measure: spanner.start.measure - count }
+    if (spanner.end.measure > selection.to) spanner.end = { ...spanner.end, measure: spanner.end.measure - count }
+  }
+  for (const staff of score.staves) dropReferences(score, staff, removed)
+  if (score.measures.length === 0) {
+    // A score keeps at least one measure, with the key and time of the first removed one.
+    score.measures.push(firstRemoved)
+    for (const staff of score.staves)
+      staff.measures.push({ id: newId(score, 'm'), events: [fullMeasureRest(score)], dynamics: [] })
+  }
+  return {
+    changedIds: [],
+    warnings: [],
+    summary: `Removed measures ${selection.from + 1}–${selection.to + 1} from every staff`,
+  }
+}
+
+function deleteStaff(score: Score, params: DeleteParams): OpResult {
+  if (!params.selection.staff) throw new EngineError('Give the staff to remove')
+  const staff = findStaff(score, params.selection.staff)
+  score.staves = score.staves.filter((other) => other !== staff)
+  score.spanners = score.spanners.filter((spanner) => spanner.staffId !== staff.id)
+  return { changedIds: [], warnings: [], summary: `Removed staff ${staff.id} "${staff.name}"` }
+}
+
+export function deleteSelection(score: Score, params: DeleteParams): OpResult {
+  switch (params.what ?? 'notes') {
+    case 'notes':
+      return deleteNotes(score, params)
+    case 'measures':
+      return deleteMeasures(score, params)
+    case 'staff':
+      return deleteStaff(score, params)
+  }
+}

@@ -67,7 +67,7 @@ function splitPart(score: Score, template: Event, value: Event['value'], first: 
 }
 
 /** Removes slurs and trill lines that point to events which no longer exist. */
-function dropReferences(score: Score, staff: Staff, removed: Set<Id>): void {
+export function dropReferences(score: Score, staff: Staff, removed: Set<Id>): void {
   if (removed.size === 0) return
   score.spanners = score.spanners.filter(
     (spanner) => spanner.kind !== 'slur' || (!removed.has(spanner.start) && !removed.has(spanner.end)),

@@ -2,9 +2,13 @@
  * Compact text view of the score for the LLM: what exists and where. Pitches use the same
  * notation as the tools (scientific pitch, C4 = middle C), not ABC letters, to avoid conversions.
  */
+import { onsets } from './measure'
+import { measureLength } from './model/duration'
+import { equals, type Fraction } from './model/fraction'
 import { getInstrument } from './model/instruments'
+import { keyName } from './model/key'
 import { formatPitch } from './model/pitch'
-import type { Event, KeySignature, Score } from './model/types'
+import type { Event, Score, Staff } from './model/types'
 
 const DURATION: Record<Event['value'], string> = {
   whole: 'w',
@@ -15,18 +19,13 @@ const DURATION: Record<Event['value'], string> = {
   '32nd': 't',
 }
 
-const MAJOR = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
-const MINOR = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#']
-
-export function keyName(key: KeySignature): string {
-  const tonic = (key.mode === 'major' ? MAJOR : MINOR)[key.fifths + 7]
-  return `${tonic} ${key.mode} (${key.fifths > 0 ? '+' : ''}${key.fifths})`
-}
+export { keyName }
 
 export const VIEW_LEGEND =
   'Notation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), "." dotted, ' +
   '"~" tied to the next note, "<C4 E4>q" chord, "r" rest, "R" whole-measure rest, "3[...]" triplet ' +
-  '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks.'
+  '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks, ' +
+  '"(" and ")" slur start and end, "!p!" dynamic, "!<(!" … "!<)!" crescendo hairpin, "!>(!" … "!>)!" diminuendo.'
 
 function eventText(event: Event, withIds: boolean): string {
   const id = withIds ? `#${event.kind === 'note' && event.heads.length === 1 ? event.heads[0].id : event.id}` : ''
@@ -49,22 +48,60 @@ function eventText(event: Event, withIds: boolean): string {
   return `${body}${DURATION[event.value]}${'.'.repeat(event.dots)}${tie}${trill}${marks}${id}`
 }
 
-function measureText(events: Event[], withIds: boolean): string {
+/** Dynamics and hairpin ends/starts at a position of a measure, as ABC-like decorations. */
+function marksAt(score: Score, staff: Staff, index: number, offset: Fraction): string {
+  const marks: string[] = []
+  const hairpins = score.spanners.filter((s) => s.kind === 'hairpin' && s.staffId === staff.id)
+  for (const h of hairpins) {
+    if (h.kind === 'hairpin' && h.end.measure === index && equals(h.end.offset, offset))
+      marks.push(h.type === 'crescendo' ? '!<)!' : '!>)!')
+  }
+  for (const dynamic of staff.measures[index].dynamics)
+    if (equals(dynamic.offset, offset)) marks.push(`!${dynamic.mark}!`)
+  for (const h of hairpins) {
+    if (h.kind === 'hairpin' && h.start.measure === index && equals(h.start.offset, offset))
+      marks.push(h.type === 'crescendo' ? '!<(!' : '!>(!')
+  }
+  return marks.join('')
+}
+
+function measureText(score: Score, staff: Staff, index: number, withIds: boolean): string {
+  const events = staff.measures[index].events
+  const starts = onsets(events)
+  const slurs = score.spanners.filter((s) => s.kind === 'slur' && s.staffId === staff.id)
+  const text = (event: Event, i: number) => {
+    const opens = slurs.filter((s) => s.kind === 'slur' && s.start === event.id).length
+    const closes = slurs.filter((s) => s.kind === 'slur' && s.end === event.id).length
+    return `${marksAt(score, staff, index, starts[i])}${'('.repeat(opens)}${eventText(event, withIds)}${')'.repeat(closes)}`
+  }
   const parts: string[] = []
   let i = 0
   while (i < events.length) {
     const tuplet = events[i].tuplet
     if (!tuplet) {
-      parts.push(eventText(events[i], withIds))
+      parts.push(text(events[i], i))
       i += 1
       continue
     }
     const group: string[] = []
-    while (i < events.length && events[i].tuplet?.id === tuplet.id) group.push(eventText(events[i++], withIds))
+    while (i < events.length && events[i].tuplet?.id === tuplet.id) {
+      group.push(text(events[i], i))
+      i += 1
+    }
     const label = tuplet.actual === 3 && tuplet.normal === 2 ? '3' : `${tuplet.actual}:${tuplet.normal}`
     parts.push(`${label}[${group.join(' ')}]`)
   }
+  const end = marksAt(score, staff, index, measureLength(score.measures[index].time))
+  if (end) parts.push(end)
   return parts.join(' ')
+}
+
+/** 1-based number of the last measure with notes on this staff, or 0. */
+export function lastWrittenMeasure(staff: Staff): number {
+  for (let index = staff.measures.length - 1; index >= 0; index--) {
+    if (staff.measures[index].events.some((event) => event.kind === 'note')) return index + 1
+  }
+  return 0
 }
 
 export interface ScoreViewOptions {
@@ -108,8 +145,11 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
   lines.push('Staves (top to bottom):')
   for (const staff of score.staves) {
     const instrument = getInstrument(staff.instrument)
+    const last = lastWrittenMeasure(staff)
     lines.push(
-      `  ${staff.id} "${staff.name}": ${staff.instrument}, ${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high}, central register ${instrument.center}`,
+      `  ${staff.id} "${staff.name}": ${staff.instrument}, ${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
+        `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${instrument.center}, ` +
+        (last ? `last written measure ${last}` : 'no notes yet'),
     )
   }
   lines.push(VIEW_LEGEND)
@@ -117,8 +157,18 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
   for (const staff of score.staves) {
     const measures = staff.measures
       .slice(from - 1, to)
-      .map((measure, offset) => `m${from + offset}: ${measureText(measure.events, options.withIds ?? false)}`)
+      .map(
+        (_, offset) => `m${from + offset}: ${measureText(score, staff, from - 1 + offset, options.withIds ?? false)}`,
+      )
     lines.push(`${staff.id} ${measures.join(' | ')} |`)
   }
   return lines.join('\n')
+}
+
+/** Measures to show the model: everything up to 24 measures, else the last 16 and the focus range. */
+export function viewRange(score: Score, focus?: { from: number; to: number }): { from: number; to: number } {
+  const total = score.measures.length
+  if (total <= 24) return { from: 1, to: total }
+  const from = Math.min(total - 15, focus?.from ?? total)
+  return { from: Math.max(1, from), to: total }
 }

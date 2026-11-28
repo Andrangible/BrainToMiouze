@@ -4,15 +4,33 @@
  */
 import { EngineError } from '../engine/ops/errors'
 import type { Score } from '../engine/model/types'
-import { scoreView } from '../engine/scoreView'
+import { scoreView, viewRange } from '../engine/scoreView'
+import { validateScore } from '../engine/validate'
 import { SYSTEM_PROMPT, userMessage } from './prompt'
-import { type AgentMessage, type LLMProvider, ProviderError, type ToolCall, type ToolResult } from './provider'
-import { findTool, toolSpecs } from './tools'
+import {
+  addUsage,
+  type AgentMessage,
+  EMPTY_USAGE,
+  type LLMProvider,
+  ProviderError,
+  type TokenUsage,
+  type ToolCall,
+  type ToolResult,
+} from './provider'
+import { ASK_USER_TOOL, findTool, toolSpecs } from './tools'
 
 export interface HistoryEntry {
   command: string
   summary: string
-  status: 'done' | 'failed'
+  /** undone: the command was applied, then undone by the user. */
+  status: 'done' | 'failed' | 'undone'
+}
+
+export interface AskedQuestion {
+  question: string
+  choices: string[]
+  /** The user's answer, or undefined when nobody answered (scripts). */
+  answer?: string
 }
 
 export interface ToolCallLog {
@@ -36,6 +54,10 @@ export interface CommandOutcome {
   warnings: string[]
   calls: ToolCallLog[]
   turns: number
+  /** Questions asked with ask_user during the command. */
+  questions: AskedQuestion[]
+  /** Tokens used by all the requests of the command. */
+  usage: TokenUsage
 }
 
 export interface RunCommandOptions {
@@ -46,6 +68,10 @@ export interface RunCommandOptions {
   history?: HistoryEntry[]
   /** Description of the current selection, if any. */
   selection?: string
+  /** Measures to include in the view of long scores (the selection, usually). */
+  focus?: { from: number; to: number }
+  /** Asks the person a question (ask_user); undefined when nobody can answer (scripts). */
+  askUser?: (question: string, choices: string[]) => Promise<string | undefined>
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
@@ -61,7 +87,12 @@ function historyMessages(history: HistoryEntry[]): AgentMessage[] {
     { role: 'user', text: `Command: ${entry.command}` },
     {
       role: 'assistant',
-      text: entry.status === 'done' ? entry.summary : `(Command failed and was not applied: ${entry.summary})`,
+      text:
+        entry.status === 'done'
+          ? entry.summary
+          : entry.status === 'undone'
+            ? `(Undone by the user, no longer in the score: ${entry.summary})`
+            : `(Command failed and was not applied: ${entry.summary})`,
       toolCalls: [],
     },
   ])
@@ -92,12 +123,17 @@ function execute(
   const attempt = structuredClone(draft)
   try {
     const outcome = tool.run(attempt, parsed.data)
+    if (!tool.readOnly) {
+      const problems = validateScore(attempt)
+      if (problems.length > 0)
+        return fail(`internal engine error, the change was not applied: ${problems.slice(0, 3).join('; ')}`)
+    }
     return {
-      score: attempt,
+      score: tool.readOnly ? draft : attempt,
       result: {
         callId: call.id,
         name: call.name,
-        content: formatResult(outcome.summary, outcome.warnings),
+        content: outcome.raw ? outcome.summary : formatResult(outcome.summary, outcome.warnings),
         isError: false,
       },
       changedIds: outcome.changedIds,
@@ -109,6 +145,23 @@ function execute(
   }
 }
 
+/** ask_user: the person answers (UI), or the model learns that nobody can answer (scripts). */
+async function ask(call: ToolCall, options: RunCommandOptions, questions: AskedQuestion[]): Promise<ToolResult> {
+  const parsed = ASK_USER_TOOL.schema.safeParse(call.input)
+  if (!parsed.success || parsed.data.choices.length < 2 || parsed.data.choices.length > 4) {
+    return { callId: call.id, name: call.name, content: 'Error: give a question and 2 to 4 choices', isError: true }
+  }
+  const { question, choices } = parsed.data
+  const answer = options.askUser ? await options.askUser(question, choices) : undefined
+  questions.push({ question, choices, answer })
+  const content =
+    answer === undefined
+      ? 'No answer: the user cannot answer now. Do not change the score further for this question; finish with a ' +
+        'short message that asks the question or presents your proposal explicitly as a proposal.'
+      : `The user answered: "${answer}"`
+  return { callId: call.id, name: call.name, content, isError: false }
+}
+
 export async function runCommand(options: RunCommandOptions): Promise<CommandOutcome> {
   const { provider, command } = options
   const maxTurns = options.maxTurns ?? 12
@@ -117,11 +170,20 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   const tools = toolSpecs()
   const messages: AgentMessage[] = [
     ...historyMessages(options.history ?? []),
-    { role: 'user', text: userMessage({ view: scoreView(draft), command, selection: options.selection }) },
+    {
+      role: 'user',
+      text: userMessage({
+        view: scoreView(draft, viewRange(draft, options.focus)),
+        command,
+        selection: options.selection,
+      }),
+    },
   ]
   const calls: ToolCallLog[] = []
   const changedIds = new Set<string>()
   const warnings = new Set<string>()
+  const questions: AskedQuestion[] = []
+  let usage = EMPTY_USAGE
   let failures = 0
 
   const failed = (failure: FailureKind, summary: string, turns: number): CommandOutcome => ({
@@ -133,6 +195,8 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     warnings: [...warnings],
     calls,
     turns,
+    questions,
+    usage,
   })
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -144,6 +208,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
       const message = error instanceof ProviderError || error instanceof Error ? error.message : String(error)
       return failed('provider', `Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
     }
+    usage = addUsage(usage, response.usage)
     if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
     if (response.stopReason === 'refusal') return failed('refusal', 'Le modèle a refusé cette demande.', turn)
     messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
@@ -159,12 +224,22 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         warnings: [...warnings],
         calls,
         turns: turn,
+        questions,
+        usage,
       }
     }
 
     const results: ToolResult[] = []
     let lastError = ''
     for (const call of response.toolCalls) {
+      if (call.name === ASK_USER_TOOL.name) {
+        const result = await ask(call, options, questions)
+        results.push(result)
+        const log = { name: call.name, input: call.input, ok: !result.isError, result: result.content }
+        calls.push(log)
+        options.onToolCall?.(log)
+        continue
+      }
       const outcome = execute(draft, call)
       draft = outcome.score
       results.push(outcome.result)

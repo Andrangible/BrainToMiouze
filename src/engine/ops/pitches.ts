@@ -57,22 +57,35 @@ export function centerMidi(staff: Staff): number {
   return midiNumber(parsePitch(getInstrument(staff.instrument).center))
 }
 
-/** Warnings for written notes outside the instrument range (sounding pitch). */
+/**
+ * Warnings for notes outside the instrument range ("out of range") or outside its comfortable
+ * register ("extreme register"), at sounding pitch.
+ */
 export function rangeWarnings(staff: Staff, events: Event[]): string[] {
   const instrument = getInstrument(staff.instrument)
-  const low = midiNumber(parsePitch(instrument.range.low))
-  const high = midiNumber(parsePitch(instrument.range.high))
+  const midi = (name: string) => midiNumber(parsePitch(name))
+  const [low, high] = [midi(instrument.range.low), midi(instrument.range.high)]
+  const [comfortLow, comfortHigh] = [midi(instrument.comfortable.low), midi(instrument.comfortable.high)]
   const outside = new Set<string>()
+  const extreme = new Set<string>()
   for (const event of events) {
     if (event.kind !== 'note') continue
     for (const head of event.heads) {
-      const midi = midiNumber(head.pitch)
-      if (midi < low || midi > high) outside.add(formatPitch(head.pitch))
+      const value = midiNumber(head.pitch)
+      if (value < low || value > high) outside.add(formatPitch(head.pitch))
+      else if (value < comfortLow || value > comfortHigh) extreme.add(formatPitch(head.pitch))
     }
   }
-  return outside.size === 0
-    ? []
-    : [
-        `${staff.name}: ${[...outside].join(', ')} outside the usual range (${instrument.range.low}–${instrument.range.high})`,
-      ]
+  const warnings: string[] = []
+  if (outside.size > 0) {
+    warnings.push(
+      `${staff.name}: ${[...outside].join(', ')} out of range (${instrument.range.low}–${instrument.range.high}): not playable`,
+    )
+  }
+  if (extreme.size > 0) {
+    warnings.push(
+      `${staff.name}: ${[...extreme].join(', ')} in the extreme register (comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}): difficult, check with the player`,
+    )
+  }
+  return warnings
 }

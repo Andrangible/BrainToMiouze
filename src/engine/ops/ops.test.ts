@@ -232,8 +232,10 @@ describe('insertNotes', () => {
       /Invalid pitch/,
     )
     expect(() => insertNotes(score, { staff: 'p1', measure: 1, notes: [{ duration: 'whole' }] })).toThrow(/no pitch/)
-    const result = insertNotes(score, { staff: 'p1', measure: 1, notes: [{ pitch: 'D7', duration: 'whole' }] })
-    expect(result.warnings[0]).toMatch(/D7 outside the usual range \(C4–C7\)/)
+    const extreme = insertNotes(score, { staff: 'p1', measure: 1, notes: [{ pitch: 'C7', duration: 'whole' }] })
+    expect(extreme.warnings).toEqual([expect.stringMatching(/C7 in the extreme register \(comfortable C4–A6\)/)])
+    const outside = insertNotes(score, { staff: 'p1', measure: 1, notes: [{ pitch: 'E7', duration: 'whole' }] })
+    expect(outside.warnings).toEqual([expect.stringMatching(/E7 out of range \(C4–D7\): not playable/)])
   })
 })
 

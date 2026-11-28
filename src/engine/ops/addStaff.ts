@@ -11,23 +11,33 @@ export interface AddStaffParams {
   name?: string
 }
 
-/** Adds a staff at the bottom of the score, filled with whole-measure rests. */
+/**
+ * Adds a staff in orchestral score order (woodwinds, then strings; after staves of the same
+ * instrument), filled with whole-measure rests. A repeated name gets a number ("Violons 2").
+ */
 export function addStaff(score: Score, params: AddStaffParams): OpResult & { staff: Staff } {
   const instrument = getInstrument(params.instrument)
+  const baseName = params.name?.trim() || instrument.name
+  let name = baseName
+  for (let n = 2; score.staves.some((staff) => staff.name === name); n++) name = `${baseName} ${n}`
   const staff: Staff = {
     id: newId(score, 'p'),
     instrument: params.instrument,
-    name: params.name?.trim() || instrument.name,
+    name,
     abbreviation: instrument.abbreviation,
     clef: instrument.clef,
     measures: [],
   }
   staff.measures = score.measures.map(() => emptyMeasure(score))
-  score.staves.push(staff)
+  const index = score.staves.findIndex((other) => getInstrument(other.instrument).order > instrument.order)
+  if (index === -1) score.staves.push(staff)
+  else score.staves.splice(index, 0, staff)
+  const position = score.staves.indexOf(staff)
+  const neighbour = position > 0 ? `below ${score.staves[position - 1].id}` : 'at the top'
   return {
     staff,
     changedIds: [staff.id],
     warnings: [],
-    summary: `Added staff ${staff.id} "${staff.name}" (${params.instrument}, ${staff.clef} clef)`,
+    summary: `Added staff ${staff.id} "${staff.name}" (${params.instrument}, ${staff.clef} clef), ${neighbour} in score order`,
   }
 }
