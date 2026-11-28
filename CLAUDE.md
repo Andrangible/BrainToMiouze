@@ -414,7 +414,7 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 **Prochaine session**
 
-1. Valider le J4 sur téléphone, sur le site publié : installer l'application (« Ajouter à l'écran d'accueil »), dicter quelques commandes, écouter, exporter vers MuseScore, sélectionner au doigt, puis rouvrir hors ligne.
+1. Valider le J4 sur téléphone, sur le site publié (premier essai d'André, Android : son et export fonctionnent ; sélection au doigt et zoom corrigés ensuite : `pinch-zoom` rétabli, tolérance de 24 px autour des notes au doigt, partition dessinée plus grande sous 600 px de large) : installer l'application (« Ajouter à l'écran d'accueil »), dicter quelques commandes, écouter, exporter vers MuseScore, sélectionner au doigt, puis rouvrir hors ligne.
 2. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. L'application est en ligne et fonctionne (https://andrangible.github.io/BrainToMiouze/) ; reste à essayer la voix sur téléphone. Elle se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
 3. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173.
 
@@ -530,6 +530,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - MuseScore 4.6 ignore `<accidental-mark>` à l'import : la note auxiliaire d'une trille hors tonalité (bécarre au-dessus du « tr ») n'y apparaît pas et n'y est pas jouée. Verovio l'affiche. L'agent devra le signaler dans son résumé au J3.
 - Ambitus à deux niveaux : hors de l'ambitus absolu, « out of range » ; hors du registre confortable, « extreme register » (flûte C4–A6, d'où l'avertissement pour do7, commande 14).
 - La sélection se fait par clic ou toucher sur une note, ou sur des mesures d'une portée (Maj ou glisser pour étendre) ; un glisser surtout vertical fait défiler la partition au lieu de sélectionner.
+- Export sur téléphone : Chrome sous Android ne partage pas les fichiers `.musicxml` (Web Share n'accepte qu'images, audio, vidéo, PDF, texte…) ; le fichier est téléchargé et l'application dit de l'ouvrir depuis l'app Fichiers avec MuseScore. Le partage direct ne marche que là où le navigateur l'accepte (Safari sous iOS, à vérifier).
 - Écoute : sons General MIDI (FluidR3) téléchargés à la première écoute, puis gardés hors ligne ; pas de soufflets ni d'ornements joués (trilles comprises), tempo fixe ♩ = 90, pas de suivi visuel de la lecture.
 - Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.

@@ -39,7 +39,13 @@
     onStopPlay,
   }: Props = $props()
 
-  /** On a phone, the file goes to the share sheet (to open it in MuseScore); elsewhere it is downloaded. */
+  let exportNotice = $state<string | undefined>()
+
+  /**
+   * On a phone, the file goes to the share sheet (to open it in MuseScore); elsewhere it is downloaded.
+   * Chrome on Android only shares some file types (images, audio, video, PDF, text…), not .musicxml:
+   * the file is then downloaded, and the phone is told where to find it.
+   */
   async function exportMusicXml(): Promise<void> {
     const name = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'partition'}.musicxml`
     const type = 'application/vnd.recordare.musicxml+xml'
@@ -60,6 +66,10 @@
     link.download = name
     link.click()
     URL.revokeObjectURL(url)
+    if (touch) {
+      exportNotice = `${name} est dans les Téléchargements : ouvrez-le depuis l’app Fichiers avec MuseScore.`
+      setTimeout(() => (exportNotice = undefined), 8000)
+    }
   }
 </script>
 
@@ -93,12 +103,28 @@
         ■ {playState === 'loading' ? 'Chargement des sons…' : 'Arrêter l’écoute'}
       </button>
     {/if}
-    {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
+
     <button type="button" onclick={exportMusicXml} disabled={!musicXml}>Exporter MusicXML</button>
   </div>
+  {#if playError || exportNotice}
+    <div class="notices">
+      {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
+      {#if exportNotice}<span class="export-notice" role="status" data-testid="export-notice">{exportNotice}</span>{/if}
+    </div>
+  {/if}
 </header>
 
 <style>
+  .notices {
+    flex-basis: 100%;
+  }
+
+  .export-notice {
+    font-size: 0.85rem;
+    color: var(--muted);
+    white-space: normal;
+  }
+
   .play-error {
     color: var(--danger);
     font-size: 0.85rem;

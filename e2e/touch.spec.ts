@@ -49,3 +49,32 @@ test.describe('on a phone', () => {
       .toEqual(['Sans-titre.musicxml'])
   })
 })
+
+const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
+
+test.describe('on an Android phone', () => {
+  test.use(pixel)
+
+  test('a finger selects a note even a little off, and the score can still be pinch-zoomed', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Partition de test' }).click()
+    const score = page.getByTestId('score')
+    await expect(score).toHaveCSS('touch-action', 'pan-y pinch-zoom')
+    const head = score.locator('g.note .notehead').first()
+    await head.waitFor({ timeout: 30_000 })
+    const box = (await head.boundingBox())!
+    // 18 pixels to the right of the note head: within reach of a finger, not of a mouse.
+    await page.touchscreen.tap(box.x + box.width + 18, box.y + box.height / 2)
+    await expect(page.getByTestId('selection')).toContainText('Flûte, mesure 1 : G5, ronde')
+  })
+
+  test('without file sharing, the export is downloaded and the phone says where it is', async ({ page }) => {
+    await page.addInitScript(() => Object.assign(navigator, { canShare: () => false }))
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Partition de test' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Exporter MusicXML' }).click()
+    expect((await download).suggestedFilename()).toMatch(/\.musicxml$/)
+    await expect(page.getByTestId('export-notice')).toContainText('Téléchargements')
+  })
+})
