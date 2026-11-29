@@ -3,7 +3,7 @@
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
   import { TRIGGERS } from '../audio/anticipate'
-  import { DEFAULT_RECORDING, DEFAULT_VOICE, settingsFor, type StoredSettings } from './settings'
+  import { DEFAULT_RECORDING, DEFAULT_VOICE, sendMode, settingsFor, type StoredSettings } from './settings'
 
   interface Props {
     open: boolean
@@ -34,7 +34,9 @@
   $effect(() => {
     if (open && !dialog.open) {
       draft = structuredClone($state.snapshot(stored))
+      draft.sendMode = sendMode(draft)
       draft.voice = { ...DEFAULT_VOICE, ...draft.voice }
+      delete draft.voice.autoSend
       draft.recording = { ...DEFAULT_RECORDING, ...draft.recording }
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
@@ -159,13 +161,24 @@
       Les clés restent dans ce navigateur et partent directement vers le fournisseur, sans passer par un serveur.
     </p>
 
+    <h3>Envoi</h3>
+    <label class="field">
+      Mode d’envoi
+      <select bind:value={draft.sendMode} data-testid="send-mode-setting">
+        <option value="auto">Automatique</option>
+        <option value="manual">Manuel</option>
+      </select>
+    </label>
+    <p class="help">
+      Automatique : la commande dictée part à la fin de la phrase, et un enregistrement de musique s’arrête après un
+      silence. Manuel : rien ne part avant « Envoyer » (une nouvelle dictée s’ajoute au texte), et un enregistrement ne
+      s’arrête que sur « Terminer » ou à l’envoi de la commande. Le bouton « Auto / Manuel » de la barre de commande
+      bascule aussi.
+    </p>
+
     <h3>Voix</h3>
     {#if draft.voice}
       {#if speechInput}
-        <label class="check">
-          <input type="checkbox" bind:checked={draft.voice.autoSend} />
-          Envoyer la commande dictée à la fin de la phrase
-        </label>
         <p class="help">
           Le bouton micro de la barre de commande écoute une phrase. La reconnaissance vocale du navigateur envoie le
           son à Google (Chrome, Edge) ou à Apple (Safari).
@@ -197,7 +210,7 @@
         Métronome pendant l’enregistrement (avec des écouteurs)
       </label>
       <label class="field">
-        Fin après un silence de
+        Fin après un silence de (mode automatique)
         <select bind:value={draft.recording.endSilence}>
           {#each [1.5, 2, 3, 4] as seconds (seconds)}
             <option value={seconds}>{String(seconds).replace('.', ',')} s</option>
@@ -231,7 +244,7 @@
             </p>
           </div>
           <label class="field">
-            Fin de la musique après un silence de
+            Fin de la musique après un silence de (mode automatique)
             <select bind:value={draft.recording.relaySilence}>
               {#each [0.8, 1.2, 1.5, 2] as seconds (seconds)}
                 <option value={seconds}>{String(seconds).replace('.', ',')} s</option>

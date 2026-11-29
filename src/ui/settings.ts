@@ -10,6 +10,18 @@ export interface StoredSettings {
   byKind: Partial<Record<ProviderKind, ProviderSettings>>
   voice?: VoiceSettings
   recording?: RecordingSettings
+  /** Absent in settings saved before the mode existed: see `sendMode`. */
+  sendMode?: SendMode
+}
+
+/**
+ * auto: a dictated command is sent at the end of the phrase, a recording ends after a silence.
+ * manual: nothing leaves before « Envoyer » (command) or « Terminer » (recording).
+ */
+export type SendMode = 'auto' | 'manual'
+
+export function sendMode(stored: StoredSettings): SendMode {
+  return stored.sendMode ?? (stored.voice?.autoSend === false ? 'manual' : 'auto')
 }
 
 /** Recording music into the microphone (audio captures). */
@@ -48,11 +60,11 @@ export function recordingSettings(stored: StoredSettings): RecordingSettings {
 export interface VoiceSettings {
   /** Read the agent's summaries and questions aloud. */
   speakReplies: boolean
-  /** Send a dictated command at the end of the phrase, after a short pause to correct it. */
-  autoSend: boolean
+  /** Replaced by `sendMode` (false: manual); only read from older settings. */
+  autoSend?: boolean
 }
 
-export const DEFAULT_VOICE: VoiceSettings = { speakReplies: false, autoSend: true }
+export const DEFAULT_VOICE: VoiceSettings = { speakReplies: false }
 
 export function voiceSettings(stored: StoredSettings): VoiceSettings {
   return { ...DEFAULT_VOICE, ...stored.voice }

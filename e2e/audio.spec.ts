@@ -79,6 +79,46 @@ test('a recording can be cancelled, and nothing is kept', async ({ page }) => {
   await expect(items(page)).toHaveCount(0)
 })
 
+test('manual mode: recordings wait for « Terminer » or « Envoyer », the command for « Envoyer »', async ({ page }) => {
+  test.setTimeout(120_000)
+  await fakeSpeech(page)
+  await page.goto('/?provider=scripted&player=fake')
+  await openTestScore(page)
+  await page.getByTestId('send-mode').click()
+  await expect(page.getByTestId('send-mode')).toHaveText('Manuel')
+  const recording = page.getByTestId('recording')
+
+  // Music first (⏺): the take goes on after the motif, and « Envoyer » ends it before sending the command.
+  const first = AUDIO_CORPUS.find((entry) => entry.id === 'A1')!
+  await page.getByRole('button', { name: 'Enregistrer de la musique' }).click()
+  await expect(recording).toContainText('puis « Terminer »')
+  await page.waitForTimeout(7000)
+  await expect(recording).toHaveAttribute('data-phase', 'recording')
+  await send(page, first.command)
+  await expect(page.getByTestId('history-pending')).toHaveCount(0, { timeout: 60_000 })
+  await expect(items(page).first()).toContainText(/c1 : \d+ notes/)
+  await expect(items(page).last()).toContainText(first.reference!.summary)
+  await expect(items(page).last()).not.toContainText('✗')
+
+  // Relay: the music goes on until « Terminer », then the rest of the dictation stays in the bar.
+  const before = 'transcris ceci'
+  const after = 'à la main gauche du piano mesure 7'
+  await page.evaluate((phrases) => (window as unknown as VoiceWindow).__phrases.push(...phrases), [before, after])
+  await page.getByRole('button', { name: 'Dicter une commande' }).click()
+  await expect(recording).toHaveAttribute('data-phase', 'recording')
+  await page.waitForTimeout(7000)
+  await expect(recording).toHaveAttribute('data-phase', 'recording')
+  await page.getByRole('button', { name: 'Terminer' }).click()
+  const command = `${before} ${PLAYED_MARK} ${after}`
+  await expect(page.getByRole('textbox', { name: 'Commande' })).toHaveValue(command, { timeout: 30_000 })
+  await page.waitForTimeout(2000)
+  const count = await items(page).count()
+  await expect(page.getByTestId('history-pending')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(items(page)).toHaveCount(count + 1, { timeout: 60_000 })
+  await expect(items(page).last()).toContainText(command)
+})
+
 const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 
 test.describe('on an Android phone', () => {
