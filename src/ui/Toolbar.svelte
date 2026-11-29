@@ -28,6 +28,9 @@
     notice?: { text: string; error: boolean }
     onPlay: () => void
     onStopPlay: () => void
+    /** A take was recorded in this project: its sound can be downloaded from the menu. */
+    lastSound?: string
+    onDownloadSound?: () => void
   }
 
   let {
@@ -53,6 +56,8 @@
     notice,
     onPlay,
     onStopPlay,
+    lastSound,
+    onDownloadSound,
   }: Props = $props()
 
   let menuOpen = $state(false)
@@ -230,6 +235,11 @@
           <button type="button" role="menuitem" class="secondary" onclick={onSaveProject} disabled={busy}>
             Enregistrer le projet
           </button>
+          {#if lastSound}
+            <button type="button" role="menuitem" class="secondary" onclick={onDownloadSound}>
+              Dernier enregistrement (WAV, {lastSound})
+            </button>
+          {/if}
           <hr />
           <button type="button" role="menuitem" class="secondary" onclick={onNewScore} disabled={busy}>
             Nouvelle partition

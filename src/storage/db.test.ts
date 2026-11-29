@@ -10,8 +10,11 @@ import {
   listProjects,
   loadCurrentProject,
   loadProject,
+  loadSounds,
   saveProject,
+  saveSound,
   setCurrentProjectId,
+  SOUNDS_PER_PROJECT,
 } from './db'
 
 /** Writes a version 1 database, as the app did before projects: one session under "current". */
@@ -87,5 +90,47 @@ describe('projects in IndexedDB', () => {
     expect(await listProjects(undefined)).toEqual([])
     expect(await saveProject('x', newSession(), undefined)).toBe(false)
     expect(await loadCurrentProject(undefined)).toBeUndefined()
+  })
+})
+
+describe('sounds of the captures', () => {
+  const wav = (n: number) => new Uint8Array([82, 73, 70, 70, n])
+
+  it('keeps the takes of a project, the most recent first, and only the last 20', async () => {
+    const factory = new IDBFactory()
+    await saveProject('a', newSession(), factory)
+    expect(await saveSound('a', 1, 'c1', wav(1), factory)).toBe(true)
+    await saveSound('b', 1, 'c1', wav(9), factory)
+    for (let entry = 2; entry <= 22; entry++) await saveSound('a', entry, `c${entry}`, wav(entry), factory)
+    const sounds = await loadSounds('a', factory)
+    expect(sounds).toHaveLength(SOUNDS_PER_PROJECT)
+    expect(sounds[0]).toMatchObject({ key: '22:c22', entryId: 22, captureId: 'c22' })
+    expect([...sounds[0].wav]).toEqual([82, 73, 70, 70, 22])
+    expect(sounds.some((sound) => sound.key === '1:c1')).toBe(false)
+    expect(await loadSounds('b', factory)).toHaveLength(1)
+  })
+
+  it('deletes the sounds with their project, and keeps them through the upgrade from version 2', async () => {
+    const factory = new IDBFactory()
+    // A version 2 database, as the projects branch wrote it, without the sounds store.
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open('braintomiouze', 2)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('projects', { keyPath: 'id' })
+        request.result.createObjectStore('meta')
+      }
+      request.onsuccess = () => {
+        request.result.close()
+        resolve()
+      }
+      request.onerror = () => reject(request.error)
+    })
+    expect(await saveProject('a', newSession(), factory)).toBe(true)
+    await saveSound('a', 1, 'c1', wav(1), factory)
+    await saveSound('b', 1, 'c1', wav(2), factory)
+    await deleteProject('a', factory)
+    expect(await loadSounds('a', factory)).toEqual([])
+    expect(await loadSounds('b', factory)).toHaveLength(1)
+    expect(await listProjects(factory)).toEqual([])
   })
 })

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { devices, expect, type Page, test } from '@playwright/test'
 import { AUDIO_CORPUS } from '../src/corpus/audio'
 import { openTestScore } from './helpers'
 
@@ -63,4 +64,30 @@ test('a recording can be cancelled, and nothing is kept', async ({ page }) => {
   await page.getByRole('button', { name: 'Abandonner' }).click()
   await expect(page.getByTestId('record-notice')).toContainText('Enregistrement annulé')
   await expect(items(page)).toHaveCount(0)
+})
+
+const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
+
+test.describe('on an Android phone', () => {
+  test.use(pixel)
+
+  test('the sound of a take is kept with the project, after a reload too', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto('/?provider=scripted')
+    await openTestScore(page)
+    await page.getByRole('button', { name: 'Enregistrer de la musique' }).click()
+    await expect(items(page).last()).toContainText(/c1 : \d+ notes/, { timeout: 60_000 })
+    await page.reload()
+    // The history link and the menu entry come back from IndexedDB.
+    await expect(items(page).last().getByRole('link', { name: 'Son (WAV)' })).toBeVisible()
+    await page.getByRole('button', { name: 'Plus d’actions' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'Dernier enregistrement (WAV, c1)' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('enregistrement-c1.wav')
+    const bytes = readFileSync((await file.path())!)
+    expect(bytes.subarray(0, 4).toString()).toBe('RIFF')
+    expect(bytes.length).toBeGreaterThan(44 + 22050)
+    await expect(page.getByTestId('export-notice')).toContainText('enregistrement-c1.wav est dans les Téléchargements')
+  })
 })
