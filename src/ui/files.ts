@@ -36,9 +36,26 @@ export async function saveFile(
 }
 
 /**
- * Types offered by the file picker. Phones get no filter: Android greys out files whose type it does
- * not know (.btm, often .mxl), and the content is recognized anyway.
+ * MIME types of the files BrainToMiouze opens. Android knows no .btm or .mxl extension: cloud drives
+ * often describe them as binary (octet-stream), so that type is accepted too; the content is
+ * recognized anyway (openBytes). No image type: Chrome would then offer the camera.
  */
-export function openAccept(): string | undefined {
-  return isTouch() ? undefined : '.btm,.musicxml,.xml,.mxl,application/json,application/vnd.recordare.musicxml+xml'
+export const OPEN_MIME_TYPES = [
+  'application/json',
+  'application/xml',
+  'text/xml',
+  'application/vnd.recordare.musicxml+xml',
+  'application/vnd.recordare.musicxml',
+  'application/zip',
+  'application/octet-stream',
+  'text/plain',
+]
+
+/**
+ * Types offered by the file picker. Phones get MIME types only, so that Android offers the document
+ * picker and the installed cloud drives (OneDrive, Drive…) rather than the camera; computers also get
+ * the extensions.
+ */
+export function openAccept(touch = isTouch()): string {
+  return (touch ? OPEN_MIME_TYPES : ['.btm', '.musicxml', '.xml', '.mxl', ...OPEN_MIME_TYPES]).join(',')
 }

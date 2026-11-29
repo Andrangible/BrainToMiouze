@@ -19,6 +19,7 @@
   import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
   import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
+  import { openedForSharedFile, takeSharedFile } from './project/shared'
   import { describe, locate } from './engine/query'
   import {
     canRedo,
@@ -139,13 +140,21 @@
   })
 
   onMount(() => {
-    // Reopen the project that was open last time in this browser.
-    void loadCurrentProject().then((saved) => {
+    // Reopen the project that was open last time in this browser, then a file shared to the app
+    // (OneDrive, Drive… → Partager → BrainToMiouze), which opens as a new project.
+    void loadCurrentProject().then(async (saved) => {
       if (saved && session.entries.length === 0 && session.score.staves.length === 0) {
         session = saved.session
         projectId = saved.id
         void loadProjectSounds(saved.id)
       }
+      if (!openedForSharedFile(location.href)) return
+      const url = new URL(location.href)
+      url.searchParams.delete('shared')
+      history.replaceState(history.state, '', url)
+      const file = await takeSharedFile(new URL(import.meta.env.BASE_URL, location.origin).href)
+      if (file) await openChosenFile(file)
+      else showNotice('Le fichier partagé n’a pas pu être reçu : ouvrez-le avec « Ouvrir un fichier… ».', true)
     })
   })
 
