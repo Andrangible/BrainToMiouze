@@ -310,7 +310,7 @@ export interface SessionCommandOptions {
   /** Records and transcribes what the user plays (record_audio). */
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app started recording because the command announced music to come. */
-  listening?: boolean
+  listening?: boolean | 'played'
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
 }

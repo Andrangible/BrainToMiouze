@@ -88,7 +88,7 @@ export interface RunCommandOptions {
    */
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app is already recording, because the command announced music (said to the model). */
-  listening?: boolean
+  listening?: boolean | 'played'
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number

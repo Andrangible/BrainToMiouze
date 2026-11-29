@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import { relayedCommand } from '../audio/anticipate'
   import type { SpeechInput } from '../speech/input'
   import type { RecordingView } from './pending'
 
@@ -32,6 +33,16 @@
     onRecord?: () => void
     onFinishRecording?: () => void
     onCancelRecording?: () => void
+    /**
+     * Relay: a dictated phrase that ends with an announcement of music ("transcris ceci") hands the
+     * microphone to the music, then the dictation goes on with the rest of the command.
+     */
+    relay?: {
+      /** The phrase so far ends with an announcement of music. */
+      triggers: (phrase: string) => boolean
+      /** Records the music; resolves when it has ended, with true when something was played. */
+      play: () => Promise<boolean>
+    }
   }
 
   let {
@@ -53,12 +64,20 @@
     onRecord,
     onFinishRecording,
     onCancelRecording,
+    relay,
   }: Props = $props()
   let text = $state('')
   let listening = $state(false)
   let sendingSoon = $state(false)
   let voiceNotice = $state<string | undefined>()
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Relay: the music is being played, or the dictation goes on after it. */
+  let relayPhase = $state<'music' | 'continuing' | undefined>()
+  let relayTimer: ReturnType<typeof setTimeout> | undefined
+  /** An announcement at the end of the phrase hands over once the words have not changed for this long. */
+  const RELAY_PAUSE_MS = 400
+  /** After the music, the command is complete if nothing more is said within this time. */
+  const RELAY_CONTINUE_MS = 3000
 
   const micDisabled = $derived((busy && !answering) || !!recording)
   const seconds = (value: number) =>
@@ -108,9 +127,19 @@
     listening = true
     speech.start({
       onInterim: (heard) => {
-        if (!answering) text = heard
+        if (answering || relayPhase) return
+        text = heard
+        // A pause right after "transcris ceci": the music comes now.
+        clearTimeout(relayTimer)
+        if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(heard), RELAY_PAUSE_MS)
       },
       onFinal: (heard) => {
+        clearTimeout(relayTimer)
+        if (relayPhase) return
+        if (!answering && relay?.triggers(heard)) {
+          void startRelay(heard)
+          return
+        }
         if (answering) {
           if (!onAnswer?.(heard))
             voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
@@ -130,8 +159,53 @@
     })
   }
 
+  /** Hands the microphone to the music, then back to the dictation for the rest of the command. */
+  async function startRelay(before: string): Promise<void> {
+    if (relayPhase || !relay || !speech) return
+    clearTimeout(relayTimer)
+    cancelAutoSend()
+    relayPhase = 'music'
+    text = relayedCommand(before, '')
+    speech.stop()
+    const played = await relay.play()
+    if (!played) {
+      relayPhase = undefined
+      text = before
+      return
+    }
+    relayPhase = 'continuing'
+    let after = ''
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      clearTimeout(silence)
+      relayPhase = undefined
+      listening = false
+      text = relayedCommand(before, after)
+      if (autoSend && !busy) send()
+    }
+    // Nothing more said: the command is complete as it is.
+    const silence = setTimeout(() => speech.stop(), RELAY_CONTINUE_MS)
+    listening = true
+    speech.start({
+      onInterim: (heard) => {
+        clearTimeout(silence)
+        after = heard
+        text = relayedCommand(before, heard)
+      },
+      onFinal: (heard) => {
+        clearTimeout(silence)
+        after = heard
+      },
+      onEnd: finish,
+      onError: finish,
+    })
+  }
+
   onDestroy(() => {
     clearTimeout(timer)
+    clearTimeout(relayTimer)
     speech?.stop()
   })
 </script>
@@ -156,7 +230,7 @@
       {/if}
     </div>
   {/if}
-  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || (answering && speech)}
+  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || relayPhase === 'continuing' || (answering && speech)}
     <div class="context">
       {#if selection}
         <span class="chip" data-testid="selection">
@@ -165,7 +239,11 @@
         </span>
       {/if}
       {#if notice}<span class="notice" role="status">{notice}</span>{/if}
-      {#if sendingSoon}
+      {#if relayPhase === 'continuing'}
+        <span class="hint" role="status" data-testid="relay-continue">
+          Continuez la commande… (sinon, elle part telle quelle)
+        </span>
+      {:else if sendingSoon}
         <span class="hint" role="status" data-testid="sending-soon">
           Envoi dans un instant : touchez le texte pour le corriger.
         </span>

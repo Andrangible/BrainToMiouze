@@ -1,7 +1,7 @@
 import type { LLMProvider } from '../agent/provider'
 import type { CaptureData, Score } from '../engine/model/types'
 import { newSession, recordCapture, runSessionCommand, type SessionEntry, type SessionState } from '../session/session'
-import { expectsRecording } from '../audio/anticipate'
+import { expectsRecording, PLAYED_MARK } from '../audio/anticipate'
 import type { CorpusCommand } from './commands'
 import { looksEnglish } from './language'
 
@@ -60,12 +60,14 @@ export async function runCorpus(
     const previous = state.score
     const selection = entry.selection?.(state.score)
     // As in the app: a command that announces music starts the recording, and the model is told.
-    const listening =
-      audio?.when === 'during' &&
-      expectsRecording(entry.command, {
-        hasSelection: !!selection,
-        justRecorded: state.entries.at(-1)?.kind === 'capture',
-      })
+    const listening: boolean | 'played' =
+      audio?.when === 'during' && entry.command.includes(PLAYED_MARK)
+        ? 'played'
+        : audio?.when === 'during' &&
+          expectsRecording(entry.command, {
+            hasSelection: !!selection,
+            justRecorded: state.entries.at(-1)?.kind === 'capture',
+          })
     state = await runSessionCommand(state, entry.command, {
       provider: () => provider,
       selection,

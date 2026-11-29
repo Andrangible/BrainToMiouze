@@ -5,7 +5,7 @@
   import { referenceProvider } from './agent/providers/scripted'
   import type { RecordRequest } from './agent/agent'
   import type { CaptureKind } from './audio/analyze'
-  import { expectsRecording } from './audio/anticipate'
+  import { endsWithTrigger, expectsRecording, PLAYED_MARK } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { ANALYSIS_RATE, resample } from './audio/resample'
@@ -309,8 +309,12 @@
     recordNotice = undefined
     commandSounds = []
     const before = session.entries.length
+    // Music played in the middle of the dictated command (relay): it is this command's recording.
+    const played = command.includes(PLAYED_MARK) ? relayed : undefined
+    relayed = undefined
     // "Insère ce motif…": listen right away, the agent will ask for this recording.
     if (
+      !played &&
       audioInput &&
       recordingPrefs.anticipate &&
       !localIntent(command) &&
@@ -322,8 +326,8 @@
       provider,
       selection: $state.snapshot(selection),
       askUser,
-      recordAudio: audioInput ? recordForAgent : undefined,
-      listening: !!anticipated,
+      recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,
+      listening: played ? 'played' : !!anticipated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return
@@ -349,7 +353,7 @@
   }
 
   /** Opens the microphone; the progress shows in the command bar. */
-  function startRecording(forAgent: boolean): RecordingHandle | undefined {
+  function startRecording(forAgent: boolean, endSilence?: number): RecordingHandle | undefined {
     if (!audioInput) return undefined
     speechOutput?.cancel()
     preloadTranscription()
@@ -358,7 +362,7 @@
     const handle = audioInput.start({
       countIn: prefs.countIn ? { qpm: DEFAULT_TEMPO, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
       metronome: prefs.countIn && prefs.metronome,
-      monitor: { endSilence: prefs.endSilence },
+      monitor: { endSilence: endSilence ?? prefs.endSilence },
       onProgress: (progress) => {
         if (!recording || recorder !== handle) return
         recording.phase = progress.phase
@@ -409,6 +413,33 @@
     if (!handle) return undefined
     if (recording) recording.forAgent = true
     const { data, wav, reason } = await finishRecording(handle, request.kind)
+    if (wav && data) commandSounds.push(wav)
+    if (reason) recordNotice = reason
+    return data
+  }
+
+  type Take = Awaited<ReturnType<typeof finishRecording>>
+  /** Music played in the middle of a dictated command (relay), transcribed while the dictation goes on. */
+  let relayed: Promise<Take> | undefined
+
+  /** Relay: records the music announced by the dictated phrase; true when something was played. */
+  async function playForRelay(): Promise<boolean> {
+    if (!audioInput || recorder || pending) return false
+    recordNotice = undefined
+    const handle = startRecording(true, recordingPrefs.relaySilence)
+    if (!handle) return false
+    const take = finishRecording(handle, 'auto')
+    relayed = take
+    if (await handle.done) return true
+    if (relayed === take) relayed = undefined
+    const { reason } = await take
+    if (reason) recordNotice = reason
+    return false
+  }
+
+  /** record_audio for a relayed command: the music was already played. */
+  async function takePlayed(take: Promise<Take>): Promise<CaptureData | undefined> {
+    const { data, wav, reason } = await take
     if (wav && data) commandSounds.push(wav)
     if (reason) recordNotice = reason
     return data
@@ -642,6 +673,16 @@
     onRecord={recordFirst}
     onFinishRecording={() => recorder?.finish()}
     onCancelRecording={() => recorder?.cancel()}
+    relay={audioInput && speechInput && recordingPrefs.relay
+      ? {
+          triggers: (phrase) =>
+            endsWithTrigger(phrase, {
+              hasSelection: !!selection,
+              justRecorded: session.entries.at(-1)?.kind === 'capture',
+            }),
+          play: playForRelay,
+        }
+      : undefined}
   />
 </div>
 

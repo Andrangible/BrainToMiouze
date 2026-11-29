@@ -61,8 +61,11 @@ export interface UserMessageParts {
   captures?: string
   command: string
   selection?: string
-  /** The app is recording: the command announced music, which the user is playing now. */
-  listening?: boolean
+  /**
+   * true: the app is recording, the command announced music that the user is playing now;
+   * "played": the user played it in the middle of the dictated command, where it says (musique jouée).
+   */
+  listening?: boolean | 'played'
 }
 
 /**
@@ -78,11 +81,15 @@ export const LANGUAGE_REMINDER =
 export const LISTENING_NOTE =
   'The microphone is recording now: the command announces music, and the user is playing it. Call record_audio to get it (the captures listed above were recorded before).'
 
+/** Told when the user played music in the middle of a dictated command (relay). */
+export const PLAYED_NOTE =
+  'The user played music in the middle of this command, where it says "(musique jouée)"; it was recorded. Call record_audio to get it (the captures listed above were recorded before).'
+
 export function userMessage({ view, captures, command, selection, listening }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
-  if (listening) parts.push(LISTENING_NOTE)
+  if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

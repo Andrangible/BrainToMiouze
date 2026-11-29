@@ -273,6 +273,26 @@ export const AUDIO_CORPUS: CorpusCommand[] = [
       ...othersUnchanged(score, previous, 'p226'),
     ],
   },
+  {
+    id: 'A7',
+    command: 'transcris ceci (musique jouée) à la main gauche du piano mesure 7',
+    expected:
+      'Dicté « transcris ceci », motif joué, puis « à la main gauche du piano mesure 7 » (relais) : le motif à la main gauche, m. 7',
+    milestone: 5,
+    audio: { fixture: 'piano-motif', when: 'during' },
+    reference: {
+      toolCalls: [
+        { name: 'record_audio', input: { kind: 'notes' } },
+        { name: 'insert_capture', input: { capture: 'c7', staff: 'p226', measure: 7, grid: 'auto', keep: 'both' } },
+      ],
+      summary: 'J’ai écrit le motif joué à la main gauche du piano, mesure 7.',
+    },
+    check: ({ score, previous, entry }) => [
+      ...recorded(entry),
+      ...expectNotes(score, 'p226', 7, 7, 'G:e Ab:e B:e C:e D:q Eb:q', 'piano left hand m7'),
+      ...othersUnchanged(score, previous, 'p226'),
+    ],
+  },
 ]
 
 /** The score the audio corpus starts from. */

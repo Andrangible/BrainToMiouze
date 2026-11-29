@@ -2,6 +2,7 @@
   import { CLAUDE_EFFORTS, CLAUDE_MODELS } from '../agent/providers/claude'
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
+  import { TRIGGERS } from '../audio/anticipate'
   import { DEFAULT_RECORDING, DEFAULT_VOICE, settingsFor, type StoredSettings } from './settings'
 
   interface Props {
@@ -207,6 +208,38 @@
         Le bouton ⏺ enregistre ce que vous jouez, chantez ou tapez ; la transcription se fait dans ce navigateur, le son
         n’est envoyé nulle part. Sans décompte, le tempo est estimé.
       </p>
+      {#if speechInput}
+        <label class="check">
+          <input type="checkbox" bind:checked={draft.recording.relay} />
+          Relais dictée ↔ musique : jouer au milieu d’une commande dictée
+        </label>
+        {#if draft.recording.relay}
+          <div class="help" data-testid="relay-help">
+            <p>
+              Dites la tournure, attendez « À vous : jouez », jouez, marquez une courte pause, puis continuez la
+              commande : « transcris ceci… [vous jouez] … à la main gauche mesure 18 ». Tournures qui déclenchent
+              l’enregistrement :
+            </p>
+            <ul class="triggers">
+              {#each TRIGGERS as trigger (trigger.label)}
+                <li>{trigger.label}</li>
+              {/each}
+            </ul>
+            <p>
+              Au milieu d’une phrase (« insère ce motif à la mesure 33 »), elles font écouter après l’envoi de la
+              commande.
+            </p>
+          </div>
+          <label class="field">
+            Fin de la musique après un silence de
+            <select bind:value={draft.recording.relaySilence}>
+              {#each [0.8, 1.2, 1.5, 2] as seconds (seconds)}
+                <option value={seconds}>{String(seconds).replace('.', ',')} s</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+      {/if}
     {:else}
       <p class="help">Ce navigateur ne peut pas enregistrer le micro.</p>
     {/if}
@@ -247,6 +280,15 @@
   h3 {
     margin: 4px 0 0;
     font-size: 1rem;
+  }
+
+  .triggers {
+    margin: 4px 0;
+    padding-left: 20px;
+  }
+
+  .help p {
+    margin: 0;
   }
 
   label.check {
