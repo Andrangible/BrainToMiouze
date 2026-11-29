@@ -15,6 +15,8 @@ export interface SynthOptions {
   seed?: number
   /** Silence added after the last note, in seconds (default 1). */
   tail?: number
+  /** A real room: low rumble (dBFS), mains hum at 50 Hz (dBFS), and knocks (pedal, bench) at these times. */
+  room?: { rumbleDb?: number; humDb?: number; knocks?: number[] }
 }
 
 function random(seed: number): () => number {
@@ -91,6 +93,31 @@ export function synthesize(capture: CaptureData, options: SynthOptions): Float32
     }
   })
 
+  const room = options.room
+  if (room) {
+    const rumble = 10 ** ((room.rumbleDb ?? -120) / 20)
+    const hum = 10 ** ((room.humDb ?? -120) / 20)
+    let low = 0
+    for (let i = 0; i < out.length; i++) {
+      const t = i / rate
+      // Low-passed noise (traffic, ventilation) and a hum with its first harmonics.
+      low += 0.02 * (rand() * 2 - 1 - low)
+      out[i] += rumble * 8 * low
+      out[i] +=
+        hum *
+        (Math.sin(2 * Math.PI * 50 * t) + 0.5 * Math.sin(2 * Math.PI * 100 * t) + 0.3 * Math.sin(2 * Math.PI * 150 * t))
+    }
+    for (const time of room.knocks ?? []) {
+      // A dull knock: a decaying low tone with some noise.
+      const start = Math.floor(time * rate)
+      for (let i = 0; i < 0.25 * rate && start + i < out.length; i++) {
+        const t = i / rate
+        const envelope = Math.exp(-t / 0.05)
+        out[start + i] +=
+          0.12 * envelope * (Math.sin(2 * Math.PI * 65 * t) + 0.4 * (rand() * 2 - 1) * Math.exp(-t / 0.01))
+      }
+    }
+  }
   const noise = 10 ** ((options.noiseDb ?? -60) / 20)
   let peak = 0
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]))

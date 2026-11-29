@@ -37,6 +37,15 @@ describe('analyzeRecording with Basic Pitch', { timeout: 120_000 }, () => {
     expectOnsets(played, capture)
   })
 
+  it('hears no notes in the noise of the room after the last note', async () => {
+    // Rumble and 50 Hz hum: Basic Pitch heard G1 notes there before the noise filter (29 Nov. 2026).
+    const played = performance('C4q E4q G4q C5q', { legato: 0.9 })
+    const samples = synthesize(played, { timbre: 'piano', tail: 3, room: { rumbleDb: -38, humDb: -48, knocks: [4.6] } })
+    const capture = await analyzeRecording({ samples, sampleRate: 22050 }, { kind: 'auto', transcriber })
+    expect(midis(capture)).toEqual([60, 64, 67, 72])
+    expect(capture.ignored).toBeGreaterThan(0)
+  })
+
   it('transcribes a sung melody without splitting held notes, from a 48 kHz recording', async () => {
     const played = performance('G4q A4e B4e C5q D5h B4q', { jitter: JITTER, legato: 0.95 })
     const capture = await heard(played, 'voice', 'auto', 48000)

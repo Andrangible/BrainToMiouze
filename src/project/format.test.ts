@@ -63,8 +63,10 @@ describe('project file and audio captures', () => {
         { midi: 67, start: 0.5, duration: 0.4, confidence: 0.9 },
         { midi: 69, start: 1, duration: 0.4, confidence: 0.6, alt: 68 },
       ],
+      ignored: 3,
     })
     expect(session.score.captures?.length).toBe(1)
+    expect(session.score.captures?.[0].ignored).toBe(3)
     const opened = parseProject(serializeProject(session, 'p')).session
     expect(opened).toEqual(session)
     expect(opened.entries[0]).toMatchObject({ kind: 'capture', captures: ['c1'] })

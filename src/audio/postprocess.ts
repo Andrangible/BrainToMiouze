@@ -1,7 +1,9 @@
 /**
- * Cleaning of the model's notes into capture notes: harmonics heard as notes are removed, a held
- * note split in pieces is joined again, a melody keeps one note at a time, and each note gets a
- * confidence and, when its pitch was between two notes, the other reading.
+ * Cleaning of the model's notes into capture notes: noise heard as notes is removed (sounds without
+ * an attack, far below the music, or in silence: room noise, mains hum, the resonance after the last
+ * note), harmonics heard as notes too, a held note split in pieces is joined again, a melody keeps
+ * one note at a time, and each note gets a confidence and, when its pitch was between two notes, the
+ * other reading.
  */
 import type { CaptureNote } from '../engine/model/types'
 import type { DetectedOnset } from './onsets'
@@ -15,9 +17,16 @@ export interface PostprocessOptions {
   onsets: DetectedOnset[]
   /** RMS level of the audio between two times, in dBFS: notes heard in silence are dropped. */
   level?: (start: number, end: number) => number
+  /** Noise floor of the recording, in dBFS: a note must stand above it. */
+  floor?: number
   /** One note at a time (voice, flute…); "auto" decides from how often notes overlap. */
   monophonic?: boolean | 'auto'
 }
+
+/** Below this level there is no sound to transcribe (the model can imagine notes in digital silence). */
+const SILENCE_DB = -55
+/** A note must also stand this far above the noise floor of the recording (dB). */
+const FLOOR_MARGIN_DB = 10
 
 const end = (note: PitchNote) => note.start + note.duration
 const overlap = (a: PitchNote, b: PitchNote) => Math.max(0, Math.min(end(a), end(b)) - Math.max(a.start, b.start))
@@ -35,22 +44,63 @@ function withoutHarmonics(notes: PitchNote[]): PitchNote[] {
   )
 }
 
+/** An attack heard by spectral flux this close to a note's start makes it a played note (seconds). */
+const ONSET_TOLERANCE = 0.07
+/** A rise of the level at the start of a note (dB over 150 ms) is an attack too (soft singing). */
+const RISE_DB = 6
+/** A note starting this soon after a played note ends is its legato continuation (seconds). */
+const LEGATO_GAP = 0.12
+/** Below this amplitude, a note without an attack is noise. */
+const WEAK = 0.5
+/** A note without an attack this far below the music (dB) is noise, however strong the model's guess. */
+const BELOW_MUSIC_DB = 18
+/** A weak note this far below the music (dB) is noise even with an attack (pedal, bench, knock). */
+const FAR_BELOW_MUSIC_DB = 24
+
+/** Level of the first half-second of a note: long notes decay, their start says how loud they were played. */
+const noteLevel = (level: (start: number, end: number) => number, note: PitchNote) =>
+  level(note.start, Math.min(end(note), note.start + 0.5))
+
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : -Infinity
+}
+
 /**
- * Weak, short notes that start inside louder notes without an attack of their own: artefacts of the
- * model (subharmonics, resonance), not played notes.
+ * Removes noise heard as notes. A played note has an attack (a spectral-flux onset or a rise of the
+ * level), or continues a played note legato, or sounds with a played note in a chord. Without one, a
+ * weak note or a note far below the music is noise: room noise, mains hum, resonance after the last
+ * note. A weak note far below the music is noise even with an attack (a pedal or a knock).
  */
-function withoutGhosts(notes: PitchNote[], onsets: DetectedOnset[]): PitchNote[] {
-  return notes.filter((note) => {
-    if (note.amplitude >= 0.45 || note.duration >= 0.3) return true
-    if (onsets.some((onset) => Math.abs(onset.time - note.start) <= 0.06)) return true
-    return !notes.some(
-      (other) =>
-        other !== note &&
-        other.start < note.start - 0.03 &&
-        end(other) > note.start + 0.05 &&
-        other.amplitude > note.amplitude,
-    )
-  })
+function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: PitchNote[]; ignored: number } {
+  const level = options.level
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.midi - b.midi)
+  const audible = level ? sorted.filter((note) => noteLevel(level, note) > SILENCE_DB) : sorted
+  const onset = (note: PitchNote) => options.onsets.some((o) => Math.abs(o.time - note.start) <= ONSET_TOLERANCE)
+  const rise = (note: PitchNote) =>
+    !!level && level(note.start, note.start + 0.15) - level(Math.max(0, note.start - 0.15), note.start) >= RISE_DB
+  const attacked = new Set(audible.filter((note) => onset(note) || rise(note)))
+  // The level of the music: played notes the model is sure of.
+  const sure = audible.filter((note) => attacked.has(note) && note.amplitude >= WEAK)
+  const music = level ? median((sure.length ? sure : audible).map((note) => noteLevel(level, note))) : -Infinity
+  // Above the room's noise, but never closer than 20 dB to the music: a recording without silence
+  // has a high "floor" made of soft music, not of noise.
+  const silence = Math.min((options.floor ?? -Infinity) + FLOOR_MARGIN_DB, music - 20)
+  const heard = level ? audible.filter((note) => noteLevel(level, note) > silence) : audible
+  const quiet = (note: PitchNote, margin: number) => !!level && noteLevel(level, note) < music - margin
+
+  const kept: PitchNote[] = []
+  for (const note of heard) {
+    const played =
+      attacked.has(note) ||
+      kept.some((other) => Math.abs(other.start - note.start) <= 0.06 && attacked.has(other)) ||
+      kept.some((other) => other.start < note.start && Math.abs(note.start - end(other)) <= LEGATO_GAP)
+    const noise = played
+      ? note.amplitude < WEAK && quiet(note, FAR_BELOW_MUSIC_DB)
+      : note.amplitude < WEAK || quiet(note, BELOW_MUSIC_DB)
+    if (!noise) kept.push(note)
+  }
+  return { kept, ignored: notes.length - kept.length }
 }
 
 function joinFragments(notes: PitchNote[], onsets: DetectedOnset[]): PitchNote[] {
@@ -128,15 +178,21 @@ function toCaptureNote(note: PitchNote): CaptureNote {
   }
 }
 
-/** Below this level there is no sound to transcribe (the model can imagine notes in digital silence). */
-const SILENCE_DB = -55
+export interface CleanedNotes {
+  notes: CaptureNote[]
+  /** Sounds dropped as noise (not counting harmonics and joined fragments). */
+  ignored: number
+}
 
-export function cleanNotes(notes: PitchNote[], options: PostprocessOptions): CaptureNote[] {
-  const level = options.level
-  const audible = level ? notes.filter((note) => level(note.start, end(note)) > SILENCE_DB) : notes
-  let result = joinFragments(withoutGhosts(withoutHarmonics(audible), options.onsets), options.onsets)
+export function cleanNotesReport(notes: PitchNote[], options: PostprocessOptions): CleanedNotes {
+  const { kept, ignored } = withoutNoise(withoutHarmonics(notes), options)
+  let result = joinFragments(kept, options.onsets)
   const mono =
     options.monophonic === 'auto' || options.monophonic === undefined ? isMonophonic(result) : options.monophonic
   if (mono) result = monophonic(result)
-  return result.map(toCaptureNote)
+  return { notes: result.map(toCaptureNote), ignored }
+}
+
+export function cleanNotes(notes: PitchNote[], options: PostprocessOptions): CaptureNote[] {
+  return cleanNotesReport(notes, options).notes
 }

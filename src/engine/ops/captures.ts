@@ -17,6 +17,9 @@ export function captureProblems(capture: CaptureData & { id?: string }): string[
   if (capture.click && !(capture.click.qpm > 0 && Number.isFinite(capture.click.downbeat))) {
     problems.push(`${name} has an invalid click`)
   }
+  if (capture.ignored !== undefined && !(Number.isInteger(capture.ignored) && capture.ignored >= 0)) {
+    problems.push(`${name} has an invalid count of ignored sounds`)
+  }
   capture.notes.forEach((note, index) => {
     const valid =
       Number.isFinite(note.start) &&
@@ -53,6 +56,7 @@ export function addCapture(score: Score, data: CaptureData): Capture {
     duration: ms(data.duration),
     ...(data.click ? { click: { qpm: data.click.qpm, downbeat: ms(data.click.downbeat) } } : {}),
     notes,
+    ...(data.ignored ? { ignored: data.ignored } : {}),
   }
   score.captures = [...captures, capture]
   return capture

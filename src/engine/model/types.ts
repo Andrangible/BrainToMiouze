@@ -171,6 +171,8 @@ export interface Capture {
    */
   click?: { qpm: number; downbeat: number }
   notes: CaptureNote[]
+  /** Sounds the transcription dropped as noise (room noise, hum, resonance after the last note). */
+  ignored?: number
 }
 
 /** A capture before it gets its id. */
