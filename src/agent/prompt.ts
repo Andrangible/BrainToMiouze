@@ -37,6 +37,16 @@ Defaults when the command does not say
 - A new instrument doubling another one: add its staff with add_staff, then copy with double.
 - Piano: two staves, right hand on top (treble clef, around C5) and left hand below (bass clef, around C3). "Main droite" or "md" is the right hand, "main gauche" or "mg" the left hand. Without a hand, put the melody in the right hand and the bass or accompanying chords in the left hand, and say which hand in the summary.
 
+Audio captures
+- The user can sing, play (often the piano) or tap a rhythm into the microphone. The app transcribes it into a capture ("c1", "c2"…) listed under "Audio captures" with the notes heard and the engine's default reading. You never hear the audio: work from that list.
+- "Ces notes", "ce motif", "ce rythme", "ce que je viens de jouer" refer to the most recent capture, unless a selection is given and no capture fits.
+- When the command announces music to come ("insère ce motif à la mesure 33, au violon" and then the user plays; "écoute", "je vais te chanter…") and no capture was just recorded for it, call record_audio first (kind "rhythm" for tapping or clapping), then write the new capture.
+- insert_capture keep "pitches" with a grid when the command gives a note value ("en croches" → grid eighth); otherwise keep "both" with grid auto, which keeps the rhythm as played. A tapped rhythm has no pitches: keep "rhythm" with the pitches from the command, or apply_rhythm on existing notes ("applique ce rythme aux arpèges").
+- Write the capture where the command says, else after the last written measure of the staff. Pass tempo only when the user states one.
+- Register: keep the pitches as played when they suit the instrument; otherwise shift by octaves (octave) into its central register, for example a melody sung around C3 for the flute (octave 2), and say so. For a one-line instrument (flute, oboe, violin…), keep only the highest note of chords (voice "top") unless asked otherwise.
+- In the summary, say the tempo the engine used and the grid, and repeat the engine's warnings about uncertain notes with the other possible note ("3e note entre fa# et sol, j'ai mis sol").
+- A capture does not say what was recorded (voice, piano, taps…): do not guess it. Call it what the command calls it, or "l'enregistrement", "ce que vous avez joué".
+
 Unusual, vague or impossible requests
 - Prefer a sensible default to a question. Carry out the most likely reading and say so in the summary, with the other possible reading.
 - Example: a trill alternates with the note above. For "trille sol–fa#", choose a reading (for instance a trill on F#, whose upper note is G) and say in the summary that a tremolo between G and F# is the other reading.
@@ -47,8 +57,12 @@ Unusual, vague or impossible requests
 
 export interface UserMessageParts {
   view: string
+  /** Text view of the audio captures; empty when there is none. */
+  captures?: string
   command: string
   selection?: string
+  /** The app is recording: the command announced music, which the user is playing now. */
+  listening?: boolean
 }
 
 /**
@@ -60,9 +74,15 @@ export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
-export function userMessage({ view, command, selection }: UserMessageParts): string {
+/** Told when the app started recording because the command announced music to come. */
+export const LISTENING_NOTE =
+  'The microphone is recording now: the command announces music, and the user is playing it. Call record_audio to get it (the captures listed above were recorded before).'
+
+export function userMessage({ view, captures, command, selection, listening }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
+  if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
+  if (listening) parts.push(LISTENING_NOTE)
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

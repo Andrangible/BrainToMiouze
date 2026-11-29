@@ -8,6 +8,7 @@ import { eventLength, measureLength } from '../model/duration'
 import { add, compare, type Fraction, isZero, sub, toString, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import type { Event, Id, NoteEvent, RestEvent, Score, Staff, StaffMeasure } from '../model/types'
+import { reanchorDirections } from './directions'
 import { EngineError } from './errors'
 
 /** Appends measures (same key and time as the last one, whole-measure rests) up to `count`. */
@@ -222,6 +223,7 @@ export function writeEvents(
   }
   for (const event of placed) removed.delete(event.id)
   dropReferences(score, staff, removed)
+  reanchorDirections(score, staff, startIndex, index)
   return { placed, lastMeasure: index }
 }
 

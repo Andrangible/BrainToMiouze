@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ScriptedProvider } from '../agent/providers/scripted'
 import { buildTestScore } from '../engine/fixtures/testScore'
-import { newSession, runSessionCommand, undo } from '../session/session'
+import { newSession, recordCapture, runSessionCommand, undo } from '../session/session'
 import { fileBaseName, parseProject, ProjectError, serializeProject } from './format'
 
 async function editedSession() {
@@ -50,5 +50,31 @@ describe('project file', () => {
   it('names files after the title', () => {
     expect(fileBaseName('Partition de test (jalon 1)')).toBe('Partition-de-test-jalon-1')
     expect(fileBaseName('  ')).toBe('partition')
+  })
+})
+
+describe('project file and audio captures', () => {
+  it('keeps the recordings of the score and their history entries', () => {
+    const session = recordCapture(newSession(buildTestScore()), {
+      kind: 'notes',
+      duration: 2.5,
+      click: { qpm: 90, downbeat: 0.4 },
+      notes: [
+        { midi: 67, start: 0.5, duration: 0.4, confidence: 0.9 },
+        { midi: 69, start: 1, duration: 0.4, confidence: 0.6, alt: 68 },
+      ],
+    })
+    expect(session.score.captures?.length).toBe(1)
+    const opened = parseProject(serializeProject(session, 'p')).session
+    expect(opened).toEqual(session)
+    expect(opened.entries[0]).toMatchObject({ kind: 'capture', captures: ['c1'] })
+  })
+
+  it('keeps fields it does not know, so that a newer model field is never dropped', () => {
+    const file = JSON.parse(serializeProject(newSession(buildTestScore()), 'p'))
+    file.session.score.futureField = { tempo: 90 }
+    file.session.score.staves[0].futureField = 'x'
+    const opened = parseProject(JSON.stringify(file)).session as unknown as Record<string, Record<string, unknown>>
+    expect(opened.score.futureField).toEqual({ tempo: 90 })
   })
 })

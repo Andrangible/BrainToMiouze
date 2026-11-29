@@ -3,11 +3,19 @@
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
   import { referenceProvider } from './agent/providers/scripted'
+  import type { RecordRequest } from './agent/agent'
+  import type { CaptureKind } from './audio/analyze'
+  import { expectsRecording } from './audio/anticipate'
+  import { preloadTranscription, transcribeRecording } from './audio/capture'
+  import { type RecordingHandle, webAudioInput } from './audio/input'
+  import { ANALYSIS_RATE, resample } from './audio/resample'
+  import { encodeWav } from './audio/wav'
+  import { AUDIO_CORPUS } from './corpus/audio'
   import { CORPUS } from './corpus/commands'
   import { createEmptyScore } from './engine/empty'
   import { toMusicXml } from './engine/export/musicxml'
   import { buildTestScore } from './engine/fixtures/testScore'
-  import type { Score } from './engine/model/types'
+  import type { CaptureData, Score } from './engine/model/types'
   import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
   import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
@@ -17,6 +25,7 @@
     canUndo,
     localIntent,
     newSession,
+    recordCapture,
     redo,
     renameSession,
     runSessionCommand,
@@ -24,7 +33,7 @@
     type UISelection,
     undo,
   } from './session/session'
-  import { playbackNotes } from './playback/events'
+  import { DEFAULT_TEMPO, playbackNotes } from './playback/events'
   import { fakePlayer, type Player, soundfontPlayer } from './playback/player'
   import { matchChoice } from './speech/choice'
   import { webSpeechInput } from './speech/input'
@@ -44,10 +53,17 @@
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
-  import type { PendingCommand } from './ui/pending'
+  import type { PendingCommand, RecordingView } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
   import SettingsDialog from './ui/SettingsDialog.svelte'
-  import { loadSettings, saveSettings, settingsFor, type StoredSettings, voiceSettings } from './ui/settings'
+  import {
+    loadSettings,
+    recordingSettings,
+    saveSettings,
+    settingsFor,
+    type StoredSettings,
+    voiceSettings,
+  } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
@@ -76,6 +92,17 @@
   // Voice: the browser's speech recognition and synthesis, when it has them.
   const speechInput = webSpeechInput()
   const speechOutput = webSpeechOutput()
+  // Music into the microphone (audio captures), when the browser can record.
+  const audioInput = webAudioInput()
+  let recording = $state<RecordingView | undefined>()
+  let recordNotice = $state<string | undefined>()
+  let recorder: RecordingHandle | undefined
+  /** Started when the command announced music to come, before the agent asks for it. */
+  let anticipated: RecordingHandle | undefined
+  /** Sounds recorded during the current command, in order, for the history's download links. */
+  let commandSounds: string[] = []
+  /** Sound of each capture recorded in this page ("entry id:capture id" → object URL). */
+  let captureAudio = $state<Record<string, string>>({})
 
   const score = $derived(session.score)
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
@@ -83,6 +110,8 @@
   const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
   const voice = $derived(voiceSettings(stored))
+  const recordingPrefs = $derived(recordingSettings(stored))
+  const captureIds = $derived((score.captures ?? []).map((capture) => capture.id))
   const problem = $derived(scripted ? undefined : settingsProblem(settings))
   const agentLabel = $derived(
     scripted
@@ -138,6 +167,10 @@
   function openProject(id: string, next: SessionState): void {
     selection = undefined
     stopPlay()
+    // A recording in progress belongs to the project it started in; recorded sounds are keyed by entry id.
+    if (recorder) recorder.cancel()
+    recording = undefined
+    captureAudio = {}
     session = next
     projectId = id
     void persist(id, next)
@@ -228,7 +261,11 @@
   }
 
   function provider(): LLMProvider {
-    if (scripted) return referenceProvider((command) => CORPUS.find((entry) => entry.command === command)?.reference)
+    if (scripted) {
+      return referenceProvider(
+        (command) => [...CORPUS, ...AUDIO_CORPUS].find((entry) => entry.command === command)?.reference,
+      )
+    }
     return createProvider(settings, {
       onRetry: ({ reason, delayMs }) => {
         if (!pending) return
@@ -263,10 +300,24 @@
     }
     controller = new AbortController()
     pending = { command, startedAt: Date.now(), calls: [] }
+    recordNotice = undefined
+    commandSounds = []
+    const before = session.entries.length
+    // "Insère ce motif…": listen right away, the agent will ask for this recording.
+    if (
+      audioInput &&
+      recordingPrefs.anticipate &&
+      !localIntent(command) &&
+      expectsRecording(command, { hasSelection: !!selection, justRecorded: session.entries.at(-1)?.kind === 'capture' })
+    ) {
+      anticipated = startRecording(true)
+    }
     const next = await runSessionCommand(session, command, {
       provider,
       selection: $state.snapshot(selection),
       askUser,
+      recordAudio: audioInput ? recordForAgent : undefined,
+      listening: !!anticipated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return
@@ -274,8 +325,14 @@
         pending.notice = undefined
       },
     })
+    // A recording the agent did not ask for is dropped.
+    anticipated?.cancel()
+    anticipated = undefined
+    if (recorder) recorder.cancel()
+    recording = undefined
     pending = undefined
     controller = undefined
+    keepSounds(next.entries.slice(before), commandSounds)
     // A selection applies to the command it was sent with: keeping it would silently redirect the
     // next commands (their default position is the selection). It stays when the command failed.
     const last = next.entries.at(-1)
@@ -283,6 +340,129 @@
     update(next)
     // Every command adds an entry to the history: its summary is the reply read aloud.
     if (voice.speakReplies && last) speechOutput?.speak(last.summary)
+  }
+
+  /** Opens the microphone; the progress shows in the command bar. */
+  function startRecording(forAgent: boolean): RecordingHandle | undefined {
+    if (!audioInput) return undefined
+    speechOutput?.cancel()
+    preloadTranscription()
+    const prefs = recordingPrefs
+    recording = { phase: 'starting', seconds: 0, onsets: 0, level: 0, forAgent }
+    const handle = audioInput.start({
+      countIn: prefs.countIn ? { qpm: DEFAULT_TEMPO, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
+      metronome: prefs.countIn && prefs.metronome,
+      monitor: { endSilence: prefs.endSilence },
+      onProgress: (progress) => {
+        if (!recording || recorder !== handle) return
+        recording.phase = progress.phase
+        recording.seconds = progress.seconds
+        recording.onsets = progress.onsets
+        recording.level = progress.level
+      },
+    })
+    recorder = handle
+    void handle.done.then(() => {
+      if (recording && recorder === handle && recording.forAgent && handle === anticipated) recording.phase = 'waiting'
+    })
+    return handle
+  }
+
+  const RECORD_REASONS: Record<string, string> = {
+    nothing: 'Rien entendu : jouez, chantez ou tapez plus près du micro.',
+    cancelled: 'Enregistrement annulé.',
+  }
+
+  /** Waits for the end of a recording and transcribes it; the sound is kept for the history. */
+  async function finishRecording(
+    handle: RecordingHandle,
+    kind: CaptureKind,
+  ): Promise<{ data?: CaptureData; sound?: string; reason?: string }> {
+    const result = await handle.done
+    if (recorder === handle) recorder = undefined
+    if (!result) {
+      recording = undefined
+      return { reason: handle.reason && (RECORD_REASONS[handle.reason] ?? handle.reason) }
+    }
+    if (recording) recording.phase = 'analyzing'
+    try {
+      const data = await transcribeRecording(result, kind)
+      const wav = encodeWav(resample(result.samples, result.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE)
+      const sound = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }))
+      return data.notes.length > 0 ? { data, sound } : { reason: RECORD_REASONS.nothing, sound }
+    } catch (error) {
+      return { reason: `Transcription impossible : ${error instanceof Error ? error.message : String(error)}` }
+    } finally {
+      recording = undefined
+    }
+  }
+
+  /** record_audio: the agent asks for the music announced by the command. */
+  async function recordForAgent(request: RecordRequest): Promise<CaptureData | undefined> {
+    const handle = anticipated ?? startRecording(true)
+    anticipated = undefined
+    if (!handle) return undefined
+    if (recording) recording.forAgent = true
+    const { data, sound, reason } = await finishRecording(handle, request.kind)
+    if (sound && data) commandSounds.push(sound)
+    if (reason) recordNotice = reason
+    return data
+  }
+
+  /** The record button: play first, then describe what to do with it. */
+  async function recordFirst(): Promise<void> {
+    if (pending || recorder) return
+    recordNotice = undefined
+    const handle = startRecording(false)
+    if (!handle) return
+    const startedIn = projectId
+    const { data, sound, reason } = await finishRecording(handle, 'auto')
+    if (projectId !== startedIn) return
+    if (!data) {
+      recordNotice = reason
+      return
+    }
+    const before = session.entries.length
+    const next = recordCapture(session, data)
+    keepSounds(next.entries.slice(before), sound ? [sound] : [])
+    update(next)
+  }
+
+  /** Links the recorded sounds to the captures of new history entries, in order. */
+  function keepSounds(entries: SessionState['entries'], sounds: string[]): void {
+    const ids = entries.flatMap((entry) => (entry.captures ?? []).map((id) => ({ entry: entry.id, id })))
+    // A failed command lists its captures, then keeps them in entries of their own: same sounds.
+    const byCapture = new Map<string, string>()
+    let next = 0
+    for (const { entry, id } of ids) {
+      if (!byCapture.has(id) && next < sounds.length) byCapture.set(id, sounds[next++])
+      const sound = byCapture.get(id)
+      if (sound) captureAudio[`${entry}:${id}`] = sound
+    }
+  }
+
+  /** Plays the notes heard in a capture, with a piano (a rhythm on one note). */
+  async function playCapture(id: string): Promise<void> {
+    const capture = score.captures?.find((candidate) => candidate.id === id)
+    if (!capture || capture.notes.length === 0) return
+    const first = capture.notes[0].start
+    const notes = capture.notes.map((note) => ({
+      instrument: 'piano',
+      midi: note.midi ?? 76,
+      time: note.start - first,
+      duration: Math.max(0.12, note.duration),
+      velocity: 80,
+    }))
+    const duration = Math.max(...notes.map((note) => note.time + note.duration))
+    playError = undefined
+    playState = 'loading'
+    try {
+      await player.play(notes, duration, () => (playState = 'idle'))
+      if (playState === 'loading') playState = 'playing'
+    } catch (error) {
+      playState = 'idle'
+      playError = `Sons indisponibles : ${error instanceof Error ? error.message : String(error)}`
+    }
   }
 
   /** Plays the score from the selected measure, or from the start. */
@@ -389,7 +569,15 @@
         </div>
       {/if}
     </section>
-    <HistoryPanel items={session.entries} {pending} {undoableId} onUndo={() => update(undo(session))} />
+    <HistoryPanel
+      items={session.entries}
+      {pending}
+      {undoableId}
+      onUndo={() => update(undo(session))}
+      {captureAudio}
+      {captureIds}
+      onPlayCapture={playCapture}
+    />
   </main>
   <CommandBar
     busy={!!pending}
@@ -401,8 +589,18 @@
     onAnswer={answerBySpeech}
     onListen={() => speechOutput?.cancel()}
     onSubmit={submit}
-    onStop={() => controller?.abort()}
+    onStop={() => {
+      anticipated?.cancel()
+      recorder?.cancel()
+      controller?.abort()
+    }}
     onClearSelection={() => (selection = undefined)}
+    recorder={!!audioInput}
+    {recording}
+    {recordNotice}
+    onRecord={recordFirst}
+    onFinishRecording={() => recorder?.finish()}
+    onCancelRecording={() => recorder?.cancel()}
   />
 </div>
 
@@ -421,6 +619,7 @@
   {stored}
   speechInput={!!speechInput}
   speechOutput={!!speechOutput}
+  audioInput={!!audioInput}
   onSave={saveAgentSettings}
   onClose={() => (settingsOpen = false)}
 />

@@ -22,58 +22,77 @@ export interface ProjectFile {
   session: SessionState
 }
 
+/*
+ * Loose objects: a field the schema does not list (added to the model later) is kept, not stripped.
+ * Listed fields are checked; every score is then checked by validateScore.
+ */
 const id = z.string().min(1)
-const fraction = z.object({ n: z.number().int(), d: z.number().int().positive() })
-const pitch = z.object({
+const fraction = z.looseObject({ n: z.number().int(), d: z.number().int().positive() })
+const pitch = z.looseObject({
   step: z.enum(['C', 'D', 'E', 'F', 'G', 'A', 'B']),
   alter: z.number().int(),
   octave: z.number().int(),
 })
 const noteValue = z.enum(['whole', 'half', 'quarter', 'eighth', '16th', '32nd'])
-const tuplet = z.object({ id, actual: z.number().int().positive(), normal: z.number().int().positive() })
+const tuplet = z.looseObject({ id, actual: z.number().int().positive(), normal: z.number().int().positive() })
 const ornament = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('trill'), auxiliary: pitch.optional(), lineEnd: id.optional() }),
-  z.object({ type: z.literal('mordent') }),
-  z.object({ type: z.literal('inverted-mordent') }),
-  z.object({ type: z.literal('turn') }),
+  z.looseObject({ type: z.literal('trill'), auxiliary: pitch.optional(), lineEnd: id.optional() }),
+  z.looseObject({ type: z.literal('mordent') }),
+  z.looseObject({ type: z.literal('inverted-mordent') }),
+  z.looseObject({ type: z.literal('turn') }),
 ])
 const eventBase = { id, value: noteValue, dots: z.number().int().nonnegative(), tuplet: tuplet.optional() }
 const event = z.discriminatedUnion('kind', [
-  z.object({
+  z.looseObject({
     ...eventBase,
     kind: z.literal('note'),
-    heads: z.array(z.object({ id, pitch, tieToNext: z.boolean() })).min(1),
+    heads: z.array(z.looseObject({ id, pitch, tieToNext: z.boolean() })).min(1),
     articulations: z.array(z.enum(['staccato', 'staccatissimo', 'accent', 'marcato', 'tenuto'])),
     ornament: ornament.optional(),
     tremolo: z.number().int().optional(),
   }),
-  z.object({ ...eventBase, kind: z.literal('rest'), fullMeasure: z.boolean().optional() }),
+  z.looseObject({ ...eventBase, kind: z.literal('rest'), fullMeasure: z.boolean().optional() }),
 ])
-const anchor = z.object({ measure: z.number().int().nonnegative(), offset: fraction })
-const scoreSchema = z.object({
+const capture = z.looseObject({
+  id,
+  kind: z.enum(['notes', 'rhythm']),
+  duration: z.number(),
+  click: z.looseObject({ qpm: z.number(), downbeat: z.number() }).optional(),
+  notes: z.array(
+    z.looseObject({
+      midi: z.number().int().optional(),
+      start: z.number(),
+      duration: z.number(),
+      confidence: z.number(),
+      alt: z.number().int().optional(),
+    }),
+  ),
+})
+const anchor = z.looseObject({ measure: z.number().int().nonnegative(), offset: fraction })
+const scoreSchema = z.looseObject({
   title: z.string(),
   nextId: z.number().int().positive(),
   measures: z
     .array(
-      z.object({
-        key: z.object({ fifths: z.number().int(), mode: z.enum(['major', 'minor']) }),
-        time: z.object({ beats: z.number().int().positive(), beatType: z.number().int().positive() }),
+      z.looseObject({
+        key: z.looseObject({ fifths: z.number().int(), mode: z.enum(['major', 'minor']) }),
+        time: z.looseObject({ beats: z.number().int().positive(), beatType: z.number().int().positive() }),
       }),
     )
     .min(1),
   staves: z.array(
-    z.object({
+    z.looseObject({
       id,
       instrument: z.string(),
       name: z.string(),
       abbreviation: z.string(),
       clef: z.enum(['treble', 'bass', 'alto', 'tenor']),
       measures: z.array(
-        z.object({
+        z.looseObject({
           id,
           events: z.array(event),
           dynamics: z.array(
-            z.object({
+            z.looseObject({
               id,
               mark: z.enum(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz', 'fp']),
               offset: fraction,
@@ -81,13 +100,14 @@ const scoreSchema = z.object({
           ),
         }),
       ),
-      part: z.object({ id, index: z.number().int().nonnegative(), name: z.string() }).optional(),
+      part: z.looseObject({ id, index: z.number().int().nonnegative(), name: z.string() }).optional(),
     }),
   ),
+  captures: z.array(capture).optional(),
   spanners: z.array(
     z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('slur'), id, staffId: id, start: id, end: id }),
-      z.object({
+      z.looseObject({ kind: z.literal('slur'), id, staffId: id, start: id, end: id }),
+      z.looseObject({
         kind: z.literal('hairpin'),
         id,
         staffId: id,
@@ -99,15 +119,17 @@ const scoreSchema = z.object({
   ),
 }) satisfies z.ZodType<Score>
 
-const entry = z.object({
+const entry = z.looseObject({
   id: z.number().int(),
   command: z.string(),
-  kind: z.enum(['agent', 'undo', 'redo', 'import']),
+  kind: z.enum(['agent', 'undo', 'redo', 'capture', 'import']),
   status: z.enum(['done', 'failed', 'undone']),
   summary: z.string(),
   warnings: z.array(z.string()),
-  calls: z.array(z.object({ name: z.string(), input: z.unknown(), ok: z.boolean(), result: z.string() })),
-  questions: z.array(z.object({ question: z.string(), choices: z.array(z.string()), answer: z.string().optional() })),
+  calls: z.array(z.looseObject({ name: z.string(), input: z.unknown(), ok: z.boolean(), result: z.string() })),
+  questions: z.array(
+    z.looseObject({ question: z.string(), choices: z.array(z.string()), answer: z.string().optional() }),
+  ),
   provider: z.string(),
   selection: z.string().optional(),
   usage: z
@@ -120,9 +142,10 @@ const entry = z.object({
     .optional(),
   durationMs: z.number().optional(),
   requests: z.number().optional(),
+  captures: z.array(z.string()).optional(),
 })
-const snapshot = z.object({ entryId: z.number().int(), before: scoreSchema, after: scoreSchema })
-const sessionSchema = z.object({
+const snapshot = z.looseObject({ entryId: z.number().int(), before: scoreSchema, after: scoreSchema })
+const sessionSchema = z.looseObject({
   version: z.literal(1),
   score: scoreSchema,
   entries: z.array(entry),
@@ -131,7 +154,7 @@ const sessionSchema = z.object({
   lastChangedIds: z.array(z.string()),
   nextEntryId: z.number().int().positive(),
 })
-const projectSchema = z.object({
+const projectSchema = z.looseObject({
   format: z.literal(PROJECT_FORMAT),
   version: z.literal(PROJECT_VERSION),
   id,

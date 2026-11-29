@@ -2,8 +2,10 @@
  * The command loop: one command = one transaction. The LLM calls tools; the engine validates and
  * applies each call on a draft; errors go back to the LLM; the draft is committed only at the end.
  */
+import { captureDetails, captureView } from '../engine/captureView'
+import { addCapture } from '../engine/ops/captures'
 import { EngineError } from '../engine/ops/errors'
-import type { Score } from '../engine/model/types'
+import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
 import { SYSTEM_PROMPT, userMessage } from './prompt'
@@ -17,7 +19,7 @@ import {
   type ToolCall,
   type ToolResult,
 } from './provider'
-import { ASK_USER_TOOL, findTool, toolSpecs } from './tools'
+import { ASK_USER_TOOL, findTool, RECORD_AUDIO_TOOL, toolSpecs } from './tools'
 
 export interface HistoryEntry {
   command: string
@@ -40,6 +42,10 @@ export interface ToolCallLog {
   result: string
 }
 
+export interface RecordRequest {
+  kind: 'notes' | 'rhythm'
+}
+
 export type FailureKind = 'provider' | 'aborted' | 'refusal' | 'engine' | 'truncated' | 'turns'
 
 export interface CommandOutcome {
@@ -58,6 +64,8 @@ export interface CommandOutcome {
   questions: AskedQuestion[]
   /** True when a tool that writes to the score succeeded (the command can be undone). */
   changed: boolean
+  /** Captures recorded during the command (record_audio), also when it failed. */
+  recorded: Capture[]
   /** Tokens used by all the requests of the command. */
   usage: TokenUsage
 }
@@ -74,6 +82,13 @@ export interface RunCommandOptions {
   focus?: { from: number; to: number }
   /** Asks the person a question (ask_user); undefined when nobody can answer (scripts). */
   askUser?: (question: string, choices: string[]) => Promise<string | undefined>
+  /**
+   * Records what the person plays, sings or taps (record_audio) and transcribes it; undefined when
+   * nothing was recorded. Without it, the model learns that recording is not available.
+   */
+  recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
+  /** The app is already recording, because the command announced music (said to the model). */
+  listening?: boolean
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
@@ -164,6 +179,46 @@ async function ask(call: ToolCall, options: RunCommandOptions, questions: AskedQ
   return { callId: call.id, name: call.name, content, isError: false }
 }
 
+/** record_audio: the person plays into the microphone; the transcription becomes a capture of the draft. */
+async function record(
+  call: ToolCall,
+  options: RunCommandOptions,
+  draft: Score,
+): Promise<{ result: ToolResult; capture?: Capture }> {
+  const reply = (content: string, isError = false) => ({
+    result: { callId: call.id, name: call.name, content, isError },
+  })
+  const parsed = RECORD_AUDIO_TOOL.schema.safeParse(call.input)
+  if (!parsed.success) return reply('Error: give kind "notes" or "rhythm"', true)
+  if (!options.recordAudio) {
+    return reply(
+      'Recording is not available here: nothing was recorded. Do not change the score for this; finish with a short ' +
+        'message saying that the music could not be recorded.',
+    )
+  }
+  const data = await options.recordAudio({ kind: parsed.data.kind })
+  if (!data || data.notes.length === 0) {
+    return reply(
+      'Nothing was recorded or heard. Do not change the score for this; finish with a short message asking the user ' +
+        'to play again.',
+    )
+  }
+  try {
+    const capture = addCapture(draft, data)
+    return {
+      result: {
+        callId: call.id,
+        name: call.name,
+        content: `Recorded ${capture.id}:\n${captureDetails(draft, capture)}\nNow write it with insert_capture or apply_rhythm.`,
+        isError: false,
+      },
+      capture,
+    }
+  } catch (error) {
+    return reply(`Error: ${error instanceof Error ? error.message : String(error)}`, true)
+  }
+}
+
 export async function runCommand(options: RunCommandOptions): Promise<CommandOutcome> {
   const { provider, command } = options
   const maxTurns = options.maxTurns ?? 12
@@ -176,8 +231,10 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
       role: 'user',
       text: userMessage({
         view: scoreView(draft, viewRange(draft, options.focus)),
+        captures: captureView(draft),
         command,
         selection: options.selection,
+        listening: options.listening,
       }),
     },
   ]
@@ -185,6 +242,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   const changedIds = new Set<string>()
   const warnings = new Set<string>()
   const questions: AskedQuestion[] = []
+  const recorded: Capture[] = []
   let usage = EMPTY_USAGE
   let failures = 0
   let changed = false
@@ -201,6 +259,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     questions,
     usage,
     changed: false,
+    recorded,
   })
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -231,12 +290,25 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         questions,
         usage,
         changed,
+        recorded,
       }
     }
 
     const results: ToolResult[] = []
     let lastError = ''
     for (const call of response.toolCalls) {
+      if (call.name === RECORD_AUDIO_TOOL.name) {
+        const { result, capture } = await record(call, options, draft)
+        if (capture) {
+          recorded.push(capture)
+          changed = true
+        }
+        results.push(result)
+        const log = { name: call.name, input: call.input, ok: !result.isError, result: result.content }
+        calls.push(log)
+        options.onToolCall?.(log)
+        continue
+      }
       if (call.name === ASK_USER_TOOL.name) {
         const result = await ask(call, options, questions)
         results.push(result)

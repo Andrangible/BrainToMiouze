@@ -232,6 +232,42 @@ describe('addDynamic', () => {
   })
 })
 
+describe('rewriting under dynamics', () => {
+  it('moves dynamics and hairpins to the remaining onsets', () => {
+    const score = createEmptyScore()
+    addStaff(score, { instrument: 'flute' })
+    const quarters = ['C5', 'D5', 'E5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const }))
+    insertNotes(score, { staff: 'flute', measure: 1, notes: quarters })
+    insertNotes(score, { staff: 'flute', measure: 2, notes: quarters })
+    addDynamic(score, { staff: 'flute', measure: 1, beat: 2, mark: 'p' })
+    addDynamic(score, { staff: 'flute', measure: 1, beat: 3, mark: 'mf' })
+    addDynamic(score, {
+      staff: 'flute',
+      measure: 1,
+      beat: 4,
+      hairpin: { type: 'crescendo', endMeasure: 2, endBeat: 2, endMark: 'f' },
+    })
+    // Two half notes: beats 2 and 4 are no longer onsets.
+    insertNotes(score, {
+      staff: 'flute',
+      measure: 1,
+      notes: [
+        { pitch: 'G5', duration: 'half' },
+        { pitch: 'A5', duration: 'half' },
+      ],
+    })
+    insertNotes(score, { staff: 'flute', measure: 2, notes: [{ pitch: 'B5', duration: 'whole' }] })
+    expectValid(score)
+    const flute = staffNamed(score, 'flute')
+    expect(flute.measures[0].dynamics.map((d) => `${d.mark}@${d.offset.n}/${d.offset.d}`)).toEqual(['p@0/1', 'mf@1/2'])
+    expect(score.spanners.find((s) => s.kind === 'hairpin')).toMatchObject({
+      start: { measure: 0, offset: { n: 1, d: 2 } },
+      end: { measure: 1, offset: { n: 0, d: 1 } },
+    })
+    expect(flute.measures[1].dynamics.map((d) => d.mark)).toEqual(['f'])
+  })
+})
+
 describe('delete', () => {
   it('erases a measure of one staff with its marks (corpus 11)', () => {
     const score = corpusStart()

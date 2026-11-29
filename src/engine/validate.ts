@@ -7,6 +7,7 @@ import { dottedLength, measureLength } from './model/duration'
 import { add, compare, equals, frac, mul, ZERO } from './model/fraction'
 import { getInstrument } from './model/instruments'
 import type { Event, Score } from './model/types'
+import { captureProblems } from './ops/captures'
 
 export function validateScore(score: Score): string[] {
   const problems: string[] = []
@@ -100,5 +101,13 @@ export function validateScore(score: Score): string[] {
     if (!staffIds.has(spanner.staffId)) problems.push(`spanner ${spanner.id} refers to a missing staff`)
   }
   for (const [id, n] of ids) if (n > 1) problems.push(`id ${id} is used ${n} times`)
+  // Audio captures: "cN" ids, each once, with valid data.
+  const captureIds = new Set<string>()
+  for (const capture of score.captures ?? []) {
+    if (!/^c\d+$/.test(capture.id)) problems.push(`capture id ${capture.id} is not of the form cN`)
+    if (captureIds.has(capture.id)) problems.push(`capture ${capture.id} is defined twice`)
+    captureIds.add(capture.id)
+    problems.push(...captureProblems(capture))
+  }
   return problems
 }

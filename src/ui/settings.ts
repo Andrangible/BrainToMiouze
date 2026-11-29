@@ -9,6 +9,30 @@ export interface StoredSettings {
   active: ProviderKind
   byKind: Partial<Record<ProviderKind, ProviderSettings>>
   voice?: VoiceSettings
+  recording?: RecordingSettings
+}
+
+/** Recording music into the microphone (audio captures). */
+export interface RecordingSettings {
+  /** One measure of clicks at quarter = 90 before playing: the tempo and the first beat are then known. */
+  countIn: boolean
+  /** Clicks go on while playing (with headphones only: the microphone would hear them). */
+  metronome: boolean
+  /** Seconds of silence after the last note that end the recording. */
+  endSilence: number
+  /** Start recording as soon as a command announces music to come, without waiting for the agent. */
+  anticipate: boolean
+}
+
+export const DEFAULT_RECORDING: RecordingSettings = {
+  countIn: false,
+  metronome: false,
+  endSilence: 2,
+  anticipate: true,
+}
+
+export function recordingSettings(stored: StoredSettings): RecordingSettings {
+  return { ...DEFAULT_RECORDING, ...stored.recording }
 }
 
 /** Voice commands and spoken replies. */
