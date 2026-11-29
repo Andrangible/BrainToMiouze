@@ -94,9 +94,7 @@
 
   function chooseFile(): void {
     menuOpen = false
-    const accept = openAccept()
-    if (accept) fileInput.accept = accept
-    else fileInput.removeAttribute('accept')
+    fileInput.accept = openAccept()
     fileInput.click()
   }
 
@@ -253,6 +251,7 @@
         type="file"
         class="file-input"
         data-testid="open-file"
+        accept={openAccept()}
         tabindex="-1"
         aria-hidden="true"
         bind:this={fileInput}

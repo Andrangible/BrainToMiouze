@@ -5,6 +5,9 @@
 const APP = 'btm-app'
 const SOUNDS = 'btm-sounds'
 const SOUND_HOSTS = ['gleitz.github.io']
+/** A file shared to the app, waiting for the page (see receiveSharedFile). Never part of the app cache. */
+const SHARED = 'btm-shared'
+const SHARED_KEY = './shared-file'
 
 async function precacheList() {
   const response = await fetch('precache.json', { cache: 'no-store' })
@@ -43,8 +46,39 @@ async function cacheFirst(cacheName, request) {
   return response
 }
 
+/**
+ * Web Share Target (manifest share_target): a file shared from another app (OneDrive, Drive, Files…)
+ * is posted here. It is kept in a cache for the page, which opens it at ./?shared=1.
+ */
+async function receiveSharedFile(request) {
+  const scope = self.registration.scope
+  try {
+    const form = await request.formData()
+    const file = form.get('file')
+    if (file && typeof file !== 'string') {
+      const cache = await caches.open(SHARED)
+      await cache.put(
+        new URL(SHARED_KEY, scope).href,
+        new Response(file, {
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+        }),
+      )
+    }
+  } catch {
+    // Nothing usable was shared: the app opens as usual.
+  }
+  return Response.redirect(new URL('./?shared=1', scope).href, 303)
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
+  if (request.method === 'POST' && new URL(request.url).searchParams.has('share-target')) {
+    event.respondWith(receiveSharedFile(request))
+    return
+  }
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (request.mode === 'navigate') {
