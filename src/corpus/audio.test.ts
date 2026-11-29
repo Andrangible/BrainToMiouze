@@ -32,6 +32,7 @@ describe('audio corpus', () => {
       ['A4', 'taps-free', 'before'],
       ['A5', 'piano-motif', 'during'],
       ['A6', 'piano-chords', 'during'],
+      ['A7', 'piano-motif', 'during'],
     ])
   })
 
@@ -41,7 +42,7 @@ describe('audio corpus', () => {
       audio: async (name) => fixtureCapture(name),
     })
     for (const result of results) expect(result.problems, `command ${result.entry.id}`).toEqual([])
-    expect(progress.state.score.captures?.map((c) => c.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+    expect(progress.state.score.captures?.map((c) => c.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'])
     expectValidXml(progress.state.score)
   })
 

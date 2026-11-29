@@ -3,13 +3,17 @@
  * Failures (private window, storage disabled) are swallowed: the app keeps working without them.
  *
  * Version 1 kept a single session under the key "current" of the store "session"; the upgrade to
- * version 2 turns it into the first project.
+ * version 2 turns it into the first project. Version 3 adds the sounds of the audio captures, kept per
+ * project (the recent ones only), outside the session so that saving a session stays light.
  */
 import type { SessionState } from '../session/session'
 
 const DB_NAME = 'braintomiouze'
-const DB_VERSION = 2
+const DB_VERSION = 3
 const PROJECTS = 'projects'
+const SOUNDS = 'sounds'
+/** Sounds kept per project: the most recent takes. */
+export const SOUNDS_PER_PROJECT = 20
 const META = 'meta'
 const CURRENT = 'currentProjectId'
 const LEGACY_STORE = 'session'
@@ -53,6 +57,9 @@ function open(factory: IDBFactory): Promise<IDBDatabase> {
       const transaction = request.transaction!
       if (!db.objectStoreNames.contains(PROJECTS)) db.createObjectStore(PROJECTS, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META)
+      if (!db.objectStoreNames.contains(SOUNDS)) {
+        db.createObjectStore(SOUNDS, { keyPath: 'key' }).createIndex('project', 'projectId')
+      }
       if (event.oldVersion >= 1 && db.objectStoreNames.contains(LEGACY_STORE)) {
         const legacy = transaction.objectStore(LEGACY_STORE).get(LEGACY_KEY)
         legacy.onsuccess = () => {
@@ -154,8 +161,14 @@ export async function saveProject(id: string, session: SessionState, factory = d
 export async function deleteProject(id: string, factory = defaultFactory()): Promise<void> {
   if (!factory) return
   try {
-    await run(factory, [PROJECTS, META], 'readwrite', (t) => {
+    await run(factory, [PROJECTS, META, SOUNDS], 'readwrite', (t) => {
       t.objectStore(PROJECTS).delete(id)
+      t.objectStore(SOUNDS).index('project').openKeyCursor(id).onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest<IDBCursor | null>).result
+        if (!cursor) return
+        t.objectStore(SOUNDS).delete(cursor.primaryKey)
+        cursor.continue()
+      }
       const current = t.objectStore(META).get(CURRENT)
       current.onsuccess = () => {
         if (current.result === id) t.objectStore(META).delete(CURRENT)
@@ -202,4 +215,77 @@ export async function loadCurrentProject(factory = defaultFactory()): Promise<St
   if (current) return current
   const [recent] = await listProjects(factory)
   return recent ? loadProject(recent.id, factory) : undefined
+}
+
+/** The sound of a capture: WAV bytes, recorded in a project for a history entry. */
+export interface StoredSound {
+  /** "entry id:capture id", as the history links it. */
+  key: string
+  entryId: number
+  captureId: string
+  savedAt: number
+  wav: Uint8Array
+}
+
+interface SoundRecord extends Omit<StoredSound, 'key'> {
+  key: string
+  projectId: string
+}
+
+const soundKey = (projectId: string, entryId: number, captureId: string) => `${projectId}:${entryId}:${captureId}`
+
+/** Keeps the WAV of a take for a history entry; only the most recent takes of the project stay. */
+export async function saveSound(
+  projectId: string,
+  entryId: number,
+  captureId: string,
+  wav: Uint8Array,
+  factory = defaultFactory(),
+): Promise<boolean> {
+  if (!factory) return false
+  try {
+    const record: SoundRecord = {
+      key: soundKey(projectId, entryId, captureId),
+      projectId,
+      entryId,
+      captureId,
+      savedAt: Date.now(),
+      wav: new Uint8Array(wav),
+    }
+    await run(factory, [SOUNDS], 'readwrite', (t) => {
+      const store = t.objectStore(SOUNDS)
+      store.put(record)
+      const all = store.index('project').getAll(projectId)
+      all.onsuccess = () => {
+        const records = (all.result as SoundRecord[]).sort((a, b) => b.savedAt - a.savedAt || b.entryId - a.entryId)
+        for (const old of records.slice(SOUNDS_PER_PROJECT)) store.delete(old.key)
+      }
+      return undefined
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The sounds kept for a project, most recent first. */
+export async function loadSounds(projectId: string, factory = defaultFactory()): Promise<StoredSound[]> {
+  if (!factory) return []
+  try {
+    const records =
+      (await run<SoundRecord[]>(factory, [SOUNDS], 'readonly', (t) =>
+        t.objectStore(SOUNDS).index('project').getAll(projectId),
+      )) ?? []
+    return records
+      .sort((a, b) => b.savedAt - a.savedAt || b.entryId - a.entryId)
+      .map((record) => ({
+        key: `${record.entryId}:${record.captureId}`,
+        entryId: record.entryId,
+        captureId: record.captureId,
+        savedAt: record.savedAt,
+        wav: record.wav,
+      }))
+  } catch {
+    return []
+  }
 }

@@ -22,6 +22,13 @@ export interface RecordingSettings {
   endSilence: number
   /** Start recording as soon as a command announces music to come, without waiting for the agent. */
   anticipate: boolean
+  /**
+   * Relay: a dictated phrase that ends with an announcement of music ("transcris ceci") hands the
+   * microphone to the music, then back to the dictation for the rest of the command.
+   */
+  relay: boolean
+  /** Seconds of silence after the music that end it, in a relay (shorter: the command goes on). */
+  relaySilence: number
 }
 
 export const DEFAULT_RECORDING: RecordingSettings = {
@@ -29,6 +36,8 @@ export const DEFAULT_RECORDING: RecordingSettings = {
   metronome: false,
   endSilence: 2,
   anticipate: true,
+  relay: true,
+  relaySilence: 1.2,
 }
 
 export function recordingSettings(stored: StoredSettings): RecordingSettings {

@@ -247,6 +247,20 @@ describe('runCommand', () => {
     )
   })
 
+  it('tells the model when the music was played in the middle of the command', async () => {
+    const provider = new ScriptedProvider([{ text: 'Rien à faire.' }])
+    await runCommand({
+      score: scoreWithFlute(),
+      command: 'transcris ceci (musique jouée) à la flûte',
+      provider,
+      listening: 'played',
+    })
+    const first = provider.requests[0].messages[0]
+    expect(first.role === 'user' && first.text).toMatch(
+      /played music in the middle of this command[\s\S]*Command: transcris ceci \(musique jouée\)/,
+    )
+  })
+
   it('returns the detailed view as text and sums token usage', async () => {
     const usage = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 }
     const provider = {

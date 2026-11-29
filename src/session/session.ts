@@ -267,7 +267,10 @@ export function captureSummary(score: Score, capture: Capture): string {
   }
   const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, key)))
   const more = capture.notes.length > 8 ? '…' : ''
-  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s (${names.join(' ')}${more})`
+  const ignored = capture.ignored
+    ? ` · ${capture.ignored} son${capture.ignored > 1 ? 's' : ''} écarté${capture.ignored > 1 ? 's' : ''} comme bruit`
+    : ''
+  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s (${names.join(' ')}${more})${ignored}`
 }
 
 /**
@@ -307,7 +310,7 @@ export interface SessionCommandOptions {
   /** Records and transcribes what the user plays (record_audio). */
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app started recording because the command announced music to come. */
-  listening?: boolean
+  listening?: boolean | 'played'
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
 }

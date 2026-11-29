@@ -25,7 +25,8 @@ function header(capture: Capture, key: KeySignature): string {
     midis.length > 0
       ? `, range ${formatPitch(spellMidi(Math.min(...midis), key))}–${formatPitch(spellMidi(Math.max(...midis), key))}`
       : ''
-  return `${capture.id}: ${what}, ${s(capture.duration)} s, ${click}${range}`
+  const ignored = capture.ignored ? `, ${capture.ignored} sound(s) without an attack ignored as noise` : ''
+  return `${capture.id}: ${what}, ${s(capture.duration)} s, ${click}${range}${ignored}`
 }
 
 function onsetsText(capture: Capture, key: KeySignature): string {

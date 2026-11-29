@@ -17,7 +17,7 @@ Pour `taps-count-in`, activer d'abord le décompte dans les réglages (« Décom
 | `hummed-melody.wav` | A2     | Fredonner bouche fermée, vers ♩ = 84 : do mi♭ sol (blanche) · fa mi♭ ré do (blanche)                                |
 | `taps-count-in.wav` | A3     | Après le décompte à ♩ = 90, taper sur la table : noire, deux croches, deux noires                                   |
 | `taps-free.wav`     | A4     | Sans métronome, vers ♩ = 100 : noire pointée, croche, deux noires                                                   |
-| `piano-motif.wav`   | A5     | Au piano, une note à la fois : sol la♭ si do en croches, ré mi♭ en noires (à partir du sol au-dessus du do central) |
+| `piano-motif.wav`   | A5, A7 | Au piano, une note à la fois : sol la♭ si do en croches, ré mi♭ en noires (à partir du sol au-dessus du do central) |
 | `piano-chords.wav`  | A6     | Au piano : do mineur, fa mineur en blanches, sol majeur en ronde, à la main gauche                                  |
 
 Les vérifications du corpus (`check` dans `src/corpus/audio.ts`) comparent les hauteurs (sans l'octave) et les durées écrites : une vraie prise doit donc suivre le rythme indiqué, sans exigence de tempo.

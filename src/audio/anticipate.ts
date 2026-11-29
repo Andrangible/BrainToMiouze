@@ -1,7 +1,11 @@
 /**
- * Does a command announce music that the user is about to play? Then the app starts recording as
- * soon as the command is sent, instead of waiting for the model to ask (record_audio): the model
- * still decides, and an unused recording is dropped. Local and cheap, like « annule ».
+ * Does a command announce music that the user is about to play? Two uses, from one list of phrases
+ * (`TRIGGERS`, also shown in the settings):
+ * - anticipation: the app starts recording as soon as the command is sent, instead of waiting for the
+ *   model to ask (record_audio); the model still decides, and an unused recording is dropped;
+ * - relay: a dictated phrase that ends with one of them ("transcris ceci") hands the microphone over
+ *   to the music, then back to the dictation for the rest of the command.
+ * Local and cheap, like « annule ».
  */
 
 const normalize = (text: string) =>
@@ -11,14 +15,55 @@ const normalize = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z' ]/g, ' ')
     .replace(/\s+/g, ' ')
+    .trim()
 
-/** Words that point at music to come: "ce motif", "ces notes"… (a selection can also be meant). */
-const DEICTIC =
-  /\b(ce|cet|cette|ces|this|these)\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\b/
+export interface Trigger {
+  /** As shown in the settings. */
+  label: string
+  /** On the normalized text (no accents, lower case). */
+  pattern: RegExp
+  /**
+   * deictic: points at music ("ce motif"), which a selection or a recording just made can also mean;
+   * playing: says that the user will play ("je vais jouer", "écoute").
+   */
+  kind: 'deictic' | 'playing'
+  /** Only at the end of a dictated phrase (relay), never inside a command: "ça" is too common. */
+  endOnly?: boolean
+}
 
-/** Words that say the user will play: "je vais jouer", "écoute", "ce que je chante"… */
-const PLAYING =
-  /\b(ce que je (vais )?(joue|jouer|chante|chanter|tape|taper|fredonne|fredonner|siffle|siffler)|je (vais )?(te |vous )?(jouer|chanter|taper|fredonner|siffler)|ecoute|ecoutez|enregistre|enregistrer|what i (play|sing|tap|hum)|listen|record)\b/
+const PLAY_VERBS = 'jouer|chanter|taper|fredonner|siffler'
+const PLAYED_VERBS = 'joue|chante|tape|fredonne|siffle'
+
+export const TRIGGERS: readonly Trigger[] = [
+  { label: '« ceci »', pattern: /\bceci\b/, kind: 'deictic' },
+  {
+    label: '« ça », « cela » (en fin de phrase, sans sélection)',
+    pattern: /\b(ca|cela)\b/,
+    kind: 'deictic',
+    endOnly: true,
+  },
+  {
+    label: '« ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »…',
+    pattern:
+      /\b(ce|cet|cette|ces|this|these)\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\b/,
+    kind: 'deictic',
+  },
+  {
+    label: '« écoute », « écoutez », « enregistre »',
+    pattern: /\b(ecoute|ecoutez|enregistre|enregistrer|listen|record)\b/,
+    kind: 'playing',
+  },
+  {
+    label: '« je vais jouer / chanter / taper / fredonner » (aussi « je vais te… »)',
+    pattern: new RegExp(`\\bje (vais )?(te |vous )?(${PLAY_VERBS})\\b`),
+    kind: 'playing',
+  },
+  {
+    label: '« ce que je joue / chante / tape / fredonne »',
+    pattern: new RegExp(`\\b(ce que je (vais )?(${PLAYED_VERBS}|${PLAY_VERBS})|what i (play|sing|tap|hum))\\b`),
+    kind: 'playing',
+  },
+]
 
 export interface AnticipationContext {
   /** The user selected notes: "ce motif" may mean them. */
@@ -27,9 +72,32 @@ export interface AnticipationContext {
   justRecorded: boolean
 }
 
+/** Whether a trigger announces music to come in this context. */
+function announces(trigger: Trigger, text: string, context: AnticipationContext): boolean {
+  if (trigger.kind === 'deictic') return !context.hasSelection && !context.justRecorded
+  // After a recording, only an explicit announcement ("je vais…", "écoute") asks for a new one.
+  return !context.justRecorded || /\b(je vais|ecoute|enregistre)/.test(text)
+}
+
+/** A sent command announces music: anticipation starts recording at once. */
 export function expectsRecording(command: string, context: AnticipationContext): boolean {
   const text = normalize(command)
-  if (PLAYING.test(text)) return !context.justRecorded || /\b(je vais|ecoute|enregistre)/.test(text)
-  if (DEICTIC.test(text)) return !context.hasSelection && !context.justRecorded
-  return false
+  return TRIGGERS.some((trigger) => !trigger.endOnly && trigger.pattern.test(text) && announces(trigger, text, context))
+}
+
+/** A dictated phrase ends with an announcement of music: the relay hands the microphone to the music. */
+export function endsWithTrigger(phrase: string, context: AnticipationContext): boolean {
+  const text = normalize(phrase)
+  return TRIGGERS.some((trigger) => {
+    const atEnd = new RegExp(`(?:${trigger.pattern.source})$`)
+    return atEnd.test(text) && announces(trigger, text, context)
+  })
+}
+
+/** Where the music was played in a relayed command, as the model and the history read it. */
+export const PLAYED_MARK = '(musique jouée)'
+
+/** The command sent after a relay: the dictated words around the music. */
+export function relayedCommand(before: string, after: string): string {
+  return [before.trim(), PLAYED_MARK, after.trim()].filter(Boolean).join(' ')
 }

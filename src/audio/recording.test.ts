@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { performance } from '../engine/capture/performance'
-import { expectsRecording } from './anticipate'
+import { endsWithTrigger, expectsRecording, relayedCommand, TRIGGERS } from './anticipate'
 import { RecordingMonitor } from './monitor'
 import { synthesize } from './synth'
 
@@ -54,4 +54,36 @@ describe('expectsRecording', () => {
     ['violoncelles arpèges do mi bémol sol en triolets', none, false],
     ['ajoute un piano', none, false],
   ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
+})
+
+describe('endsWithTrigger (relay)', () => {
+  const none = { hasSelection: false, justRecorded: false }
+  const selected = { hasSelection: true, justRecorded: false }
+
+  it.each([
+    ['transcris ceci', none, true],
+    ['Transcris ceci', none, true],
+    ['mets ça', none, true],
+    ['mets ça', selected, false],
+    ['insère ce motif', none, true],
+    ['insère ce motif', selected, false],
+    ['écoute', none, true],
+    ['je vais te jouer', none, true],
+    ['transcris ceci à la main gauche mesure 18', none, false],
+    ['double ça aux altos', none, false],
+    ['ajoute un piano', none, false],
+  ])('%s', (phrase, context, expected) => expect(endsWithTrigger(phrase, context)).toBe(expected))
+
+  it('keeps "ça" for the end of a dictated phrase only', () => {
+    expect(expectsRecording('mets ça à la flûte', none)).toBe(false)
+    expect(expectsRecording('transcris ceci à la main gauche', none)).toBe(true)
+  })
+
+  it('assembles the command around the music, and lists the triggers for the settings', () => {
+    expect(relayedCommand('transcris ceci', 'à la main gauche mesure 18')).toBe(
+      'transcris ceci (musique jouée) à la main gauche mesure 18',
+    )
+    expect(relayedCommand('transcris ceci ', '')).toBe('transcris ceci (musique jouée)')
+    expect(TRIGGERS.map((trigger) => trigger.label).join(' ')).toMatch(/ceci.*ça.*ce motif.*écoute.*je vais jouer/)
+  })
 })

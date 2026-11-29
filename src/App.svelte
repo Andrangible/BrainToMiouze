@@ -5,7 +5,7 @@
   import { referenceProvider } from './agent/providers/scripted'
   import type { RecordRequest } from './agent/agent'
   import type { CaptureKind } from './audio/analyze'
-  import { expectsRecording } from './audio/anticipate'
+  import { endsWithTrigger, expectsRecording, PLAYED_MARK } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { ANALYSIS_RATE, resample } from './audio/resample'
@@ -44,9 +44,11 @@
     listProjects,
     loadCurrentProject,
     loadProject,
+    loadSounds,
     newProjectId,
     type ProjectSummary,
     saveProject,
+    saveSound,
     setCurrentProjectId,
   } from './storage/db'
   import { saveFile } from './ui/files'
@@ -100,9 +102,11 @@
   /** Started when the command announced music to come, before the agent asks for it. */
   let anticipated: RecordingHandle | undefined
   /** Sounds recorded during the current command, in order, for the history's download links. */
-  let commandSounds: string[] = []
+  let commandSounds: Uint8Array[] = []
   /** Sound of each capture recorded in this page ("entry id:capture id" → object URL). */
   let captureAudio = $state<Record<string, string>>({})
+  /** The last take of the project, downloadable from the « ⋯ » menu. */
+  let lastSound = $state<{ captureId: string; wav: Uint8Array } | undefined>()
 
   const score = $derived(session.score)
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
@@ -140,6 +144,7 @@
       if (saved && session.entries.length === 0 && session.score.staves.length === 0) {
         session = saved.session
         projectId = saved.id
+        void loadProjectSounds(saved.id)
       }
     })
   })
@@ -170,9 +175,10 @@
     // A recording in progress belongs to the project it started in; recorded sounds are keyed by entry id.
     if (recorder) recorder.cancel()
     recording = undefined
-    captureAudio = {}
+    forgetSounds()
     session = next
     projectId = id
+    void loadProjectSounds(id)
     void persist(id, next)
     void setCurrentProjectId(id)
   }
@@ -303,8 +309,12 @@
     recordNotice = undefined
     commandSounds = []
     const before = session.entries.length
+    // Music played in the middle of the dictated command (relay): it is this command's recording.
+    const played = command.includes(PLAYED_MARK) ? relayed : undefined
+    relayed = undefined
     // "Insère ce motif…": listen right away, the agent will ask for this recording.
     if (
+      !played &&
       audioInput &&
       recordingPrefs.anticipate &&
       !localIntent(command) &&
@@ -316,8 +326,8 @@
       provider,
       selection: $state.snapshot(selection),
       askUser,
-      recordAudio: audioInput ? recordForAgent : undefined,
-      listening: !!anticipated,
+      recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,
+      listening: played ? 'played' : !!anticipated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return
@@ -343,7 +353,7 @@
   }
 
   /** Opens the microphone; the progress shows in the command bar. */
-  function startRecording(forAgent: boolean): RecordingHandle | undefined {
+  function startRecording(forAgent: boolean, endSilence?: number): RecordingHandle | undefined {
     if (!audioInput) return undefined
     speechOutput?.cancel()
     preloadTranscription()
@@ -352,7 +362,7 @@
     const handle = audioInput.start({
       countIn: prefs.countIn ? { qpm: DEFAULT_TEMPO, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
       metronome: prefs.countIn && prefs.metronome,
-      monitor: { endSilence: prefs.endSilence },
+      monitor: { endSilence: endSilence ?? prefs.endSilence },
       onProgress: (progress) => {
         if (!recording || recorder !== handle) return
         recording.phase = progress.phase
@@ -377,7 +387,7 @@
   async function finishRecording(
     handle: RecordingHandle,
     kind: CaptureKind,
-  ): Promise<{ data?: CaptureData; sound?: string; reason?: string }> {
+  ): Promise<{ data?: CaptureData; wav?: Uint8Array; reason?: string }> {
     const result = await handle.done
     if (recorder === handle) recorder = undefined
     if (!result) {
@@ -388,8 +398,7 @@
     try {
       const data = await transcribeRecording(result, kind)
       const wav = encodeWav(resample(result.samples, result.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE)
-      const sound = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }))
-      return data.notes.length > 0 ? { data, sound } : { reason: RECORD_REASONS.nothing, sound }
+      return data.notes.length > 0 ? { data, wav } : { reason: RECORD_REASONS.nothing, wav }
     } catch (error) {
       return { reason: `Transcription impossible : ${error instanceof Error ? error.message : String(error)}` }
     } finally {
@@ -403,8 +412,35 @@
     anticipated = undefined
     if (!handle) return undefined
     if (recording) recording.forAgent = true
-    const { data, sound, reason } = await finishRecording(handle, request.kind)
-    if (sound && data) commandSounds.push(sound)
+    const { data, wav, reason } = await finishRecording(handle, request.kind)
+    if (wav && data) commandSounds.push(wav)
+    if (reason) recordNotice = reason
+    return data
+  }
+
+  type Take = Awaited<ReturnType<typeof finishRecording>>
+  /** Music played in the middle of a dictated command (relay), transcribed while the dictation goes on. */
+  let relayed: Promise<Take> | undefined
+
+  /** Relay: records the music announced by the dictated phrase; true when something was played. */
+  async function playForRelay(): Promise<boolean> {
+    if (!audioInput || recorder || pending) return false
+    recordNotice = undefined
+    const handle = startRecording(true, recordingPrefs.relaySilence)
+    if (!handle) return false
+    const take = finishRecording(handle, 'auto')
+    relayed = take
+    if (await handle.done) return true
+    if (relayed === take) relayed = undefined
+    const { reason } = await take
+    if (reason) recordNotice = reason
+    return false
+  }
+
+  /** record_audio for a relayed command: the music was already played. */
+  async function takePlayed(take: Promise<Take>): Promise<CaptureData | undefined> {
+    const { data, wav, reason } = await take
+    if (wav && data) commandSounds.push(wav)
     if (reason) recordNotice = reason
     return data
   }
@@ -416,7 +452,7 @@
     const handle = startRecording(false)
     if (!handle) return
     const startedIn = projectId
-    const { data, sound, reason } = await finishRecording(handle, 'auto')
+    const { data, wav, reason } = await finishRecording(handle, 'auto')
     if (projectId !== startedIn) return
     if (!data) {
       recordNotice = reason
@@ -424,21 +460,55 @@
     }
     const before = session.entries.length
     const next = recordCapture(session, data)
-    keepSounds(next.entries.slice(before), sound ? [sound] : [])
+    keepSounds(next.entries.slice(before), wav ? [wav] : [])
     update(next)
   }
 
-  /** Links the recorded sounds to the captures of new history entries, in order. */
-  function keepSounds(entries: SessionState['entries'], sounds: string[]): void {
+  /**
+   * Links the recorded sounds to the captures of new history entries, in order, and keeps them in the
+   * project (IndexedDB), so that they can still be downloaded after the app is reopened.
+   */
+  function keepSounds(entries: SessionState['entries'], sounds: Uint8Array[]): void {
     const ids = entries.flatMap((entry) => (entry.captures ?? []).map((id) => ({ entry: entry.id, id })))
     // A failed command lists its captures, then keeps them in entries of their own: same sounds.
-    const byCapture = new Map<string, string>()
+    const byCapture = new Map<string, Uint8Array>()
     let next = 0
     for (const { entry, id } of ids) {
       if (!byCapture.has(id) && next < sounds.length) byCapture.set(id, sounds[next++])
-      const sound = byCapture.get(id)
-      if (sound) captureAudio[`${entry}:${id}`] = sound
+      const wav = byCapture.get(id)
+      if (!wav) continue
+      showSound(`${entry}:${id}`, id, wav)
+      void saveSound(projectId, entry, id, wav)
     }
+  }
+
+  /** Makes a recorded sound downloadable in the history, and the last one from the « ⋯ » menu. */
+  function showSound(key: string, captureId: string, wav: Uint8Array): void {
+    URL.revokeObjectURL(captureAudio[key] ?? '')
+    captureAudio[key] = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }))
+    lastSound = { captureId, wav }
+  }
+
+  /** The sounds kept for a project, when it is opened. */
+  async function loadProjectSounds(id: string): Promise<void> {
+    const sounds = await loadSounds(id)
+    if (id !== projectId) return
+    for (const sound of [...sounds].reverse()) showSound(sound.key, sound.captureId, sound.wav)
+  }
+
+  function forgetSounds(): void {
+    for (const url of Object.values(captureAudio)) URL.revokeObjectURL(url)
+    captureAudio = {}
+    lastSound = undefined
+  }
+
+  async function downloadLastSound(): Promise<void> {
+    if (!lastSound) return
+    const hint = await saveFile(lastSound.wav, `enregistrement-${lastSound.captureId}.wav`, 'audio/wav', {
+      title: `Enregistrement ${lastSound.captureId}`,
+      downloadedHint: 'le son de la dernière prise, pour le corpus ou pour l’écouter ailleurs.',
+    })
+    if (hint) showNotice(hint)
   }
 
   /** Plays the notes heard in a capture, with a piano (a rhythm on one note). */
@@ -538,6 +608,8 @@
     onExport={exportMusicXml}
     onProjects={showProjects}
     onSaveProject={saveProjectFile}
+    lastSound={lastSound?.captureId}
+    onDownloadSound={downloadLastSound}
     onOpenFile={openChosenFile}
     onRename={rename}
     {notice}
@@ -601,6 +673,16 @@
     onRecord={recordFirst}
     onFinishRecording={() => recorder?.finish()}
     onCancelRecording={() => recorder?.cancel()}
+    relay={audioInput && speechInput && recordingPrefs.relay
+      ? {
+          triggers: (phrase) =>
+            endsWithTrigger(phrase, {
+              hasSelection: !!selection,
+              justRecorded: session.entries.at(-1)?.kind === 'capture',
+            }),
+          play: playForRelay,
+        }
+      : undefined}
   />
 </div>
 

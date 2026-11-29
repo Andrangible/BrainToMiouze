@@ -5,7 +5,7 @@
  */
 import type { CaptureData } from '../engine/model/types'
 import { detectOnsets } from './onsets'
-import { cleanNotes } from './postprocess'
+import { cleanNotesReport } from './postprocess'
 import { ANALYSIS_RATE, resample } from './resample'
 import type { PitchNote } from './transcribe'
 
@@ -27,9 +27,43 @@ export interface AnalyzeOptions {
   monophonic?: boolean | 'auto'
 }
 
-/** Mono audio at the analysis rate, with its peak brought to 0.9 (quiet microphones). */
+/** Rumble and handling noise are below the lowest notes we write: a 2nd-order high-pass at this frequency. */
+const HIGH_PASS_HZ = 40
+
+/** In-place 2nd-order Butterworth high-pass filter (RBJ biquad). */
+export function highPass(audio: Float32Array, rate: number, frequency: number): void {
+  const w0 = (2 * Math.PI * frequency) / rate
+  const alpha = Math.sin(w0) / Math.SQRT2
+  const cos = Math.cos(w0)
+  const a0 = 1 + alpha
+  const [b0, b1, b2] = [(1 + cos) / 2 / a0, -(1 + cos) / a0, (1 + cos) / 2 / a0]
+  const [a1, a2] = [(-2 * cos) / a0, (1 - alpha) / a0]
+  let [x1, x2, y1, y2] = [0, 0, 0, 0]
+  for (let i = 0; i < audio.length; i++) {
+    const x = audio[i]
+    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+    ;[x2, x1, y2, y1] = [x1, x, y1, y]
+    audio[i] = y
+  }
+}
+
+/** Noise floor: the 10th percentile of the level of 50 ms frames, in dBFS. */
+export function noiseFloor(audio: Float32Array, rate: number): number {
+  const size = Math.floor(rate * 0.05)
+  const levels: number[] = []
+  for (let start = 0; start + size <= audio.length; start += size) {
+    let energy = 0
+    for (let i = start; i < start + size; i++) energy += audio[i] * audio[i]
+    levels.push(10 * Math.log10(energy / size + 1e-12))
+  }
+  levels.sort((a, b) => a - b)
+  return levels.length ? levels[Math.floor(levels.length / 10)] : -120
+}
+
+/** Mono audio at the analysis rate, without rumble, with its peak brought to 0.9 (quiet microphones). */
 export function prepare(recording: Recording): Float32Array {
   const audio = Float32Array.from(resample(recording.samples, recording.sampleRate, ANALYSIS_RATE))
+  highPass(audio, ANALYSIS_RATE, HIGH_PASS_HZ)
   let peak = 0
   for (const sample of audio) peak = Math.max(peak, Math.abs(sample))
   if (peak > 1e-4) for (let i = 0; i < audio.length; i++) audio[i] *= 0.9 / peak
@@ -58,7 +92,12 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
     for (let i = from; i < to; i++) energy += audio[i] * audio[i]
     return 10 * Math.log10(energy / Math.max(1, to - from) + 1e-12)
   }
-  const notes = cleanNotes(await options.transcriber(audio), { onsets, level, monophonic: options.monophonic })
+  const { notes, ignored } = cleanNotesReport(await options.transcriber(audio), {
+    onsets,
+    level,
+    floor: noiseFloor(audio, ANALYSIS_RATE),
+    monophonic: options.monophonic,
+  })
   if (options.kind === 'auto' && onsets.length >= 2 && notes.length < 0.5 * onsets.length) return rhythm()
-  return { kind: 'notes', ...base, notes }
+  return { kind: 'notes', ...base, notes, ...(ignored > 0 ? { ignored } : {}) }
 }

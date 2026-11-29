@@ -1,64 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import { CORPUS } from '../src/corpus/commands'
-
-type VoiceWindow = Window & { __phrases: string[]; __spoken: string[] }
-
-/**
- * Replaces the browser's speech recognition and synthesis: each time the microphone listens, it
- * hears the next phrase of `window.__phrases` (half of it first, as an interim result); what is read
- * aloud goes to `window.__spoken`. `recognition: false` removes speech recognition (as in Firefox).
- */
-async function fakeSpeech(page: Page, options: { recognition?: boolean; speakReplies?: boolean } = {}) {
-  await page.addInitScript(
-    ({ recognition, speakReplies }) => {
-      const w = window as unknown as VoiceWindow & Record<string, unknown>
-      w.__phrases = []
-      w.__spoken = []
-      class FakeRecognition {
-        lang = ''
-        continuous = true
-        interimResults = false
-        maxAlternatives = 1
-        onresult: ((event: unknown) => void) | null = null
-        onerror: ((event: unknown) => void) | null = null
-        onend: (() => void) | null = null
-        start() {
-          const phrase = w.__phrases.shift() ?? ''
-          const emit = (text: string, isFinal: boolean) =>
-            this.onresult?.({ results: [Object.assign([{ transcript: text }], { isFinal })] })
-          const words = phrase.split(' ')
-          setTimeout(() => emit(words.slice(0, Math.ceil(words.length / 2)).join(' '), false), 50)
-          setTimeout(() => {
-            emit(phrase, true)
-            this.onend?.()
-          }, 150)
-        }
-        stop() {
-          this.onend?.()
-        }
-        abort() {}
-      }
-      delete w.webkitSpeechRecognition
-      delete w.SpeechRecognition
-      if (recognition) w.SpeechRecognition = FakeRecognition
-      class FakeUtterance {
-        lang = ''
-        voice: unknown = null
-        constructor(readonly text: string) {}
-      }
-      w.SpeechSynthesisUtterance = FakeUtterance
-      Object.defineProperty(window, 'speechSynthesis', {
-        configurable: true,
-        value: { speak: (u: FakeUtterance) => w.__spoken.push(u.text), cancel() {}, getVoices: () => [] },
-      })
-      if (speakReplies) {
-        const voice = { speakReplies: true, autoSend: true }
-        localStorage.setItem('braintomiouze.settings', JSON.stringify({ active: 'gemini', byKind: {}, voice }))
-      }
-    },
-    { recognition: options.recognition ?? true, speakReplies: options.speakReplies ?? false },
-  )
-}
+import { fakeSpeech, type VoiceWindow } from './helpers'
 
 const items = (page: Page) => page.getByTestId('history-item')
 const mic = (page: Page) => page.getByRole('button', { name: 'Dicter une commande' })
@@ -134,4 +76,18 @@ test('without speech recognition there is no microphone button', async ({ page }
   await page.goto('/?provider=scripted')
   await expect(input(page)).toBeVisible()
   await expect(mic(page)).toHaveCount(0)
+})
+
+test('the settings list the phrases that hand the microphone to the music', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.goto('/')
+  await page.getByTestId('agent-button').click()
+  const relay = page.getByRole('checkbox', { name: /Relais dictée ↔ musique/ })
+  await expect(relay).toBeChecked()
+  const help = page.getByTestId('relay-help')
+  await expect(help).toContainText('« ceci »')
+  await expect(help).toContainText('« ce motif », « ces notes »')
+  await expect(help).toContainText('« je vais jouer / chanter / taper / fredonner »')
+  await relay.uncheck()
+  await expect(help).toHaveCount(0)
 })

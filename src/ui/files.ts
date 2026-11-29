@@ -10,13 +10,13 @@ export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches
  * download, telling where the file is.
  */
 export async function saveFile(
-  content: string,
+  content: string | Uint8Array,
   name: string,
   type: string,
   options: { title: string; downloadedHint: string },
 ): Promise<string | undefined> {
   const touch = isTouch()
-  const file = new File([content], name, { type })
+  const file = new File([content as BlobPart], name, { type })
   if (touch && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: options.title })
@@ -26,7 +26,7 @@ export async function saveFile(
       // Sharing failed: download instead.
     }
   }
-  const url = URL.createObjectURL(new Blob([content], { type }))
+  const url = URL.createObjectURL(new Blob([content as BlobPart], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = name
