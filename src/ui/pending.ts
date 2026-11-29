@@ -16,3 +16,15 @@ export interface PendingCommand {
   notice?: string
   question?: PendingQuestion
 }
+
+/** A recording in progress, shown in the command bar. */
+export interface RecordingView {
+  /** starting: opening the microphone; waiting: recorded, the agent has not asked for it yet. */
+  phase: 'starting' | 'count-in' | 'recording' | 'waiting' | 'analyzing'
+  seconds: number
+  onsets: number
+  /** Input level, 0..1. */
+  level: number
+  /** Part of a command (record_audio or anticipated), or started with the record button. */
+  forAgent: boolean
+}

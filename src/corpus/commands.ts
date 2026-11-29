@@ -25,7 +25,12 @@ export interface CorpusCommand {
   command: string
   expected: string
   /** Milestone whose validation includes this command. */
-  milestone: 2 | 3
+  milestone: 2 | 3 | 5
+  /**
+   * A recording that goes with the command: made just before it with the record button ("before"),
+   * or played when the agent asks for it with record_audio ("during").
+   */
+  audio?: { fixture: string; when: 'before' | 'during' }
   /** Selection made in the app before typing the command. */
   selection?: (score: Score) => UISelection | undefined
   /** Reference answer for scripted runs (undo and redo need none: the app handles them). */

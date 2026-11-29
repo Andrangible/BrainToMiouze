@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diatonicStepAbove, formatPitch, keyAlter, midiNumber, parsePitch } from './pitch'
+import { diatonicStepAbove, formatPitch, keyAlter, midiNumber, parsePitch, spellMidi } from './pitch'
 
 describe('pitch', () => {
   it('parses and formats scientific pitch notation', () => {
@@ -27,5 +27,36 @@ describe('pitch', () => {
   it('finds the upper diatonic neighbour in the key', () => {
     expect(formatPitch(diatonicStepAbove(parsePitch('G5'), -3))).toBe('Ab5')
     expect(formatPitch(diatonicStepAbove(parsePitch('B4'), 0))).toBe('C5')
+  })
+})
+
+describe('spellMidi', () => {
+  const key = (fifths: number, mode: 'major' | 'minor' = 'major') => ({ fifths, mode })
+
+  it('spells notes as the key does', () => {
+    expect(formatPitch(spellMidi(63, key(-3, 'minor')))).toBe('Eb4')
+    expect(formatPitch(spellMidi(71, key(-3, 'minor')))).toBe('B4')
+    expect(formatPitch(spellMidi(69, key(-3, 'minor')))).toBe('A4')
+    expect(formatPitch(spellMidi(66, key(-3, 'minor')))).toBe('F#4')
+    expect(formatPitch(spellMidi(61, key(-1, 'minor')))).toBe('C#4')
+    expect(formatPitch(spellMidi(65, key(6)))).toBe('E#4')
+    expect(formatPitch(spellMidi(59, key(-6)))).toBe('Cb4')
+    expect(formatPitch(spellMidi(60, key(7)))).toBe('B#3')
+    expect(formatPitch(spellMidi(68, key(0)))).toBe('G#4')
+    expect(formatPitch(spellMidi(66, key(0)))).toBe('F#4')
+    expect(formatPitch(spellMidi(61, key(-1)))).toBe('C#4')
+    expect(formatPitch(spellMidi(70, key(0)))).toBe('Bb4')
+    expect(formatPitch(spellMidi(63, key(0)))).toBe('Eb4')
+    expect(formatPitch(spellMidi(65, key(1)))).toBe('F4')
+    expect(formatPitch(spellMidi(61, key(-3, 'minor')))).toBe('Db4')
+    expect(formatPitch(spellMidi(64, key(-3, 'minor')))).toBe('E4')
+  })
+
+  it('keeps the MIDI number in every key', () => {
+    for (let fifths = -7; fifths <= 7; fifths++) {
+      for (const mode of ['major', 'minor'] as const) {
+        for (let midi = 21; midi <= 108; midi++) expect(midiNumber(spellMidi(midi, { fifths, mode }))).toBe(midi)
+      }
+    }
   })
 })

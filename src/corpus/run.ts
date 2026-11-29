@@ -1,6 +1,7 @@
 import type { LLMProvider } from '../agent/provider'
-import type { Score } from '../engine/model/types'
-import { newSession, runSessionCommand, type SessionEntry, type SessionState } from '../session/session'
+import type { CaptureData, Score } from '../engine/model/types'
+import { newSession, recordCapture, runSessionCommand, type SessionEntry, type SessionState } from '../session/session'
+import { expectsRecording } from '../audio/anticipate'
 import type { CorpusCommand } from './commands'
 import { looksEnglish } from './language'
 
@@ -26,6 +27,10 @@ export interface RunCorpusOptions {
   /** Checked before each command: true stops the run (budget, quota). */
   shouldStop?: () => boolean
   pauseMs?: number
+  /** Score to start from instead of an empty one (when not resuming). */
+  start?: () => Score
+  /** Gives the capture of an audio fixture: its transcription, or a capture written in code. */
+  audio?: (fixture: string) => Promise<CaptureData>
 }
 
 /** The corpus commands are in French: the summary and the questions must be too. */
@@ -40,17 +45,35 @@ export async function runCorpus(
   entries: CorpusCommand[],
   options: RunCorpusOptions = {},
 ): Promise<{ results: CorpusResult[]; progress: CorpusProgress }> {
-  let state = options.resume?.state ?? newSession()
+  let state = options.resume?.state ?? newSession(options.start?.())
   const scores = new Map<string, Score>(Object.entries(options.resume?.scores ?? {}))
   const results: CorpusResult[] = []
   for (const entry of entries) {
     if (options.shouldStop?.()) break
+    const audio = entry.audio
+    const capture = async () => {
+      if (!audio || !options.audio) throw new Error(`No audio for corpus command ${entry.id}`)
+      return options.audio(audio.fixture)
+    }
+    // Played first with the record button, then described by the command.
+    if (audio?.when === 'before') state = recordCapture(state, await capture())
     const previous = state.score
+    const selection = entry.selection?.(state.score)
+    // As in the app: a command that announces music starts the recording, and the model is told.
+    const listening =
+      audio?.when === 'during' &&
+      expectsRecording(entry.command, {
+        hasSelection: !!selection,
+        justRecorded: state.entries.at(-1)?.kind === 'capture',
+      })
     state = await runSessionCommand(state, entry.command, {
       provider: () => provider,
-      selection: entry.selection?.(state.score),
+      selection,
+      recordAudio: audio?.when === 'during' ? capture : undefined,
+      listening,
     })
-    const session = state.entries[state.entries.length - 1]
+    // The command's entry (a failed command may be followed by the capture entries it keeps).
+    const session = state.entries.findLast((candidate) => candidate.kind !== 'capture')!
     scores.set(entry.id, state.score)
     const problems = entry.check
       ? [

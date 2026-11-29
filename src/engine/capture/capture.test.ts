@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest'
+import { createScore } from '../build'
+import { addCapture } from '../ops/captures'
+import type { Score } from '../model/types'
+import { groupOnsets } from './chords'
+import { Timeline } from './meter'
+import { performance, type PerformanceOptions } from './performance'
+import { type Grid, GridPlan, quantizeOnsets } from './quantize'
+import { type Keep, renderCapture } from './render'
+import { inputsText } from './spell'
+
+const JITTER = [0, 25, -30, 15, -20, 30, -10, 20]
+
+function score(beats = 4, beatType = 4, fifths = 0): Score {
+  return createScore({
+    title: 't',
+    key: { fifths, mode: 'major' },
+    time: { beats, beatType },
+    measureCount: 1,
+  })
+}
+
+interface Case {
+  grid?: Grid
+  keep?: Keep
+  time?: [number, number]
+  qpm?: number
+  sequence?: string[][]
+  anchor?: number
+}
+
+/** Renders a performance at measure 1 and returns its text and tempo. */
+function render(text: string, perf: PerformanceOptions = {}, options: Case = {}) {
+  const s = score(...(options.time ?? [4, 4]))
+  const capture = addCapture(s, performance(text, perf))
+  const timeline = new Timeline(s)
+  const rendered = renderCapture({
+    capture,
+    timeline,
+    anchor: options.anchor ?? 0,
+    grid: options.grid ?? 'auto',
+    keep: options.keep ?? 'both',
+    qpm: options.qpm,
+    sequence: options.sequence,
+  })
+  return {
+    text: inputsText(rendered.notes, timeline, rendered.regionStart),
+    qpm: Math.round(rendered.qpm ?? 0),
+    rendered,
+  }
+}
+
+describe('groupOnsets', () => {
+  const note = (midi: number, start: number, duration = 0.5, confidence = 0.9) => ({
+    midi,
+    start,
+    duration,
+    confidence,
+  })
+
+  it('groups notes that start together into chords', () => {
+    const onsets = groupOnsets([note(60, 0), note(64, 0.02), note(67, 0.045), note(62, 1)])
+    expect(onsets.map((o) => o.midis)).toEqual([[60, 64, 67], [62]])
+  })
+
+  it('anchors the chord window on its first note', () => {
+    expect(groupOnsets([note(60, 0), note(64, 0.05), note(67, 0.1)]).map((o) => o.midis)).toEqual([[60, 64], [67]])
+  })
+
+  it('removes duplicates, reduces to the top or bottom voice and clips ends', () => {
+    const notes = [note(60, 0, 2), note(60, 0.01, 1, 0.5), note(64, 0), note(62, 1), note(65, 1)]
+    expect(groupOnsets(notes).map((o) => o.midis)).toEqual([
+      [60, 64],
+      [62, 65],
+    ])
+    expect(groupOnsets(notes, 'top').map((o) => o.midis)).toEqual([[64], [65]])
+    expect(groupOnsets(notes, 'bottom').map((o) => o.midis)).toEqual([[60], [62]])
+    expect(groupOnsets(notes)[0].end).toBe(1)
+  })
+})
+
+describe('tempo estimation', () => {
+  const estimate = (text: string, perf: PerformanceOptions = {}, time: [number, number] = [4, 4]) => {
+    const s = score(...time)
+    const onsets = groupOnsets(performance(text, perf).notes)
+    const plan = new GridPlan('auto', new Timeline(s))
+    return quantizeOnsets(
+      onsets.map((o) => o.time),
+      { plan, anchor: 0 },
+    )
+  }
+
+  it.each([
+    ['quarters at 90', 'C4q D4q E4q F4q G4q', 90],
+    ['quarters at 120', 'C4q D4q E4q F4q G4q', 120],
+    ['eighths at 90', 'C4e D4e E4e F4e G4e A4e B4e C5e', 90],
+    ['dotted rhythm at 90', 'C4q. D4e E4q F4q G4h A4h', 90],
+    ['dotted rhythm at 72', 'C4q. D4e E4q F4q G4h A4h', 72],
+  ])('%s', (_, text, qpm) => {
+    expect(Math.abs(estimate(text, { qpm }).qpm - qpm)).toBeLessThan(1.5)
+    expect(Math.abs(estimate(text, { qpm, jitter: JITTER }).qpm - qpm)).toBeLessThan(3)
+  })
+
+  it('prefers the reading closest to quarter = 90', () => {
+    // Quarters at 160 read as eighths at 80.
+    expect(Math.round(estimate('C4q D4q E4q F4q G4q A4q', { qpm: 160 }).qpm)).toBe(80)
+  })
+
+  it('finds triplets in one beat', () => {
+    const result = estimate('C4q 3[D4e E4e F4e] G4q A4q', { qpm: 90, jitter: JITTER })
+    expect(Math.abs(result.qpm - 90)).toBeLessThan(2.5)
+    expect([...result.ternary]).toEqual([12])
+    expect(result.ticks).toEqual([0, 12, 16, 20, 24, 36])
+  })
+
+  it('handles one or two onsets', () => {
+    expect(estimate('C4q').qpm).toBe(90)
+    expect(estimate('C4q D4q', { qpm: 100 }).ticks).toEqual([0, 12])
+  })
+})
+
+describe('renderCapture', () => {
+  it('keeps the pitches on one grid value ("en croches")', () => {
+    const played = 'G4q A4e Bb4e. C5s D5h'
+    expect(render(played, {}, { keep: 'pitches', grid: 'eighth' }).text).toBe('G4e A4e Bb4e C5e D5e')
+    expect(render(played, {}, { keep: 'pitches', grid: 'eighth_triplet' }).text).toBe('3[G4e A4e Bb4e] 3[C5e D5e re]')
+    expect(() => render(played, {}, { keep: 'pitches', grid: 'auto' })).toThrow(/grid such as/)
+  })
+
+  it('keeps the rhythm and the pitches, with jitter', () => {
+    const played = 'C5q. D5e E5q F5q | G5h A5q B5q'.replace(' |', '')
+    expect(render(played).text).toBe('C5q. D5e E5q F5q | G5h A5q B5q')
+    expect(render(played, { jitter: JITTER }).text).toBe('C5q. D5e E5q F5q | G5h A5q B5q')
+    expect(render(played, { jitter: JITTER, qpm: 110 }).qpm).toBeGreaterThan(105)
+  })
+
+  it('keeps rests after short notes, and fills staccato notes to the next one', () => {
+    expect(render('C4q rq D4q rq E4h').text).toBe('C4q rq D4q rq | E4h')
+    expect(render('C4q rq D4q rq E4h', { legato: 0.5 }).text).toBe('C4e re rq D4e re rq | E4q')
+    expect(render('C4e D4e E4e F4e G4q', { legato: 0.3 }).text).toBe('C4e D4e E4e F4e G4e')
+  })
+
+  it('ends the last note on a beat when it is long', () => {
+    expect(render('C4q D4h.').text).toBe('C4q D4h.')
+    expect(render('C4h D4h E4h.').text).toBe('C4h D4h | E4h.')
+  })
+
+  it('writes chords and triplets', () => {
+    expect(render('<C4 E4 G4>h <D4 F4 A4>h').text).toBe('<C4 E4 G4>h <D4 F4 A4>h')
+    expect(render('C4q 3[D4e E4e F4e] G4q A4q', { jitter: JITTER }).text).toBe('C4q 3[D4e E4e F4e] G4q A4q')
+  })
+
+  it('uses the count-in for tempo and downbeat', () => {
+    // First note on beat 2 after the count-in.
+    const result = render('C4q D4q E4q', { click: true, start: 1 }, {})
+    expect(result.text).toBe('C4q D4q E4q')
+    const late = render('rq C4q D4q E4q', { click: true })
+    expect(late.text).toBe('C4q D4q E4q')
+    expect(late.rendered.regionStart).toBe(12)
+    expect(late.rendered.tempo).toBe('click')
+  })
+
+  it('puts a tapped rhythm on given pitches', () => {
+    const taps = render('xq xq xe xe xq', { taps: true }, { keep: 'rhythm', sequence: [['C4'], ['E4']] })
+    expect(taps.text).toBe('C4q E4q C4e E4e C4q')
+    expect(() => render('xq xq', { taps: true }, { keep: 'both' })).toThrow(/without pitches/)
+  })
+
+  it('reads 6/8 at a dotted quarter = 60', () => {
+    const played = 'C4q. D4q E4e F4q. G4q.'
+    expect(render(played, { qpm: 90 }, { time: [6, 8] }).text).toBe('C4q. D4q E4e | F4q. G4q.')
+    expect(() => render(played, {}, { time: [6, 8], keep: 'pitches', grid: 'eighth_triplet' })).toThrow(/does not fit/)
+  })
+})

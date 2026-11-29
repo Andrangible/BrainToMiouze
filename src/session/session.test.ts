@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 import { ScriptedProvider } from '../agent/providers/scripted'
+import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { createEmptyScore } from '../engine/empty'
 import { clearSession, loadSession, saveSession } from '../storage/db'
@@ -11,6 +12,7 @@ import {
   describeSelection,
   localIntent,
   newSession,
+  recordCapture,
   redo,
   runSessionCommand,
   selectionFocus,
@@ -145,5 +147,61 @@ describe('storage', () => {
     await clearSession(factory)
     expect(await loadSession(factory)).toBeUndefined()
     expect(await loadSession(undefined)).toBeUndefined()
+  })
+})
+
+describe('captures', () => {
+  it('records a capture as a step that can be undone, then used by a command', async () => {
+    let state = recordCapture(session(), performance('G4q A4q Bb4h', { qpm: 90 }))
+    expect(state.entries.at(-1)).toMatchObject({
+      kind: 'capture',
+      status: 'done',
+      captures: ['c1'],
+      summary: 'c1 : 3 notes en 4,2 s (sol4 la4 si♭4)',
+    })
+    expect(state.score.captures?.map((c) => c.id)).toEqual(['c1'])
+    expect(canUndo(state)).toBe(true)
+    const undone = undo(state)
+    expect(undone.score.captures ?? []).toEqual([])
+    state = redo(undone)
+    const provider = () =>
+      new ScriptedProvider([
+        {
+          toolCalls: [
+            {
+              name: 'insert_capture',
+              input: { capture: 'c1', staff: 'p1', measure: 1, grid: 'eighth', keep: 'pitches' },
+            },
+          ],
+        },
+        { text: 'Écrit en croches.' },
+      ])
+    state = await runSessionCommand(state, 'transcris ces notes en croches', { provider })
+    expect(state.entries.at(-1)).toMatchObject({ kind: 'agent', status: 'done' })
+    expect(state.score.staves[0].measures[0].events.filter((e) => e.kind === 'note')).toHaveLength(3)
+  })
+
+  it('keeps what was played when the command fails', async () => {
+    const provider = () =>
+      new ScriptedProvider([
+        { toolCalls: [{ name: 'record_audio', input: { kind: 'notes' } }] },
+        ...Array.from({ length: 3 }, () => ({
+          toolCalls: [
+            { name: 'insert_capture', input: { capture: 'c1', staff: 'p9', measure: 1, grid: 'auto', keep: 'both' } },
+          ],
+        })),
+      ])
+    const state = await runSessionCommand(session(), 'insère ce motif au violon', {
+      provider,
+      recordAudio: async () => performance('C5q D5q'),
+    })
+    expect(state.entries.map((e) => [e.kind, e.status])).toEqual([
+      ['agent', 'failed'],
+      ['capture', 'done'],
+    ])
+    expect(state.entries[0].captures).toEqual(['c1'])
+    expect(state.entries[1].command).toBe('Enregistrement (insère ce motif au violon)')
+    expect(state.score.captures?.map((c) => c.id)).toEqual(['c1'])
+    expect(state.score.staves[0].measures[0].events[0].kind).toBe('rest')
   })
 })

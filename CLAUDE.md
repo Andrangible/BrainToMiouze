@@ -224,45 +224,60 @@ Le bouton « Exporter » télécharge le MusicXML, ou le partage sur téléphone
 
 ## Entrée audio (jalon 5, après le MVP)
 
-L'utilisateur chante, joue ou tape un rythme au micro, puis le décrit en langage naturel : « transcris ces notes en croches », « applique ce rythme aux arpèges des violoncelles ». Le LLM ne transcrit jamais l'audio : un module déterministe extrait les notes, le moteur les quantifie, le LLM interprète la consigne et appelle les outils.
+L'utilisateur chante, joue ou tape un rythme au micro et le décrit en langage naturel, dans les deux ordres :
+
+- **la commande d'abord**, l'usage principal d'André : « insère ce motif à la mesure 33, au violon », puis il joue quelques notes au piano ;
+- **la musique d'abord** : il enregistre avec le bouton ⏺, puis dit « transcris ces notes en croches » ou « applique ce rythme aux arpèges des violoncelles ».
+
+Le LLM ne transcrit jamais l'audio : un module déterministe extrait les notes, le moteur les quantifie, le LLM interprète la consigne et appelle les outils.
 
 **Flux**
 
 ```
-Micro (getUserMedia + AudioWorklet)
-  ──▶ Transcription dans le navigateur : hauteurs + attaques, ou attaques seules
-  ──▶ Capture brute dans le moteur : [{hauteur?, début_s, durée_s, confiance}]
-  ──▶ Vue texte de la capture pour le LLM (comme la vue ABC)
-  ──▶ LLM : choisit portée, position, grille ; appelle un outil
-  ──▶ Moteur : quantification en fractions exactes, mesures complétées par fillMeasure
+Micro (getUserMedia sans traitement de la voix + AudioWorklet), fin automatique après un silence
+  ──▶ Transcription dans le navigateur : attaques (flux spectral) + hauteurs (Basic Pitch)
+  ──▶ Capture dans le moteur : cN = [{midi?, début_s, durée_s, confiance, autre lecture?}]
+  ──▶ Vue texte des captures pour le LLM : notes entendues + lecture par défaut du moteur
+  ──▶ LLM : choisit portée, position, grille, ce qu'il garde ; appelle un outil
+  ──▶ Moteur : tempo (décompte, donné ou estimé), grille, écriture métrique en fractions exactes
 ```
+
+**La commande d'abord : `record_audio` et l'anticipation**
+
+- L'outil `record_audio` (`kind: notes | rhythm`) est répondu par la personne, comme `ask_user` : l'application enregistre jusqu'à la fin du jeu, transcrit, ajoute la capture au brouillon de la commande et renvoie sa vue. Le LLM l'écrit ensuite avec `insert_capture`. La commande, l'enregistrement compris, reste une transaction annulable d'un coup.
+- **Anticipation** : si la commande annonce de la musique (« ce motif », « ces notes », « écoute », « je vais jouer »… sans sélection et sans enregistrement juste avant), l'application écoute dès l'envoi, sans attendre la première réponse du modèle (2 s avec Haiku, parfois bien plus en ligne). Le message dit alors au modèle que le micro enregistre ; s'il n'appelle pas `record_audio`, la prise est abandonnée.
+- Fin de l'enregistrement : bouton « Terminer », ou automatiquement 2 s (réglable) après la dernière attaque quand le niveau est retombé, 30 s au plus ; rien entendu en 12 s → « Rien entendu ».
+- Tempo : pas de métronome par défaut (on joue librement, le moteur estime le tempo) ; en option, un décompte d'une mesure à ♩ = 90, et un métronome pendant la prise avec des écouteurs.
 
 **Transcription**
 
 | Besoin | Outil | Licence | Remarque |
 | --- | --- | --- | --- |
-| Voix ou instrument monophonique | Spotify Basic Pitch en TensorFlow.js | Apache 2.0 | < 1 Mo, WebGL, accepte la voix. Premier choix |
-| Voix, si Basic Pitch fragmente les notes tenues | Suivi de hauteur type pYIN ou CREPE-tiny | Selon l'implémentation | À évaluer seulement si besoin |
-| Rythme tapé ou martelé | Détection d'attaques (flux spectral) en TypeScript, ou Meyda | MIT | Pas de modèle nécessaire |
-| Polyphonie (piano, enregistrement de groupe) | MuScriptor, MT3 / YourMT3+ | Poids MuScriptor CC BY-NC | Hors portée : lourd, et licence incompatible avec le partage |
+| Voix, piano, accords | Spotify Basic Pitch en TensorFlow.js (paquets modulaires 3.21, WebGL ou CPU) | Apache 2.0 | Retenu. Modèle de 0,9 Mo ; chunk paresseux de 782 ko (196 ko gzip). Notes tenues de la voix correctes une fois les fragments recollés |
+| Rythme tapé ou martelé | Détection d'attaques par flux spectral (SuperFlux) en TypeScript | — | Retenue, sans dépendance |
+| Voix, si Basic Pitch fragmentait | pYIN ou CREPE-tiny | Selon l'implémentation | Pas nécessaire jusqu'ici |
+| Polyphonie lourde (enregistrement de groupe) | MuScriptor, MT3 / YourMT3+ | Poids MuScriptor CC BY-NC | Hors portée : lourd, et licence incompatible avec le partage |
 
 À écarter : Essentia.js (AGPL) et les poids non commerciaux, pour garder des dépendances permissives ou LGPL.
 
 **Modèle et outils**
 
-- Une capture est un objet nommé du moteur (`c1`, `c2`…), adressable d'une commande à l'autre (« le rythme de tout à l'heure »). Elle est sauvegardée avec la partition et entre dans l'instantané d'annulation.
-- La quantification se fait dans le moteur, jamais dans le LLM : tempo donné par un métronome pendant l'enregistrement, ou estimé ; grille choisie par l'agent.
+- Une capture est un objet nommé du moteur (`c1`, `c2`…), adressable d'une commande à l'autre (« le rythme de tout à l'heure »). Elle est sauvegardée avec la partition et entre dans l'instantané d'annulation ; le son lui-même n'y est jamais.
+- La quantification se fait dans le moteur, jamais dans le LLM : tempo du décompte, donné par la commande ou estimé ; grille choisie par l'agent.
 
 | Outil | Paramètres principaux | Exemple de commande |
 | --- | --- | --- |
-| `insert_capture` | capture, portée, position, grille (`eighth`, `sixteenth`, `eighth_triplet`…), `keep` (`pitches`, `rhythm`, `both`) | « transcris ces notes en croches » → `keep: pitches`, grille `eighth` |
-| `apply_rhythm` | capture rythmique, sélection cible | « applique ce rythme aux arpèges des violoncelles » |
+| `record_audio` | `kind` (`notes`, `rhythm`) | « insère ce motif à la mesure 33, au violon » puis on joue |
+| `insert_capture` | capture, portée, mesure, temps, grille (`auto`, `eighth`, `sixteenth`, `eighth_triplet`…), `keep` (`pitches`, `rhythm`, `both`), hauteurs, octave, tempo, voix (`all`, `top`, `bottom`) | « transcris ces notes en croches » → `keep: pitches`, grille `eighth` |
+| `apply_rhythm` | capture, sélection (une portée, des mesures), grille, tempo | « applique ce rythme aux arpèges des violoncelles » |
 
 **Défauts et signalement**
 
-- « En croches » impose la grille et ne garde que les hauteurs ; sans précision, l'agent garde le rythme quantifié à la double croche.
+- « En croches » impose la grille et ne garde que les hauteurs ; sans précision, l'agent garde le rythme, en grille `auto` : doubles croches, ou triolets de croches dans les temps où ils collent mieux.
 - Les notes à faible confiance sont écrites selon la lecture la plus probable et signalées dans le résumé (« 3ᵉ son entre fa# et sol, j'ai mis sol »).
-- Un rythme sans hauteurs s'applique à la sélection ; sans sélection ni hauteurs dans la commande, l'agent utilise `ask_user`.
+- Un rythme sans hauteurs s'écrit sur les hauteurs de la commande (`keep: rhythm`) ou s'applique à des notes existantes (`apply_rhythm`), répété sur la plage ; sans sélection ni hauteurs, l'agent utilise `ask_user`.
+- Registre : les hauteurs jouées restent si elles conviennent à l'instrument, sinon l'agent les décale d'octaves et le dit ; un instrument monodique ne garde que la note du haut des accords.
+- L'agent ne devine pas ce qui a été enregistré (voix, piano…) : il le nomme comme la commande.
 
 **Modèles**
 
@@ -270,7 +285,18 @@ Le cerveau reste le même fournisseur que pour les autres commandes : il ne reç
 
 **Corpus audio**
 
-Des enregistrements de référence dans le dépôt, avec résultat attendu : mélodie chantée, mélodie fredonnée, rythme tapé avec métronome à 90, rythme tapé sans métronome, puis une commande qui combine capture et motif existant.
+Six entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chacune avec son enregistrement, fait avant la commande (bouton ⏺) ou pendant (`record_audio`) :
+
+| # | Enregistrement | Commande | Résultat attendu |
+| --- | --- | --- | --- |
+| A1 | Mélodie chantée, avant | « transcris ces notes en croches à la flûte mesure 5 » | Six croches sol la♭ sol fa mi♭ ré à la flûte |
+| A2 | Mélodie fredonnée vers ♩ = 84, avant | « mets ce que je viens de fredonner aux altos mesure 6 » | Altos m. 6–7, rythme gardé |
+| A3 | Rythme tapé après un décompte à 90, avant | « applique ce rythme aux arpèges des violoncelles » | Noire, deux croches, deux noires sur do mi♭ sol, m. 1–2 |
+| A4 | Rythme tapé sans métronome, avant | « écris ce rythme sur do et sol aux violoncelles mesure 5 » | Noire pointée, croche, deux noires sur do sol do sol |
+| A5 | Motif au piano, pendant | « insère ce motif à la mesure 7 à la flûte » | Enregistrement puis motif en croches et noires à la flûte |
+| A6 | Accords au piano, pendant | « écoute ces accords et mets-les à la main gauche du piano mesures 5 et 6 » | Do mineur, fa mineur en blanches, sol majeur en ronde |
+
+Les enregistrements sont pour l'instant synthétiques ; les vraies prises se déposent dans `corpus-audio/` (mode d'emploi dans son README) et remplacent alors les fichiers synthétiques.
 
 ## Commandes de test
 
@@ -338,7 +364,7 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | 2 · Agent minimal | Boucle d'outils avec `add_staff`, `set_key_time`, `insert_notes` et `insert_pattern` | Commandes 1 à 3 du corpus réussies |
 | 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies. Piano à deux portées | Les 21 commandes du corpus réussies, MusicXML ouvert dans MuseScore |
 | 4 · Voix, écoute et téléphone | Micro (Web Speech API) et réponse parlée en option. Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : dicter, écouter, exporter, aussi sur téléphone |
-| 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture` et `apply_rhythm` | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection |
+| 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture`, `apply_rhythm` et `record_audio` (la commande d'abord, puis la musique) | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection, motif joué après la commande |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
 Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, export fonctionne avant d'y brancher l'agent.
@@ -424,13 +450,38 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 - **Historique repliable** (28 nov. 2026), demandé par André : un chevron dans l'en-tête de l'historique le masque. Sur ordinateur, il devient une bande étroite à droite (« Historique · n », roue pendant que l'agent travaille) et la partition prend la largeur libérée ; sur téléphone, il se réduit à son titre (le repli « dernière commande / toutes » reste en plus). L'état est gardé dans `localStorage` ; une question de l'agent (`ask_user`) rouvre l'historique le temps d'y répondre. Testé par `history.spec.ts`.
 
+- **Jalon 5 implémenté : l'entrée audio** (28 nov. 2026), dans les deux ordres voulus par André : la commande puis la musique (« insère ce motif à la mesure 33, au violon », puis on joue), ou l'enregistrement puis la commande. Le test de validation (corpus audio réussi) passe avec des enregistrements **synthétiques** ; **restent l'essai d'André avec un vrai micro, au piano et à la voix, et ses vraies prises dans `corpus-audio/`.** Détail :
+  - **Moteur** (`src/engine/capture/`) : captures `cN` dans `Score.captures` ; accords (attaques à moins de 60 ms), estimation du tempo, grilles (dont `auto` : doubles croches ou triolets par temps), fins de notes (legato, staccato, tapes), écriture métrique en `NoteInput` (temps, points, liaisons, triolets 3:2). Opérations `insertCapture`, `applyRhythm` et vue texte `captureView`. Testé en 2/4, 3/4, 4/4, 6/8, avec une gigue de ±30 ms et un test aléatoire de l'écriture (300 cas, partition toujours valide).
+  - **Correction d'un bogue ancien** : réécrire une zone qui portait une nuance ou un soufflet au milieu d'une note supprimée rendait la partition invalide (« erreur interne » pour l'agent). `reanchorDirections` (`ops/directions.ts`) les recale maintenant sur les attaques, dans `writeEvents`.
+  - **Agent** : outils `insert_capture`, `apply_rhythm` (non stricts) et `record_audio` (strict, traité comme `ask_user`) ; section « Audio captures » du prompt ; vue des captures dans le message ; « le micro enregistre » quand l'application anticipe.
+  - **Session** : un enregistrement fait avec ⏺ est une étape d'annulation à part ; une commande qui échoue après avoir enregistré garde la prise.
+  - **Analyse** (`src/audio/`) : rééchantillonnage à 22 050 Hz, attaques par flux spectral (filtre de vibrato), Basic Pitch, nettoyage (harmoniques, notes recollées, notes fantômes et notes dans le silence retirées, une note à la fois pour une mélodie, confiance et autre lecture d'après le milieu de la note). Sous Node (CPU), environ 6 s de calcul pour 4,5 s de son.
+  - **Interface** : bouton ⏺ dans la barre de commande, bandeau « À vous : jouez » (durée, attaques, niveau, Terminer, Abandonner), transcription en arrière-plan ; dans l'historique, « Écouter les notes » (notes détectées au piano) et « Son (WAV) » ; réglages « Enregistrement de musique » (anticipation, décompte, métronome avec écouteurs, silence de fin).
+  - **Hors ligne** : le modèle et TensorFlow.js sont dans `precache.json` (imports `?url`), vérifié par `pwa.spec.ts`.
+  - **Tests** : Vitest (moteur, analyse sur des signaux synthétiques, corpus audio avec captures parfaites puis transcrites par Basic Pitch) ; Playwright `audio.spec.ts` rejoue tout le corpus audio dans Chromium avec un faux micro (fichier WAV du motif de piano), transcription WebGL comprise.
+
+| Passage (corpus audio) | Résultat | Requêtes | Coût | Remarques |
+| --- | --- | --- | --- | --- |
+| `2026-11-28-j5-haiku-1` (Haiku 5.5) | 5 sur 6 | 14 | 0,008 $ | A5 : Haiku a repris une ancienne capture au lieu d'appeler `record_audio` → le message dit maintenant au modèle que le micro enregistre. Incertitudes signalées à tort (bends du début et de la fin des notes) → calcul sur le milieu de la note |
+| `2026-11-28-j5-haiku-3` (Haiku 5.5) | 6 sur 6 | 14 | 0,008 $ | Résumés en français ; dit encore « fredonné » pour le motif de piano |
+| `2026-11-28-j5-opus-1` (Opus 5.5) | 6 sur 6 | 15 | 0,23 $ | Résumés précis : tempo, grille, octave gardée et pourquoi |
+
 **Prochaine session**
 
-1. Prochain jalon, à planifier avec André (J5 entrée audio, ou autres améliorations du MVP). Le zoom de la partition seule est fait (ci-dessus) : essayé par André sur son téléphone : ça marche ; le pincement suit maintenant aussi les doigts (zoom et défilement en même temps), **à réessayer**.
-2. Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes. L'application est en ligne et fonctionne (https://andrangible.github.io/BrainToMiouze/) ; reste à essayer la voix sur téléphone. Elle se publie sur GitHub Pages (dépôt public, https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; réglage unique : Settings → Pages → Source : GitHub Actions. `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
-3. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173.
+1. **Essayer le J5 avec un vrai micro** (site publié ou `localhost`), sur ordinateur et sur téléphone :
+   - la commande d'abord : dicter « insère ce motif à la mesure 5 au violon », attendre le bandeau « À vous : jouez », jouer quelques notes au piano, puis se taire 2 s ;
+   - la musique d'abord : ⏺, chanter ou fredonner, puis « transcris ces notes en croches à la flûte » ;
+   - un rythme tapé sur la table, avec et sans décompte (réglages), puis « applique ce rythme aux… » ;
+   - noter ce qui rate : notes manquées ou en trop, tempo, octave, fin de l'enregistrement trop tôt ou trop tard, délai avant le bandeau.
+2. Enregistrer les six prises du corpus audio (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio` : si tout passe avec de vraies prises, **le J5 est validé**.
+3. Voix sur téléphone, déjà en place depuis le J4 : à essayer aussi, puisque la dictée et l'enregistrement s'enchaînent sur le même micro.
+4. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173. L'application est publiée sur GitHub Pages (https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
 
 Étapes précédentes, faites :
+
+- J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.
+- Zoom de la partition seule : essayé par André sur son téléphone, ça marche ; le suivi des doigts pendant le pincement est à réessayer.
+- Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes.
 
 1. Faire ouvrir par André dans MuseScore Studio :
    - `examples/test-score.musicxml`, la partition de test, qui a maintenant un piano : accolade, nom « Piano », mélodie liée à la main droite, accords à la main gauche avec si bécarre en m. 2, liaison de prolongation m. 3–4 et soufflet p < f à la main gauche ;
@@ -444,16 +495,17 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
+| `npm run dev` | Serveur de développement Vite. `?provider=scripted` (développement seulement) répond aux commandes du corpus et du corpus audio avec leurs appels de référence, sans modèle ; la session est sauvegardée dans IndexedDB |
 | `npm run check` | svelte-check + TypeScript strict |
-| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, voix (reconnaissance, synthèse et réponses parlées, avec des API simulées), rendu Verovio sous Node, validation XSD si `xmllint` est installé |
+| `npm test` | Tests Vitest : moteur et opérations, validateur, vue texte, boucle d'agent, session et IndexedDB (`fake-indexeddb`), adaptateurs (`fetch` simulé), corpus scripté des 22 entrées, voix (reconnaissance, synthèse et réponses parlées, avec des API simulées), rendu Verovio sous Node, validation XSD si `xmllint` est installé ; J5 : quantification et écriture des captures, analyse audio sur des signaux synthétiques et corpus audio transcrit par Basic Pitch sous Node (environ 45 s, la plus longue partie) |
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
 | `npm run e2e` (voix) | `voice.spec.ts` remplace la reconnaissance et la synthèse vocales du navigateur par des simulations : commande dictée puis envoyée, correction avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, pas de micro sans reconnaissance |
 | `npm run e2e` (zoom) | `zoom.spec.ts` : pincement à deux doigts (événements tactiles de Chromium), qui suit les doigts, Ctrl+molette, boutons et mémoire du zoom, sélection gardée visible, défilement de côté au-delà d'une mesure par ligne |
 | `npm run e2e` (historique) | `history.spec.ts` : repli en bande sur ordinateur (la partition s'élargit) et gardé après rechargement, repli au titre sur téléphone, réouverture pour une question de l'agent |
 | `npm run e2e` (J4) | `playback.spec.ts` (écoute simulée, depuis une mesure sélectionnée), `touch.spec.ts` (glisser pour sélectionner ; téléphone : historique replié, partage de l'export), `pwa.spec.ts` (build sous `/BrainToMiouze/`, service worker, hors ligne) |
+| `npm run e2e` (audio) | Projet Playwright `audio` (`audio.spec.ts`), lancé après les autres : Chromium avec un faux micro qui joue un motif de piano synthétique (écrit par `e2e/fake-microphone.ts`, rejoué depuis le début à chaque ouverture du micro). Rejoue tout le corpus audio : ⏺ avant la commande, anticipation pendant, transcription WebGL, « Écouter les notes », WAV téléchargé, annuler ; et une prise abandonnée. Seul : `npx playwright test --project=audio --no-deps` |
 | `npm run e2e` | Tests Playwright dans Chromium. Deux serveurs : Vite en développement et le build en aperçu (port 4322). Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
-| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`. Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
+| `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`, `--corpus audio` (corpus du J5 : enregistrements de `corpus-audio/` ou synthétiques, transcrits sous Node). Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
 | `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) |
@@ -464,11 +516,18 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
   model/               types, fractions, durées, hauteurs (Tonal), instruments, ids
   ops/                 opérations appelées par les outils : addStaff, setKeyTime, insertNotes, insertPattern,
-                       transpose, double, addArticulation, addOrnament, addDynamic, delete
+                       transpose, double, addArticulation, addOrnament, addDynamic, delete,
+                       insertCapture, applyRhythm ; captures.ts (ajouter, retrouver, vérifier une capture)
     timeline.ts        réécriture d'une zone de portée (découpe aux barres, liaisons, silences, ajout de mesures)
+    directions.ts      nuances et soufflets recalés sur les attaques après une réécriture
     selection.ts       sélection : ids de notes, ou portée et plage de mesures
   validate.ts          validation globale de la partition, après chaque appel d'outil
   scoreView.ts         vue texte compacte de la partition, envoyée au LLM
+  captureView.ts       vue texte des captures audio : notes entendues, lecture par défaut
+  capture/             quantification des captures, en tics (48 par ronde) : meter.ts (mesures, fenêtres),
+                       chords.ts (accords), quantize.ts (grilles, tempo, fins de notes), spell.ts (écriture
+                       métrique en NoteInput), render.ts (capture → notes), performance.ts (captures écrites
+                       en musique, pour les tests)
   build.ts             constructeur interne pour écrire des partitions en code (partition de test, tests)
   measure.ts           remplissage des mesures par des silences
   query.ts             retrouver un élément par id, le décrire
@@ -482,13 +541,23 @@ src/agent/
   agent.ts             boucle d'une commande (transaction)
 src/playback/          écoute : events.ts (partition → notes datées en secondes), player.ts (smplr, FluidR3 ; lecteur simulé)
 src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
+src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorklet, décompte), monitor.ts (attaques en
+                       direct, fin après un silence), anticipate.ts (la commande annonce-t-elle de la musique ?),
+                       analyze.ts (enregistrement → capture), onsets.ts (flux spectral), transcribe.ts (Basic Pitch,
+                       chargé à la demande), basicPitchNotes.ts (extraction des notes de Basic Pitch, reprise du
+                       paquet), postprocess.ts (nettoyage), resample.ts, wav.ts, synth.ts (enregistrements
+                       synthétiques de test), model.ts / nodeModel.ts (fichiers du modèle, navigateur / Node),
+                       capture.ts (transcription dans l'application)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      sauvegarde de la session dans IndexedDB
-src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable
+src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable ;
+                       audio.ts (corpus audio du J5 : 6 entrées, enregistrements écrits en musique), audioFixtures.ts
+                       (enregistrements sous Node : vraies prises de corpus-audio/ ou synthèse, puis transcription)
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
-src/ui/                composants Svelte 5 (runes) : barre de commande et micro, historique, réglages (agent et voix), sélection et surlignage, zoom (zoom.ts : échelle, paliers, mémoire)
+src/ui/                composants Svelte 5 (runes) : barre de commande, micro et bouton ⏺, historique (captures écoutables, WAV), réglages (agent, voix, enregistrement), sélection et surlignage, zoom (zoom.ts : échelle, paliers, mémoire)
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
-e2e/                   tests Playwright
+e2e/                   tests Playwright ; fake-microphone.ts écrit le fichier du faux micro avant les tests
+corpus-audio/          vraies prises du corpus audio, avec leur mode d'emploi (README)
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
 ```
 
@@ -499,7 +568,9 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Les durées sont des fractions exactes de ronde, jamais des flottants. Chaque mesure est pleine ; `fillMeasure` et `timeline.ts` ajoutent les silences.
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
-- Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure.
+- Une direction (nuance, soufflet) se place sur le début d'un événement ou sur la fin de la mesure. Quand une réécriture fait disparaître son attaque, `writeEvents` la recale (`reanchorDirections`) : une nuance recule sur l'attaque précédente, un soufflet aussi (sa fin avance s'il devenait vide).
+- Captures audio (`Score.captures`, optionnel pour les sessions enregistrées avant le J5 : toujours lire `score.captures ?? []`) : ids `c1`, `c2`… numérotés à part (plus grand numéro + 1), temps en secondes flottantes arrondies à la ms (ce sont des mesures, pas des durées musicales), tempo en noires par minute comme l'écoute. Le son n'entre jamais dans le score (instantanés d'annulation, IndexedDB). La quantification travaille en entiers (48 tics par ronde) et ne convertit en fractions qu'aux bords ; elle écrit par `buildEvents` + `writeEvents`, comme `insert_notes`.
+- Écriture métrique des captures (`capture/spell.ts`) : coupure aux barres et aux temps, points simples, n-olets 3:2 seulement, une fenêtre de triolet remplie par une seule note s'écrit sans n-olet ; syncopes `e q e` et noire pointée sur le temps gardées (pas au milieu d'une mesure à 4/4). En 6/8, pas de triolets.
 - Instrument à plusieurs portées (piano) : ses portées se suivent dans `score.staves` et portent `part: {id, index, name}` (id de la portée du haut, rang, nom imprimé « Piano ») ; le nom de chaque portée ajoute la main (« Piano main gauche »). Le registre par défaut et la clé viennent de `staves` dans la table des instruments (`staffLayout`). Retirer une main retire le piano entier ; `validateScore` vérifie que la partie reste complète et d'un seul tenant.
 - Le sérialiseur écrit une partie à plusieurs portées dans une seule `<part>` : `<staves>2</staves>`, accolade, clés numérotées, `<staff>` sur chaque note et direction, voix 5 et `<backup>` d'une mesure pour la seconde portée, numéros de liaisons, soufflets et lignes de trille à partir de 9. Une partie à une portée s'écrit comme avant. Verovio garde l'ordre des portées : l'interface relie un clic à la portée par son rang dans la mesure.
 - Toute nouvelle notation doit avoir un test d'export, rester valide pour la XSD et apparaître dans la partition de test si elle est utile au MVP.
@@ -513,13 +584,15 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte. `validateScore` vérifie toute la partition après chaque appel : une violation est un bogue du moteur, renvoyé comme erreur interne, jamais appliqué.
 - Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
 - `ask_user` est répondu par la personne dans l'historique ; dans les scripts, le modèle reçoit « pas de réponse » et termine par une question ou une proposition.
+- `record_audio` est répondu par la personne au micro (option `recordAudio` de la boucle) : la capture s'ajoute au brouillon, la commande devient annulable. Sans enregistreur, ou si rien n'est entendu, le modèle l'apprend et ne change rien. Une commande qui échoue après un enregistrement garde la prise dans une entrée de l'historique à part.
+- Captures dans le message : leur vue (`captureView`) suit la vue de la partition, seulement s'il y en a ; quand l'application écoute déjà (anticipation), le message le dit (`LISTENING_NOTE`). Rien de tout cela dans le prompt système, pour garder le cache.
 - Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
 - La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
 - Langue : tout ce que lit le modèle est en anglais (prompt, vue, résultats d'outils), sauf la commande. Le message utilisateur se termine donc par un rappel de langue (`LANGUAGE_REMINDER`, après la commande) ; avec la seule règle du prompt système, Opus 5.5 répondait en anglais à 1 à 3 commandes françaises sur 16. Le corpus compte un résumé ou une question en anglais comme un problème (`src/corpus/language.ts`, heuristique sur des mots fréquents).
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
 - Fournisseur par défaut : Claude, modèle `claude-haiku-5-5` (premier de `CLAUDE_MODELS`, aussi le défaut de `npm run corpus`) ; Opus 5.5 au choix. Effort `medium`, repli serveur `fallbacks: "default"` (sauf Haiku, qui n'en a pas), `baseURL` toujours explicite.
 - Cache de Claude, deux points : le prompt système (qui couvre aussi les outils, placés avant), commun à toutes les commandes ; et la fin des messages (`cache_control` au niveau de la requête), pour que chaque requête d'une commande relise la précédente en cache. Rien ne doit varier dans les outils ni dans le prompt système d'une requête à l'autre (date, ordre des outils…), sinon le cache saute.
-- Outils `strict` pour Claude dans la limite de l'API, comptée sur tous les outils stricts d'une requête : 24 paramètres optionnels (imbriqués compris), 16 unions, 20 outils. Les 12 outils en ont 44 : l'adaptateur rend stricts les outils dans l'ordre de `TOOLS` tant que la limite tient (`add_staff`, `set_key_time`, `insert_notes`, `insert_pattern`, `transpose`, `double`, `ask_user`) ; les autres restent validés par Zod. Un outil important se place donc tôt dans `TOOLS`, et un paramètre optionnel de plus peut faire sortir un outil du mode strict.
+- Outils `strict` pour Claude dans la limite de l'API, comptée sur tous les outils stricts d'une requête : 24 paramètres optionnels (imbriqués compris), 16 unions, 20 outils. Les 15 outils en ont 53 : l'adaptateur rend stricts les outils dans l'ordre de `TOOLS` tant que la limite tient (`add_staff`, `set_key_time`, `insert_notes`, `insert_pattern`, `transpose`, `double`, `ask_user`, `record_audio`) ; les autres, dont `insert_capture` et `apply_rhythm`, restent validés par Zod. Un outil important se place donc tôt dans `TOOLS`, et un paramètre optionnel de plus peut faire sortir un outil du mode strict.
 - Adaptateur compatible OpenAI :
   - une requête sans réponse est abandonnée après 120 s ;
   - 429, 503 et délais dépassés donnent jusqu'à 6 nouvelles tentatives, avec une attente au moins exponentielle ;
@@ -536,6 +609,15 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Une réponse parlée à `ask_user` se reconnaît d'abord aux mots d'un choix, puis aux ordinaux (« la deuxième », « 2 », « le dernier ») ; « ignorer » passe la question. Sinon la question reste ouverte et la barre l'explique.
 - Les tests ne touchent jamais un vrai micro : les modules prennent l'objet global en paramètre (Vitest), et Playwright remplace `SpeechRecognition` et `speechSynthesis` dans la page.
 
+**Règles de l'audio**
+
+- L'enregistrement passe par `AudioInput` (`src/audio/input.ts`) : `getUserMedia` sans annulation d'écho, réduction de bruit ni gain automatique (ils abîment la musique), AudioWorklet créé depuis une URL Blob (pas de fichier à précacher), fin décidée par `RecordingMonitor`. Le reste de l'application ne voit que des `Recording` (échantillons, fréquence, décompte).
+- Le micro de dictée et l'enregistrement ne tournent jamais en même temps ; la lecture à voix haute est coupée au début d'un enregistrement.
+- La transcription est déterministe et locale : `analyzeRecording` (rééchantillonnage, attaques, Basic Pitch, nettoyage) donne le même résultat dans le navigateur et sous Node. TensorFlow.js et le modèle ne se chargent qu'à la première prise avec des hauteurs ; un rythme tapé n'en a pas besoin.
+- Basic Pitch : l'inférence suit `@spotify/basic-pitch` sur les paquets modulaires de TensorFlow.js 3.21 (opérations fonctionnelles seulement : les méthodes chaînées des tenseurs n'y sont pas enregistrées) ; l'extraction des notes est reprise dans `basicPitchNotes.ts` (Apache 2.0), sans l'export MIDI qui ne se charge pas sous Node. Les fichiers du modèle viennent du paquet : imports `?url` dans le navigateur (donc précachés), lecture du disque sous Node (`nodeModel.ts`). Pas de module dont le nom finit par `.node` : tsx le prend pour un module natif.
+- Le son d'une prise reste dans la page (URL objet), téléchargeable en WAV mono 22 050 Hz pour le corpus ; il n'est sauvegardé nulle part.
+- Les tests audio utilisent des enregistrements synthétiques (`synth.ts`, écrits en musique avec `performance`) ; Playwright fait jouer un fichier WAV par le faux micro de Chromium.
+
 **Limites connues (à traiter aux jalons suivants)**
 
 - Une seule voix par portée (au piano, une voix par main, avec des accords) ; pas d'instruments transpositeurs autres qu'à l'octave. Pas encore de pédale de piano ni de notes qui passent d'une main à l'autre.
@@ -550,3 +632,12 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
+- Entrée audio (J5) :
+  - essayée seulement avec des enregistrements synthétiques et le faux micro de Chromium : le vrai micro, le piano et la voix réels restent à essayer ;
+  - une voix par portée : une note tenue sous une mélodie est coupée à l'attaque suivante ; pas de partage automatique d'une prise de piano entre les deux mains (l'agent peut garder le haut ou le bas des accords) ;
+  - notes de moins de 0,13 s ignorées par Basic Pitch (traits rapides) ; grille `auto` limitée aux doubles croches et aux triolets de croches ;
+  - tempo estimé sans décompte : entre deux lectures possibles (noires à 160 ou croches à 80), le moteur choisit la plus proche de ♩ = 90 ; la première note tombe sur la position donnée (pas d'anacrouse sans décompte) ;
+  - métronome pendant la prise seulement avec des écouteurs (le micro entendrait les clics) ; décompte et métronome à ♩ = 90 fixe ;
+  - l'anticipation repose sur des mots (« ce motif », « écoute », « je vais jouer »…) : une autre tournure attend que l'agent demande l'enregistrement (`record_audio`), ce qui ajoute le temps de sa première réponse ;
+  - le son des prises n'est gardé que pendant la page (lien « Son (WAV) ») ;
+  - Firefox a le micro et les AudioWorklets : l'enregistrement devrait y marcher (pas la dictée), à vérifier.

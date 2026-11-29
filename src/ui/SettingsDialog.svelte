@@ -2,7 +2,7 @@
   import { CLAUDE_EFFORTS, CLAUDE_MODELS } from '../agent/providers/claude'
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
-  import { DEFAULT_VOICE, settingsFor, type StoredSettings } from './settings'
+  import { DEFAULT_RECORDING, DEFAULT_VOICE, settingsFor, type StoredSettings } from './settings'
 
   interface Props {
     open: boolean
@@ -10,11 +10,13 @@
     /** The browser can recognize speech (not Firefox) and read text aloud. */
     speechInput: boolean
     speechOutput: boolean
+    /** The browser can record the microphone (audio captures). */
+    audioInput?: boolean
     onSave: (stored: StoredSettings) => void
     onClose: () => void
   }
 
-  let { open, stored, speechInput, speechOutput, onSave, onClose }: Props = $props()
+  let { open, stored, speechInput, speechOutput, audioInput = false, onSave, onClose }: Props = $props()
 
   let dialog: HTMLDialogElement
   let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
@@ -32,6 +34,7 @@
     if (open && !dialog.open) {
       draft = structuredClone($state.snapshot(stored))
       draft.voice = { ...DEFAULT_VOICE, ...draft.voice }
+      draft.recording = { ...DEFAULT_RECORDING, ...draft.recording }
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
@@ -176,6 +179,36 @@
         <input type="checkbox" bind:checked={draft.voice.speakReplies} disabled={!speechOutput} />
         Lire à voix haute les réponses et les questions de l’agent
       </label>
+    {/if}
+
+    <h3>Enregistrement de musique</h3>
+    {#if draft.recording && audioInput}
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.recording.anticipate} />
+        Écouter dès qu’une commande annonce un motif (« insère ce motif… »), sans attendre l’agent
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.recording.countIn} />
+        Décompte d’une mesure à ♩ = 90 avant de jouer
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.recording.metronome} disabled={!draft.recording.countIn} />
+        Métronome pendant l’enregistrement (avec des écouteurs)
+      </label>
+      <label class="field">
+        Fin après un silence de
+        <select bind:value={draft.recording.endSilence}>
+          {#each [1.5, 2, 3, 4] as seconds (seconds)}
+            <option value={seconds}>{String(seconds).replace('.', ',')} s</option>
+          {/each}
+        </select>
+      </label>
+      <p class="help">
+        Le bouton ⏺ enregistre ce que vous jouez, chantez ou tapez ; la transcription se fait dans ce navigateur, le son
+        n’est envoyé nulle part. Sans décompte, le tempo est estimé.
+      </p>
+    {:else}
+      <p class="help">Ce navigateur ne peut pas enregistrer le micro.</p>
     {/if}
 
     <div class="actions">

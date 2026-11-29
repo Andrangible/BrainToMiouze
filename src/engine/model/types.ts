@@ -139,6 +139,43 @@ export interface MeasureInfo {
   time: TimeSignature
 }
 
+/**
+ * One sound of an audio capture, as transcribed in the browser. Times are physical measurements in
+ * seconds from the start of the recording (floats rounded to the millisecond), not musical durations.
+ */
+export interface CaptureNote {
+  /** Sounding pitch as a MIDI number; absent for unpitched sounds (tapped rhythm). */
+  midi?: number
+  start: number
+  duration: number
+  /** 0 to 1: how sure the transcription is of this note. */
+  confidence: number
+  /** Second most likely MIDI pitch, when the transcription hesitated. */
+  alt?: number
+}
+
+/**
+ * A recording turned into notes: sung, played or tapped. The engine quantizes it when it is written
+ * on a staff; the audio itself is never stored in the score.
+ */
+export interface Capture {
+  /** "c1", "c2"…: numbered on their own, so that the user can name them. */
+  id: Id
+  /** Pitched notes, or a rhythm without pitches. */
+  kind: 'notes' | 'rhythm'
+  /** Length of the recording, in seconds. */
+  duration: number
+  /**
+   * Count-in before the recording: its tempo in quarter notes per minute, and the time of the
+   * downbeat that follows it. Without it, the engine estimates the tempo.
+   */
+  click?: { qpm: number; downbeat: number }
+  notes: CaptureNote[]
+}
+
+/** A capture before it gets its id. */
+export type CaptureData = Omit<Capture, 'id'>
+
 export interface Score {
   title: string
   /** Counter for stable id generation; saved with the score so ids never repeat. */
@@ -146,4 +183,6 @@ export interface Score {
   measures: MeasureInfo[]
   staves: Staff[]
   spanners: Spanner[]
+  /** Audio captures, oldest first. Absent in scores saved before milestone 5. */
+  captures?: Capture[]
 }

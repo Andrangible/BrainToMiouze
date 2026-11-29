@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { performance } from '../engine/capture/performance'
+import { expectsRecording } from './anticipate'
+import { RecordingMonitor } from './monitor'
+import { synthesize } from './synth'
+
+/** Feeds audio in 2048-sample chunks and returns when and how the monitor decided. */
+function follow(audio: Float32Array, rate = 22050) {
+  const monitor = new RecordingMonitor(rate, { endSilence: 2, maxSeconds: 30, waitSeconds: 5 })
+  for (let offset = 0; offset < audio.length; offset += 2048) {
+    monitor.push(audio.subarray(offset, offset + 2048))
+    const decision = monitor.decide()
+    if (decision !== 'continue') return { decision, at: monitor.status.seconds, onsets: monitor.status.onsets }
+  }
+  return { decision: 'continue', at: monitor.status.seconds, onsets: monitor.status.onsets }
+}
+
+describe('RecordingMonitor', () => {
+  it('stops two seconds after the last note', () => {
+    const played = performance('C4q D4q E4q F4h', { start: 1 })
+    const audio = synthesize(played, { timbre: 'piano', tail: 6 })
+    const last = played.notes.at(-1)!.start
+    const result = follow(audio)
+    expect(result.decision).toBe('finish')
+    expect(result.onsets).toBe(4)
+    expect(result.at).toBeGreaterThan(last + 2)
+    expect(result.at).toBeLessThan(last + 4.2)
+  })
+
+  it('gives up when nothing is played', () => {
+    expect(follow(new Float32Array(22050 * 8))).toMatchObject({ decision: 'nothing' })
+  })
+
+  it('waits while a long note is sung', () => {
+    const audio = synthesize(performance('G4w G4w', { legato: 1 }), { timbre: 'voice', tail: 5 })
+    const result = follow(audio)
+    expect(result.decision).toBe('finish')
+    expect(result.at).toBeGreaterThan(5)
+  })
+})
+
+describe('expectsRecording', () => {
+  const none = { hasSelection: false, justRecorded: false }
+
+  it.each([
+    ['insère ce motif à la mesure 33 au violon', none, true],
+    ['écoute', none, true],
+    ['je vais te chanter la mélodie', none, true],
+    ['mets ce que je joue à la flûte', none, true],
+    ['applique ce rythme aux violoncelles', none, true],
+    ['double ce motif aux altos', { hasSelection: true, justRecorded: false }, false],
+    ['transcris ces notes en croches', { hasSelection: false, justRecorded: true }, false],
+    ['écoute je vais jouer un autre motif', { hasSelection: false, justRecorded: true }, true],
+    ['violoncelles arpèges do mi bémol sol en triolets', none, false],
+    ['ajoute un piano', none, false],
+  ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
+})

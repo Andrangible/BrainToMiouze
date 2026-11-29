@@ -1,5 +1,6 @@
-import { Note } from 'tonal'
-import type { Pitch, Step } from './types'
+import { Key, Note } from 'tonal'
+import { keyTonic } from './key'
+import type { KeySignature, Pitch, Step } from './types'
 
 const STEPS: readonly Step[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
 
@@ -46,4 +47,50 @@ export function diatonicStepAbove(pitch: Pitch, fifths: number): Pitch {
 
 export function transposeOctaves(pitch: Pitch, octaves: number): Pitch {
   return { ...pitch, octave: pitch.octave + octaves }
+}
+
+const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
+
+/**
+ * Chromatic notes outside the key, by semitones above the tonic: the degree they are written on and
+ * its alteration (major: #1, b3, #4, #5, b7; minor: b2, the major third, #4).
+ */
+const CHROMATIC: Record<'major' | 'minor', Record<number, number>> = {
+  major: { 1: 0, 3: 2, 6: 3, 8: 4, 10: 6 },
+  minor: { 1: 1, 4: 2, 6: 3 },
+}
+
+/** Note names of a key: its scale, then for minor keys the raised 6th and 7th (melodic and harmonic). */
+function keyNames(key: KeySignature): string[] {
+  const tonic = keyTonic(key)
+  if (key.mode === 'major') return [...Key.majorKey(tonic).scale]
+  const minor = Key.minorKey(tonic)
+  return [...minor.natural.scale, ...minor.harmonic.scale, ...minor.melodic.scale]
+}
+
+/**
+ * Spells a MIDI note in a key: as a note of the key when it is one (Eb in C minor, B in C minor,
+ * Cb in Gb major), otherwise on the usual chromatic degree (F# and Bb in C major, F# in C minor).
+ */
+export function spellMidi(midi: number, key: KeySignature): Pitch {
+  const pc = ((midi % 12) + 12) % 12
+  const pcOf = (name: string) => (((Note.chroma(name) ?? 0) % 12) + 12) % 12
+  let name = keyNames(key).find((candidate) => pcOf(candidate) === pc)
+  if (!name) {
+    const tonic = keyTonic(key)
+    const degree = CHROMATIC[key.mode][(pc - pcOf(tonic) + 12) % 12]
+    if (degree !== undefined) {
+      const step = STEPS[(STEPS.indexOf(tonic[0] as Step) + degree) % 7]
+      const alter = ((pc - STEP_SEMITONES[step] + 18) % 12) - 6
+      if (Math.abs(alter) <= 2) name = step + (alter > 0 ? '#'.repeat(alter) : 'b'.repeat(-alter))
+    }
+  }
+  name ??= (key.fifths < 0 ? FLAT_NAMES : SHARP_NAMES)[pc]
+  const note = Note.get(name)
+  const step = note.letter as Step
+  const alter = note.alt
+  // Octave such that the MIDI number matches: Cb4 is 59, B#3 is 60.
+  const octave = (midi - STEP_SEMITONES[step] - alter) / 12 - 1
+  return { step, alter, octave }
 }
