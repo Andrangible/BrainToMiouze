@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { performance } from '../engine/capture/performance'
 import { endsWithTrigger, expectsRecording, relayedCommand, TRIGGERS } from './anticipate'
-import { RecordingMonitor } from './monitor'
+import { MANUAL_MONITOR, RecordingMonitor } from './monitor'
 import { synthesize } from './synth'
 
 /** Feeds audio in 2048-sample chunks and returns when and how the monitor decided. */
-function follow(audio: Float32Array, rate = 22050) {
-  const monitor = new RecordingMonitor(rate, { endSilence: 2, maxSeconds: 30, waitSeconds: 5 })
+function follow(audio: Float32Array, rate = 22050, options = { endSilence: 2, maxSeconds: 30, waitSeconds: 5 }) {
+  const monitor = new RecordingMonitor(rate, options)
   for (let offset = 0; offset < audio.length; offset += 2048) {
     monitor.push(audio.subarray(offset, offset + 2048))
     const decision = monitor.decide()
@@ -36,6 +36,15 @@ describe('RecordingMonitor', () => {
     const result = follow(audio)
     expect(result.decision).toBe('finish')
     expect(result.at).toBeGreaterThan(5)
+  })
+
+  it('in manual mode, goes on through silences until the limit', () => {
+    const audio = synthesize(performance('C4q D4q E4q F4h', { start: 1 }), { timbre: 'piano', tail: 12 })
+    expect(follow(audio, 22050, MANUAL_MONITOR)).toMatchObject({ decision: 'continue', onsets: 4 })
+    expect(follow(audio, 22050, { ...MANUAL_MONITOR, maxSeconds: 10 })).toMatchObject({ decision: 'finish' })
+    expect(follow(new Float32Array(22050 * 8), 22050, { ...MANUAL_MONITOR, maxSeconds: 6 })).toMatchObject({
+      decision: 'nothing',
+    })
   })
 })
 

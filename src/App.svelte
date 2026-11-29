@@ -8,6 +8,7 @@
   import { endsWithTrigger, expectsRecording, PLAYED_MARK } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
   import { type RecordingHandle, webAudioInput } from './audio/input'
+  import { MANUAL_MONITOR } from './audio/monitor'
   import { ANALYSIS_RATE, resample } from './audio/resample'
   import { encodeWav } from './audio/wav'
   import { AUDIO_CORPUS } from './corpus/audio'
@@ -62,6 +63,7 @@
   import {
     loadSettings,
     recordingSettings,
+    sendMode,
     saveSettings,
     settingsFor,
     type StoredSettings,
@@ -116,6 +118,8 @@
   const settings = $derived(settingsFor(stored))
   const voice = $derived(voiceSettings(stored))
   const recordingPrefs = $derived(recordingSettings(stored))
+  /** Manual: nothing is sent before « Envoyer », and only « Terminer » ends a recording. */
+  const manual = $derived(sendMode(stored) === 'manual')
   const captureIds = $derived((score.captures ?? []).map((capture) => capture.id))
   const problem = $derived(scripted ? undefined : settingsProblem(settings))
   const agentLabel = $derived(
@@ -317,6 +321,11 @@
     pending = { command, startedAt: Date.now(), calls: [] }
     recordNotice = undefined
     commandSounds = []
+    // Sent while recording with ⏺: the take ends here and the command applies to it.
+    if (firstTake) {
+      recorder?.finish()
+      await firstTake
+    }
     const before = session.entries.length
     // Music played in the middle of the dictated command (relay): it is this command's recording.
     const played = command.includes(PLAYED_MARK) ? relayed : undefined
@@ -371,7 +380,7 @@
     const handle = audioInput.start({
       countIn: prefs.countIn ? { qpm: DEFAULT_TEMPO, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
       metronome: prefs.countIn && prefs.metronome,
-      monitor: { endSilence: endSilence ?? prefs.endSilence },
+      monitor: manual ? MANUAL_MONITOR : { endSilence: endSilence ?? prefs.endSilence },
       onProgress: (progress) => {
         if (!recording || recorder !== handle) return
         recording.phase = progress.phase
@@ -454,9 +463,19 @@
     return data
   }
 
+  /** A take recorded with ⏺, until it is transcribed and kept in the history. */
+  let firstTake: Promise<void> | undefined
+
   /** The record button: play first, then describe what to do with it. */
-  async function recordFirst(): Promise<void> {
+  function recordFirst(): void {
     if (pending || recorder) return
+    const take = recordTake().finally(() => {
+      if (firstTake === take) firstTake = undefined
+    })
+    firstTake = take
+  }
+
+  async function recordTake(): Promise<void> {
     recordNotice = undefined
     const handle = startRecording(false)
     if (!handle) return
@@ -665,7 +684,8 @@
     selection={selectionLabel}
     notice={problem}
     speech={speechInput}
-    autoSend={voice.autoSend}
+    {manual}
+    onToggleMode={() => saveSettings((stored = { ...stored, sendMode: manual ? 'auto' : 'manual' }))}
     answering={!!pending?.question}
     onAnswer={answerBySpeech}
     onListen={() => speechOutput?.cancel()}

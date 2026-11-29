@@ -16,6 +16,9 @@ export interface MonitorOptions {
 
 export const DEFAULT_MONITOR: MonitorOptions = { endSilence: 2, maxSeconds: 30, waitSeconds: 12 }
 
+/** Manual mode: only « Terminer » ends a recording, within a longer limit. */
+export const MANUAL_MONITOR: MonitorOptions = { endSilence: Infinity, maxSeconds: 180, waitSeconds: Infinity }
+
 export interface MonitorStatus {
   /** Seconds recorded. */
   seconds: number
@@ -54,7 +57,8 @@ export class RecordingMonitor {
   decide(): MonitorDecision {
     const seconds = this.detector.time
     const last = this.detector.onsets.at(-1)?.time
-    if (last === undefined) return seconds >= this.options.waitSeconds ? 'nothing' : 'continue'
+    if (last === undefined)
+      return seconds >= Math.min(this.options.waitSeconds, this.options.maxSeconds) ? 'nothing' : 'continue'
     if (seconds >= this.options.maxSeconds) return 'finish'
     const silent = seconds - last
     // Quiet: close to the room's level (a held note or a resonating piano keeps it from stopping).

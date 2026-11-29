@@ -43,6 +43,38 @@ test('touching the dictated text keeps it for correction', async ({ page }) => {
   await expect(items(page)).toHaveCount(1)
 })
 
+test('manual mode: dictated phrases add up in the bar until « Envoyer », and the mode is kept', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.goto('/?provider=scripted')
+  const mode = page.getByTestId('send-mode')
+  await expect(mode).toHaveText('Auto')
+  await mode.click()
+  await expect(mode).toHaveText('Manuel')
+  await expect(mode).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(mode).toHaveText('Manuel')
+
+  const command = CORPUS[0].command
+  const cut = command.indexOf(' ', command.length / 2)
+  await say(page, command.slice(0, cut))
+  await expect(input(page)).toHaveValue(command.slice(0, cut))
+  await expect(page.getByTestId('sending-soon')).toHaveCount(0)
+  await page.waitForTimeout(2000)
+  await expect(items(page)).toHaveCount(0)
+  await say(page, command.slice(cut + 1))
+  await expect(input(page)).toHaveValue(command)
+  await page.waitForTimeout(2000)
+  await expect(items(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(items(page)).toHaveCount(1)
+  await expect(items(page).first()).toContainText(CORPUS[0].reference!.summary)
+
+  // Back to automatic: sent at the end of the phrase.
+  await mode.click()
+  await say(page, 'Annule.')
+  await expect(items(page)).toHaveCount(2)
+})
+
 test('replies are read aloud, and a question is answered by voice', async ({ page }) => {
   await fakeSpeech(page, { speakReplies: true })
   await page.goto('/?provider=scripted')

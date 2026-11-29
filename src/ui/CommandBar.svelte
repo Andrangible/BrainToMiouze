@@ -12,9 +12,13 @@
     notice?: string
     /** Speech recognition; no microphone button without it (the keyboard's dictation remains). */
     speech?: SpeechInput
-    /** Send a dictated command at the end of the phrase, after `autoSendDelay` ms to correct it. */
-    autoSend?: boolean
+    /**
+     * Manual mode: a dictated command waits for « Envoyer » (a new dictation adds to the text), and the
+     * dictation that follows a relay too. Otherwise it is sent `autoSendDelay` ms after the phrase.
+     */
+    manual?: boolean
     autoSendDelay?: number
+    onToggleMode?: () => void
     /** The agent asked a question: what is heard answers it instead of becoming a command. */
     answering?: boolean
     /** Answers the pending question from a spoken phrase; false when no choice matches. */
@@ -50,8 +54,9 @@
     selection,
     notice,
     speech,
-    autoSend = true,
+    manual = false,
     autoSendDelay = 1500,
+    onToggleMode,
     answering = false,
     onAnswer,
     onListen,
@@ -74,6 +79,8 @@
   /** Relay: the music is being played, or the dictation goes on after it. */
   let relayPhase = $state<'music' | 'continuing' | undefined>()
   let relayTimer: ReturnType<typeof setTimeout> | undefined
+  /** The command was sent during the relay: it stops without sending it again. */
+  let relayStop: (() => void) | undefined
   /** An announcement at the end of the phrase hands over once the words have not changed for this long. */
   const RELAY_PAUSE_MS = 400
   /** After the music, the command is complete if nothing more is said within this time. */
@@ -99,10 +106,23 @@
   function send(): void {
     cancelAutoSend()
     const command = text.trim()
-    if (!command || busy || (recording && !recording.forAgent)) return
+    if (!command || busy) return
+    // Sent during a relay: the music being played ends here (it belongs to this command), or the
+    // dictation that follows it stops. A recording started with ⏺ is ended by the app.
+    relayStop?.()
+    if (listening && !answering) {
+      dictation++
+      speech?.stop()
+    }
     onSubmit(command)
     text = ''
   }
+
+  /** Results of a dictation stopped by sending the command are ignored (they would refill the bar). */
+  let dictation = 0
+
+  /** Text dictated in manual mode adds to what is already in the bar. */
+  const joined = (base: string, heard: string) => [base, heard.trim()].filter(Boolean).join(' ')
 
   function submit(event: SubmitEvent): void {
     event.preventDefault()
@@ -125,19 +145,21 @@
     voiceNotice = undefined
     onListen?.()
     listening = true
+    const base = manual && !answering ? text.trim() : ''
+    const id = ++dictation
     speech.start({
       onInterim: (heard) => {
-        if (answering || relayPhase) return
-        text = heard
+        if (answering || relayPhase || id !== dictation) return
+        text = joined(base, heard)
         // A pause right after "transcris ceci": the music comes now.
         clearTimeout(relayTimer)
-        if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(heard), RELAY_PAUSE_MS)
+        if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
       },
       onFinal: (heard) => {
         clearTimeout(relayTimer)
-        if (relayPhase) return
+        if (relayPhase || id !== dictation) return
         if (!answering && relay?.triggers(heard)) {
-          void startRelay(heard)
+          void startRelay(joined(base, heard))
           return
         }
         if (answering) {
@@ -145,8 +167,8 @@
             voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
           return
         }
-        text = heard
-        if (autoSend && !busy) {
+        text = joined(base, heard)
+        if (!manual && !busy) {
           sendingSoon = true
           timer = setTimeout(send, autoSendDelay)
         }
@@ -167,7 +189,17 @@
     relayPhase = 'music'
     text = relayedCommand(before, '')
     speech.stop()
+    let sent = false
+    relayStop = () => {
+      sent = true
+      onFinishRecording?.()
+    }
     const played = await relay.play()
+    relayStop = undefined
+    if (sent) {
+      relayPhase = undefined
+      return
+    }
     if (!played) {
       relayPhase = undefined
       text = before
@@ -176,14 +208,20 @@
     relayPhase = 'continuing'
     let after = ''
     let finished = false
-    const finish = () => {
+    const finish = (sendNow: boolean) => {
       if (finished) return
       finished = true
+      relayStop = undefined
       clearTimeout(silence)
       relayPhase = undefined
       listening = false
+      if (!sendNow) return
       text = relayedCommand(before, after)
-      if (autoSend && !busy) send()
+      if (!manual && !busy) send()
+    }
+    relayStop = () => {
+      finish(false)
+      speech.stop()
     }
     // Nothing more said: the command is complete as it is.
     const silence = setTimeout(() => speech.stop(), RELAY_CONTINUE_MS)
@@ -198,10 +236,16 @@
         clearTimeout(silence)
         after = heard
       },
-      onEnd: finish,
-      onError: finish,
+      onEnd: () => finish(true),
+      onError: () => finish(true),
     })
   }
+
+  const modeTitle = $derived(
+    manual
+      ? 'Mode manuel : rien ne part avant « Envoyer », un enregistrement s’arrête sur « Terminer ». Passer en mode automatique'
+      : 'Mode automatique : la commande dictée part à la fin de la phrase, l’enregistrement s’arrête après un silence. Passer en mode manuel',
+  )
 
   onDestroy(() => {
     clearTimeout(timer)
@@ -218,7 +262,9 @@
         <span>{recordingText[recording.phase]}</span>
       {:else}
         <span class="dot" aria-hidden="true"></span>
-        <strong>{recordingText[recording.phase]}</strong>
+        <strong>
+          {recordingText[recording.phase]}{manual && recording.phase === 'recording' ? ', puis « Terminer »' : ''}
+        </strong>
         <span class="meta">
           {seconds(recording.seconds)} s · {recording.onsets} attaque{recording.onsets > 1 ? 's' : ''}
         </span>
@@ -241,7 +287,9 @@
       {#if notice}<span class="notice" role="status">{notice}</span>{/if}
       {#if relayPhase === 'continuing'}
         <span class="hint" role="status" data-testid="relay-continue">
-          Continuez la commande… (sinon, elle part telle quelle)
+          {manual
+            ? 'Continuez la commande, puis « Envoyer ».'
+            : 'Continuez la commande… (sinon, elle part telle quelle)'}
         </span>
       {:else if sendingSoon}
         <span class="hint" role="status" data-testid="sending-soon">
@@ -294,6 +342,23 @@
         </svg>
       </button>
     {/if}
+    {#if onToggleMode}
+      <button
+        type="button"
+        class="mode"
+        class:manual
+        aria-label="Envoi manuel"
+        aria-pressed={manual}
+        title={modeTitle}
+        data-testid="send-mode"
+        onclick={() => {
+          cancelAutoSend()
+          onToggleMode()
+        }}
+      >
+        {manual ? 'Manuel' : 'Auto'}
+      </button>
+    {/if}
     <input
       bind:value={text}
       aria-label="Commande"
@@ -309,7 +374,7 @@
     {#if busy}
       <button type="button" class="stop" onclick={onStop}>Arrêter</button>
     {:else}
-      <button type="submit" disabled={!text.trim() || (!!recording && !recording.forAgent)}>Envoyer</button>
+      <button type="submit" disabled={!text.trim()}>Envoyer</button>
     {/if}
   </div>
 </form>
@@ -413,6 +478,42 @@
 
   .record {
     color: var(--danger);
+  }
+
+  .mode {
+    padding: 10px 8px;
+    min-width: 4.2em;
+    background: var(--panel);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    font-size: 0.85rem;
+  }
+
+  .mode.manual {
+    color: var(--accent);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  @media (max-width: 600px) {
+    .row {
+      gap: 6px;
+    }
+
+    .mic,
+    .mode {
+      padding: 8px 6px;
+    }
+
+    .mode {
+      min-width: 0;
+      font-size: 0.75rem;
+    }
+
+    button[type='submit'],
+    .stop {
+      padding: 10px 12px;
+    }
   }
 
   .record.recording {
