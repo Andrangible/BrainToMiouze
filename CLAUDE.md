@@ -224,9 +224,10 @@ Le bouton « Exporter » télécharge le MusicXML, ou le partage sur téléphone
 
 ## Entrée audio (jalon 5, après le MVP)
 
-L'utilisateur chante, joue ou tape un rythme au micro et le décrit en langage naturel, dans les deux ordres :
+L'utilisateur chante, joue ou tape un rythme au micro et le décrit en langage naturel, dans trois ordres :
 
 - **la commande d'abord**, l'usage principal d'André : « insère ce motif à la mesure 33, au violon », puis il joue quelques notes au piano ;
+- **la musique au milieu de la commande** (relais) : « transcris ceci » [il joue la, sol, do] « à la main gauche mesure 18 », d'une seule traite ;
 - **la musique d'abord** : il enregistre avec le bouton ⏺, puis dit « transcris ces notes en croches » ou « applique ce rythme aux arpèges des violoncelles ».
 
 Le LLM ne transcrit jamais l'audio : un module déterministe extrait les notes, le moteur les quantifie, le LLM interprète la consigne et appelle les outils.
@@ -246,6 +247,8 @@ Micro (getUserMedia sans traitement de la voix + AudioWorklet), fin automatique 
 
 - L'outil `record_audio` (`kind: notes | rhythm`) est répondu par la personne, comme `ask_user` : l'application enregistre jusqu'à la fin du jeu, transcrit, ajoute la capture au brouillon de la commande et renvoie sa vue. Le LLM l'écrit ensuite avec `insert_capture`. La commande, l'enregistrement compris, reste une transaction annulable d'un coup.
 - **Anticipation** : si la commande annonce de la musique (« ce motif », « ces notes », « écoute », « je vais jouer »… sans sélection et sans enregistrement juste avant), l'application écoute dès l'envoi, sans attendre la première réponse du modèle (2 s avec Haiku, parfois bien plus en ligne). Le message dit alors au modèle que le micro enregistre ; s'il n'appelle pas `record_audio`, la prise est abandonnée.
+- **Relais dictée ↔ musique** (réglage, activé par défaut) : quand la phrase dictée se termine par une tournure déclencheuse et que les mots ne bougent plus pendant 400 ms, la dictée passe le micro à la musique (« À vous : jouez ») ; la musique s'arrête après un court silence (1,2 s, réglable), puis la dictée reprend pour la suite de la commande (« Continuez la commande… » ; rien en 3 s : la commande part telle quelle). La commande part sous la forme « transcris ceci (musique jouée) à la main gauche mesure 18 », avec la prise déjà transcrite, et le modèle apprend que la musique a été jouée au milieu.
+- **Tournures déclencheuses** (une seule liste, `TRIGGERS` de `src/audio/anticipate.ts`, affichée dans les réglages) : « ceci » ; « ça », « cela » (en fin de phrase seulement, sans sélection) ; « ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »… ; « écoute », « écoutez », « enregistre » ; « je vais jouer / chanter / taper / fredonner » ; « ce que je joue / chante… ». En fin de phrase dictée, elles déclenchent le relais ; au milieu d'une commande envoyée, l'anticipation.
 - Fin de l'enregistrement : bouton « Terminer », ou automatiquement 2 s (réglable) après la dernière attaque quand le niveau est retombé, 30 s au plus ; rien entendu en 12 s → « Rien entendu ».
 - Tempo : pas de métronome par défaut (on joue librement, le moteur estime le tempo) ; en option, un décompte d'une mesure à ♩ = 90, et un métronome pendant la prise avec des écouteurs.
 
@@ -285,7 +288,7 @@ Le cerveau reste le même fournisseur que pour les autres commandes : il ne reç
 
 **Corpus audio**
 
-Six entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chacune avec son enregistrement, fait avant la commande (bouton ⏺) ou pendant (`record_audio`) :
+Sept entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chacune avec son enregistrement, fait avant la commande (bouton ⏺), pendant (`record_audio`) ou au milieu (relais) :
 
 | # | Enregistrement | Commande | Résultat attendu |
 | --- | --- | --- | --- |
@@ -295,6 +298,7 @@ Six entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chac
 | A4 | Rythme tapé sans métronome, avant | « écris ce rythme sur do et sol aux violoncelles mesure 5 » | Noire pointée, croche, deux noires sur do sol do sol |
 | A5 | Motif au piano, pendant | « insère ce motif à la mesure 7 à la flûte » | Enregistrement puis motif en croches et noires à la flûte |
 | A6 | Accords au piano, pendant | « écoute ces accords et mets-les à la main gauche du piano mesures 5 et 6 » | Do mineur, fa mineur en blanches, sol majeur en ronde |
+| A7 | Motif au piano, au milieu (relais) | « transcris ceci » [musique] « à la main gauche du piano mesure 7 » | Le motif à la main gauche, m. 7 |
 
 Les enregistrements sont pour l'instant synthétiques ; les vraies prises se déposent dans `corpus-audio/` (mode d'emploi dans son README) et remplacent alors les fichiers synthétiques.
 
@@ -375,6 +379,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 - [x] Quel modèle par défaut ? → **Claude Haiku 5.5** (28 nov. 2026) : réussit le corpus étendu (22 entrées) pour environ 2 centimes le passage, avec la même latence qu'Opus, et André l'a utilisé à la voix dans l'application ; Opus 5.5 reste au choix dans les réglages pour les demandes difficiles. Historique de la mesure : Premiers résultats au J2 : Gemini 3.5 Flash et 3.1 Flash Lite réussissent les commandes 1 à 3, Gemma 4 26B aussi mais lentement via AI Studio. Au J3, les modèles Flash gratuits réussissent les 16 commandes, mais en trois modèles faute de quota. Claude Opus 5.5 (effort `medium`) réussit les 17 entrées sur six passages, sans un seul appel d'outil refusé, pour 0,41 à 0,43 $ par passage avec le cache des messages (2,5 centimes par commande) et 2 s par requête ; avec le rappel de langue, tous ses résumés sont en français : premier candidat pour le défaut. Claude Haiku 5.5 coûte 30 à 40 fois moins (0,012 $ le passage) pour la même latence, mais rate la commande 6 sur l'un de ses passages et écrit un français moins soigné. Sur le corpus étendu au piano (22 entrées), Opus 5.5 et Haiku 5.5 réussissent tout après correction du schéma des accords (0,55 $ et 0,018 $ le passage). Gemma 4 en local reste à mesurer sur un passage complet.
 - [ ] Router les commandes : Haiku pour les simples, Opus pour les complexes (piste de l'architecture), si Haiku se trompe à l'usage.
 - [ ] Latence : en ligne (GitHub Pages, 28 nov. 2026), une commande a pris environ 20 s avec Haiku, contre 2 s par requête dans le corpus. À mesurer avant de changer quoi que ce soit : l'historique affiche maintenant la durée et le nombre de requêtes de chaque commande (« 2 requêtes · 3,4 s », et le temps écoulé pendant qu'elle tourne) ; ensuite comparer l'effort `low` et `medium`. Les traces de `npm run corpus` gardent aussi `durationMs` et `requests`.
+- [ ] **Amélioration possible, si l'usage en montre le besoin : Gemini écoute la prise entière** (paroles et musique d'une seule traite, sans la pause du relais). Constats du 29 nov. 2026 : Claude n'accepte pas l'audio (capacités de Haiku 5.5 : texte, images, PDF) ; Gemini accepte un WAV par l'API compatible OpenAI déjà branchée (`input_audio`), mais ses temps sont approximatifs (0–4,0 s annoncés pour un motif joué de 0,5 à 3,2 s). Approche prévue : une seule prise ; Gemini rend la transcription des paroles avec des repères « (musique) » et les passages joués ; les bornes sont recalées localement sur les creux de niveau, puis `analyzeRecording` transcrit chaque passage. Demande une clé Gemini (quota gratuit limité) et envoie la prise chez Google. Alternative locale : Whisper dans le navigateur (horodatage des mots, privé, mais 75 à 250 Mo à télécharger).
 - [ ] Autres fournisseurs à mesurer sur le corpus : Qwen, DeepSeek, OpenAI… par l'adaptateur compatible OpenAI (OpenRouter donne accès à la plupart depuis le navigateur, avec CORS). Haiku reste le défaut en attendant.
 
 ## Développement
@@ -466,6 +471,11 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 | `2026-11-28-j5-haiku-3` (Haiku 5.5) | 6 sur 6 | 14 | 0,008 $ | Résumés en français ; dit encore « fredonné » pour le motif de piano |
 | `2026-11-28-j5-opus-1` (Opus 5.5) | 6 sur 6 | 15 | 0,23 $ | Résumés précis : tempo, grille, octave gardée et pourquoi |
 
+- **J5, suite** (29 nov. 2026), après le premier essai d'André au piano avec un vrai micro (site publié) :
+  - **Fausses notes graves en fin de prise** : après 4 bonnes notes et environ 1,5 s, 3 notes graves que personne n'avait jouées. Reproduit en synthèse : avec un bruit de pièce et un ronflement à 50 Hz, Basic Pitch entend des sol1 dans le silence qui précède l'arrêt automatique (la prise est normalisée à son pic, ce qui amplifie le bruit). Corrigé dans `postprocess.ts` : une note jouée doit avoir une attaque (attaque de flux spectral, montée du niveau, suite legato d'une note jouée, ou accord avec une note attaquée) ; sans attaque, une note faible ou très en dessous de la musique est du bruit ; une note faible loin sous la musique l'est même avec une attaque (pédale, choc). Seuil de silence relatif au plancher de bruit de la prise (jamais à moins de 20 dB de la musique), filtre passe-haut à 40 Hz. Le nombre de sons écartés est gardé dans la capture et affiché dans l'historique (« · 3 sons écartés comme bruit »).
+  - **Sons gardés par projet** : le WAV de chaque prise va dans IndexedDB (base v3, magasin `sounds`, les 20 dernières prises par projet, effacées avec le projet ; pas dans le fichier `.btm`). Le lien « Son (WAV) » de l'historique revient après un rechargement, et « ⋯ → Dernier enregistrement (WAV, cN) » le partage ou le télécharge, aussi sur téléphone (où l'historique ne montre que la dernière entrée).
+  - **Relais dictée ↔ musique** (décrit dans « Entrée audio ») : choisi par André plutôt que l'écoute de la prise entière par Gemini, mise de côté (questions ouvertes).
+  - Corpus audio à 7 entrées (A7 relayée) : réussi avec les appels de référence, avec la transcription Basic Pitch sous Node, dans Chromium (faux micro et dictée simulée), et avec Haiku 5.5 (`2026-11-29-j5-relay-haiku`, 7 sur 7, 0,008 $ ; en A7, Haiku a descendu le motif d'une octave pour la main gauche et l'a dit).
 - **Projets et import MusicXML** (28 nov. 2026), demandés par André :
   - **Mes partitions** : le navigateur garde plusieurs projets (IndexedDB v2, un projet = une session complète) ; « Nouvelle partition », « Partition de test » et un import ouvrent un nouveau projet sans effacer l'ancien (une partition vide non touchée est réutilisée). Le menu ⋯ ouvre la liste (ouvrir, dupliquer, supprimer). La session unique de la v1 devient le premier projet.
   - **Fichier projet `.btm`** (« Enregistrer le projet ») : JSON avec la partition, l'historique et les instantanés d'annuler/rétablir ; partagé sur téléphone, téléchargé ailleurs. Rouvert par « Ouvrir un fichier… », vérifié par zod puis `validateScore` (partition et instantanés). Un projet déjà présent dans la liste : remplacer, ou ouvrir une copie.
@@ -475,12 +485,13 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 **Prochaine session**
 
-1. **Essayer le J5 avec un vrai micro** (site publié ou `localhost`), sur ordinateur et sur téléphone :
-   - la commande d'abord : dicter « insère ce motif à la mesure 5 au violon », attendre le bandeau « À vous : jouez », jouer quelques notes au piano, puis se taire 2 s ;
-   - la musique d'abord : ⏺, chanter ou fredonner, puis « transcris ces notes en croches à la flûte » ;
+1. **Réessayer le J5 au téléphone avec un vrai micro** :
+   - refaire la prise piano qui donnait des notes graves en fin de prise : l'historique doit montrer les bonnes notes et « · N sons écartés comme bruit » ;
+   - le relais : dicter « transcris ceci », attendre « À vous : jouez », jouer, marquer une courte pause, dire « à la main gauche mesure 18 » ;
+   - la commande d'abord (« insère ce motif à la mesure 5 au violon », puis jouer) et la musique d'abord (⏺, puis « transcris ces notes en croches à la flûte ») ;
    - un rythme tapé sur la table, avec et sans décompte (réglages), puis « applique ce rythme aux… » ;
-   - noter ce qui rate : notes manquées ou en trop, tempo, octave, fin de l'enregistrement trop tôt ou trop tard, délai avant le bandeau.
-2. Enregistrer les six prises du corpus audio (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio` : si tout passe avec de vraies prises, **le J5 est validé**.
+   - noter ce qui rate (notes manquées ou en trop, tempo, octave, fin trop tôt ou trop tard, relais qui ne se déclenche pas) et envoyer les prises concernées par « ⋯ → Dernier enregistrement (WAV) », pour régler les seuils sur du vrai son.
+2. Enregistrer les prises du corpus audio (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio` : si tout passe avec de vraies prises, **le J5 est validé**.
 3. Voix sur téléphone, déjà en place depuis le J4 : à essayer aussi, puisque la dictée et l'enregistrement s'enchaînent sur le même micro.
 4. Faire essayer par André l'import de vrais fichiers de MuseScore Studio (`.mxl` et `.musicxml`, par exemple une partition à lui, ou le MusicXML du corpus rouvert puis réexporté par MuseScore), et ajouter ces fichiers aux fixtures de `src/engine/import/fixtures/` avec leur résultat attendu. Essayer aussi « Enregistrer le projet » sur le téléphone (Web Share accepte-t-il le `.btm`, en `application/json` ?) puis le rouvrir sur l'ordinateur.
 5. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173. L'application est publiée sur GitHub Pages (https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
@@ -488,6 +499,7 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 Étapes précédentes, faites :
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.
+- Premier essai du J5 par André (29 nov. 2026) : fausses notes graves en fin de prise (corrigé), WAV inaccessible (gardé par projet), envie de jouer au milieu de la commande (relais).
 - Zoom de la partition seule : essayé par André sur son téléphone, ça marche ; le suivi des doigts pendant le pincement est à réessayer.
 - Voix sur ordinateur : essayée par André (Chrome sous Windows, application lancée dans WSL, `localhost`) : le micro reconnaît bien les commandes.
 
@@ -513,7 +525,7 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | `npm run e2e` (import) | `import.spec.ts` : MusicXML et `.mxl` ouverts comme nouveaux projets, commande scriptée sur la partition importée, avertissements dans l'historique, fichier abîmé refusé |
 | `npm run e2e` (historique) | `history.spec.ts` : repli en bande sur ordinateur (la partition s'élargit) et gardé après rechargement, repli au titre sur téléphone, réouverture pour une question de l'agent |
 | `npm run e2e` (J4) | `playback.spec.ts` (écoute simulée, depuis une mesure sélectionnée), `touch.spec.ts` (glisser pour sélectionner ; téléphone : historique replié, partage de l'export), `pwa.spec.ts` (build sous `/BrainToMiouze/`, service worker, hors ligne) |
-| `npm run e2e` (audio) | Projet Playwright `audio` (`audio.spec.ts`), lancé après les autres : Chromium avec un faux micro qui joue un motif de piano synthétique (écrit par `e2e/fake-microphone.ts`, rejoué depuis le début à chaque ouverture du micro). Rejoue tout le corpus audio : ⏺ avant la commande, anticipation pendant, transcription WebGL, « Écouter les notes », WAV téléchargé, annuler ; et une prise abandonnée. Seul : `npx playwright test --project=audio --no-deps` |
+| `npm run e2e` (audio) | Projet Playwright `audio` (`audio.spec.ts`), lancé après les autres : Chromium avec un faux micro qui joue un motif de piano synthétique (écrit par `e2e/fake-microphone.ts`, rejoué depuis le début à chaque ouverture du micro). Rejoue tout le corpus audio : ⏺ avant la commande, anticipation pendant, relais au milieu d'une commande dictée (dictée simulée), transcription WebGL, « Écouter les notes », WAV téléchargé, annuler ; une prise abandonnée ; et, au format téléphone, le son d'une prise retrouvé après rechargement par « ⋯ → Dernier enregistrement ». `voice.spec.ts` vérifie aussi la liste des tournures dans les réglages. Seul : `npx playwright test --project=audio --no-deps` |
 | `npm run e2e` | Tests Playwright dans Chromium. Deux serveurs : Vite en développement et le build en aperçu (port 4322). Playwright est figé en 1.63.0 ; en local, `npx playwright install chromium` une fois |
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`, `--corpus audio` (corpus du J5 : enregistrements de `corpus-audio/` ou synthétiques, transcrits sous Node). Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
@@ -554,14 +566,14 @@ src/agent/
 src/playback/          écoute : events.ts (partition → notes datées en secondes), player.ts (smplr, FluidR3 ; lecteur simulé)
 src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
 src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorklet, décompte), monitor.ts (attaques en
-                       direct, fin après un silence), anticipate.ts (la commande annonce-t-elle de la musique ?),
+                       direct, fin après un silence), anticipate.ts (tournures qui annoncent de la musique : anticipation et relais),
                        analyze.ts (enregistrement → capture), onsets.ts (flux spectral), transcribe.ts (Basic Pitch,
                        chargé à la demande), basicPitchNotes.ts (extraction des notes de Basic Pitch, reprise du
                        paquet), postprocess.ts (nettoyage), resample.ts, wav.ts, synth.ts (enregistrements
                        synthétiques de test), model.ts / nodeModel.ts (fichiers du modèle, navigateur / Node),
                        capture.ts (transcription dans l'application)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
-src/storage/db.ts      projets dans IndexedDB (v2 : store projects, projet courant ; migration de la session v1)
+src/storage/db.ts      projets dans IndexedDB (v3 : store projects, projet courant, sons des prises par projet ; migration de la session v1)
 src/project/           format.ts (fichier .btm, zod), open.ts (reconnaître et ouvrir un fichier), import.ts (import → session)
 src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable ;
                        audio.ts (corpus audio du J5 : 6 entrées, enregistrements écrits en musique), audioFixtures.ts
@@ -637,7 +649,9 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Le micro de dictée et l'enregistrement ne tournent jamais en même temps ; la lecture à voix haute est coupée au début d'un enregistrement.
 - La transcription est déterministe et locale : `analyzeRecording` (rééchantillonnage, attaques, Basic Pitch, nettoyage) donne le même résultat dans le navigateur et sous Node. TensorFlow.js et le modèle ne se chargent qu'à la première prise avec des hauteurs ; un rythme tapé n'en a pas besoin.
 - Basic Pitch : l'inférence suit `@spotify/basic-pitch` sur les paquets modulaires de TensorFlow.js 3.21 (opérations fonctionnelles seulement : les méthodes chaînées des tenseurs n'y sont pas enregistrées) ; l'extraction des notes est reprise dans `basicPitchNotes.ts` (Apache 2.0), sans l'export MIDI qui ne se charge pas sous Node. Les fichiers du modèle viennent du paquet : imports `?url` dans le navigateur (donc précachés), lecture du disque sous Node (`nodeModel.ts`). Pas de module dont le nom finit par `.node` : tsx le prend pour un module natif.
-- Le son d'une prise reste dans la page (URL objet), téléchargeable en WAV mono 22 050 Hz pour le corpus ; il n'est sauvegardé nulle part.
+- Nettoyage des notes (`postprocess.ts`) : une note jouée a une attaque (attaque de flux spectral à 70 ms près, montée du niveau de 6 dB, suite legato d'une note gardée, ou accord avec une note attaquée) ; sans attaque, une note faible (amplitude < 0,5) ou à plus de 18 dB sous la musique est écartée ; avec une attaque, une note faible à plus de 24 dB sous la musique aussi. Le silence se mesure contre le plancher de bruit de la prise, jamais à moins de 20 dB de la musique (une prise sans silence n'a pas de « plancher » de bruit). Les sons écartés sont comptés (`Capture.ignored`) et affichés, pour régler ces seuils sur de vraies prises.
+- Le son d'une prise (WAV mono 22 050 Hz) est gardé avec son projet dans IndexedDB (`saveSound`, 20 par projet), jamais dans la session ni dans le `.btm` ; il ne sert qu'à écouter, partager et constituer le corpus.
+- Relais : `CommandBar` déclenche sur la fin de la phrase dictée (`endsWithTrigger`) ; `App` enregistre (`playForRelay`, silence de fin `relaySilence`) et garde la prise transcrite pour la commande qui contient « (musique jouée) » (`PLAYED_MARK`), qui l'obtient par `record_audio` avec la note `PLAYED_NOTE`. Une seule liste de tournures (`TRIGGERS`) sert à l'anticipation, au relais et à l'affichage dans les réglages.
 - Les tests audio utilisent des enregistrements synthétiques (`synth.ts`, écrits en musique avec `performance`) ; Playwright fait jouer un fichier WAV par le faux micro de Chromium.
 
 **Limites connues (à traiter aux jalons suivants)**
@@ -662,6 +676,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
   - notes de moins de 0,13 s ignorées par Basic Pitch (traits rapides) ; grille `auto` limitée aux doubles croches et aux triolets de croches ;
   - tempo estimé sans décompte : entre deux lectures possibles (noires à 160 ou croches à 80), le moteur choisit la plus proche de ♩ = 90 ; la première note tombe sur la position donnée (pas d'anacrouse sans décompte) ;
   - métronome pendant la prise seulement avec des écouteurs (le micro entendrait les clics) ; décompte et métronome à ♩ = 90 fixe ;
-  - l'anticipation repose sur des mots (« ce motif », « écoute », « je vais jouer »…) : une autre tournure attend que l'agent demande l'enregistrement (`record_audio`), ce qui ajoute le temps de sa première réponse ;
-  - le son des prises n'est gardé que pendant la page (lien « Son (WAV) ») ;
+  - l'anticipation et le relais reposent sur des tournures (`TRIGGERS`) : une autre tournure attend que l'agent demande l'enregistrement (`record_audio`), ce qui ajoute le temps de sa première réponse ;
+  - relais : il faut attendre « À vous : jouez » après la tournure (arrêt de la dictée et ouverture du micro, plus long sous Android) et marquer une courte pause après la musique ; une musique jouée sans pause avant la suite de la commande y mêle la voix ;
+  - seuils du filtre de bruit réglés sur des signaux synthétiques : à vérifier sur de vraies prises (sons écartés affichés) ;
+  - les sons des prises ne voyagent pas avec le fichier `.btm` ;
   - Firefox a le micro et les AudioWorklets : l'enregistrement devrait y marcher (pas la dictée), à vérifier.
