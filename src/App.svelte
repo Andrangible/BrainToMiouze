@@ -16,6 +16,9 @@
   import { toMusicXml } from './engine/export/musicxml'
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { CaptureData, Score } from './engine/model/types'
+  import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
+  import { browserParseXml, importScoreFile } from './project/import'
+  import { openFile } from './project/open'
   import { describe, locate } from './engine/query'
   import {
     canRedo,
@@ -24,6 +27,7 @@
     newSession,
     recordCapture,
     redo,
+    renameSession,
     runSessionCommand,
     type SessionState,
     type UISelection,
@@ -34,7 +38,19 @@
   import { matchChoice } from './speech/choice'
   import { webSpeechInput } from './speech/input'
   import { webSpeechOutput } from './speech/output'
-  import { clearSession, loadSession, saveSession } from './storage/db'
+  import {
+    deleteProject,
+    duplicateProject,
+    listProjects,
+    loadCurrentProject,
+    loadProject,
+    newProjectId,
+    type ProjectSummary,
+    saveProject,
+    setCurrentProjectId,
+  } from './storage/db'
+  import { saveFile } from './ui/files'
+  import ProjectsDialog from './ui/ProjectsDialog.svelte'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
@@ -54,6 +70,13 @@
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
 
   let session = $state.raw<SessionState>(newSession())
+  /** The project in the browser's list that this session is saved to. */
+  let projectId = $state(newProjectId())
+  let projects = $state<ProjectSummary[]>([])
+  let projectsOpen = $state(false)
+  let notice = $state<{ text: string; error: boolean } | undefined>()
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  const storageAvailable = typeof indexedDB !== 'undefined'
   let selection = $state<UISelection | undefined>()
   let pending = $state<PendingCommand | undefined>()
   let stored = $state<StoredSettings>(loadSettings())
@@ -112,16 +135,129 @@
   })
 
   onMount(() => {
-    // Restore the last session saved in this browser.
-    void loadSession().then((saved) => {
-      if (saved && session.entries.length === 0) session = saved
+    // Reopen the project that was open last time in this browser.
+    void loadCurrentProject().then((saved) => {
+      if (saved && session.entries.length === 0 && session.score.staves.length === 0) {
+        session = saved.session
+        projectId = saved.id
+      }
     })
   })
 
+  function showNotice(text: string, error = false): void {
+    notice = { text, error }
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => (notice = undefined), error ? 12000 : 8000)
+  }
+
+  async function persist(id: string, next: SessionState): Promise<void> {
+    const saved = await saveProject(id, next)
+    if (!saved && storageAvailable) {
+      showNotice('Sauvegarde dans le navigateur impossible (espace plein ?) : enregistrez le projet en fichier.', true)
+    }
+  }
+
   function update(next: SessionState): void {
     session = next
-    void saveSession(next)
+    void persist(projectId, next)
     if (!selectionLabel) selection = undefined
+  }
+
+  /** Shows another session; the previous project stays in « Mes partitions ». */
+  function openProject(id: string, next: SessionState): void {
+    selection = undefined
+    stopPlay()
+    // A recording in progress belongs to the project it started in; recorded sounds are keyed by entry id.
+    if (recorder) recorder.cancel()
+    recording = undefined
+    captureAudio = {}
+    session = next
+    projectId = id
+    void persist(id, next)
+    void setCurrentProjectId(id)
+  }
+
+  /** A new project; an untouched empty project is reused instead of piling up in the list. */
+  function openNewProject(next: SessionState): void {
+    const untouched = session.entries.length === 0 && session.score.staves.length === 0
+    openProject(untouched ? projectId : newProjectId(), next)
+  }
+
+  async function showProjects(): Promise<void> {
+    projects = await listProjects()
+    projectsOpen = true
+  }
+
+  async function openStoredProject(id: string): Promise<void> {
+    const project = await loadProject(id)
+    if (!project) {
+      projects = await listProjects()
+      return
+    }
+    projectsOpen = false
+    openProject(project.id, project.session)
+  }
+
+  async function duplicateStoredProject(id: string): Promise<void> {
+    await duplicateProject(id)
+    projects = await listProjects()
+  }
+
+  async function deleteStoredProject(id: string): Promise<void> {
+    await deleteProject(id)
+    projects = await listProjects()
+    if (id !== projectId) return
+    // The open project was deleted: show the most recent other one, or an empty score.
+    const next = projects[0] ? await loadProject(projects[0].id) : undefined
+    if (next) openProject(next.id, next.session)
+    else openProject(newProjectId(), newSession())
+    projects = await listProjects()
+  }
+
+  function rename(title: string): void {
+    update(renameSession(session, title))
+  }
+
+  async function exportMusicXml(): Promise<void> {
+    const hint = await saveFile(
+      musicXml,
+      `${fileBaseName(score.title)}.musicxml`,
+      'application/vnd.recordare.musicxml+xml',
+      {
+        title: score.title,
+        downloadedHint: 'ouvrez-le depuis l’app Fichiers avec MuseScore.',
+      },
+    )
+    if (hint) showNotice(hint)
+  }
+
+  async function saveProjectFile(): Promise<void> {
+    const hint = await saveFile(
+      serializeProject(session, projectId),
+      `${fileBaseName(score.title)}${PROJECT_EXTENSION}`,
+      PROJECT_MIME,
+      { title: score.title, downloadedHint: 'rouvrez-le avec « Ouvrir un fichier… » dans BrainToMiouze.' },
+    )
+    if (hint) showNotice(hint)
+  }
+
+  async function openChosenFile(file: File): Promise<void> {
+    try {
+      const opened = await openFile(file, (bytes, name) => importScoreFile(bytes, name, browserParseXml))
+      if (opened.kind === 'import') {
+        openNewProject(opened.session)
+        return
+      }
+      const existing = await loadProject(opened.id)
+      const replace =
+        !existing ||
+        confirm(
+          `« ${existing.title} » est déjà dans Mes partitions. OK : remplacer la version du navigateur par celle du fichier. Annuler : ouvrir le fichier comme une copie.`,
+        )
+      openProject(replace ? opened.id : newProjectId(), opened.session)
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error), true)
+    }
   }
 
   function provider(): LLMProvider {
@@ -279,7 +415,9 @@
     recordNotice = undefined
     const handle = startRecording(false)
     if (!handle) return
+    const startedIn = projectId
     const { data, sound, reason } = await finishRecording(handle, 'auto')
+    if (projectId !== startedIn) return
     if (!data) {
       recordNotice = reason
       return
@@ -363,11 +501,7 @@
   }
 
   function replaceScore(next: Score): void {
-    if (session.entries.length > 0 && !confirm('Remplacer la partition ? L’historique des commandes sera effacé.'))
-      return
-    selection = undefined
-    session = newSession(next)
-    void clearSession()
+    openNewProject(newSession(next))
   }
 
   function saveAgentSettings(next: StoredSettings): void {
@@ -401,6 +535,12 @@
     canRedo={canRedo(session)}
     onUndo={() => update(undo(session))}
     onRedo={() => update(redo(session))}
+    onExport={exportMusicXml}
+    onProjects={showProjects}
+    onSaveProject={saveProjectFile}
+    onOpenFile={openChosenFile}
+    onRename={rename}
+    {notice}
     onNewScore={() => replaceScore(createEmptyScore())}
     onTestScore={() => replaceScore(buildTestScore())}
     onSettings={() => (settingsOpen = true)}
@@ -463,6 +603,16 @@
     onCancelRecording={() => recorder?.cancel()}
   />
 </div>
+
+<ProjectsDialog
+  open={projectsOpen}
+  {projects}
+  currentId={projectId}
+  onOpen={openStoredProject}
+  onDuplicate={duplicateStoredProject}
+  onDelete={deleteStoredProject}
+  onClose={() => (projectsOpen = false)}
+/>
 
 <SettingsDialog
   open={settingsOpen}

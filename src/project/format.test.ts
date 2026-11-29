@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { ScriptedProvider } from '../agent/providers/scripted'
+import { buildTestScore } from '../engine/fixtures/testScore'
+import { newSession, recordCapture, runSessionCommand, undo } from '../session/session'
+import { fileBaseName, parseProject, ProjectError, serializeProject } from './format'
+
+async function editedSession() {
+  const provider = () =>
+    new ScriptedProvider([
+      {
+        toolCalls: [
+          { name: 'insert_notes', input: { staff: 'p1', measure: 1, notes: [{ pitch: 'C5', duration: 'whole' }] } },
+        ],
+      },
+      { text: 'Do5 écrit.' },
+    ])
+  const first = await runSessionCommand(newSession(buildTestScore()), 'Flûte : do5', { provider })
+  return undo(await runSessionCommand(first, 'Encore', { provider }))
+}
+
+describe('project file', () => {
+  it('saves and opens the whole session: score, history, undo and redo', async () => {
+    const session = await editedSession()
+    expect(session.undoStack.length).toBe(1)
+    expect(session.redoStack.length).toBe(1)
+    const text = serializeProject(session, 'proj-1', new Date('2026-11-28T12:00:00Z'))
+    const opened = parseProject(text)
+    expect(opened).toEqual({ id: 'proj-1', savedAt: '2026-11-28T12:00:00.000Z', session })
+  })
+
+  it('refuses files that are not projects, with a message for the user', () => {
+    expect(() => parseProject('<score-partwise/>')).toThrow(ProjectError)
+    expect(() => parseProject('{"hello": 1}')).toThrow('n’est pas un projet BrainToMiouze')
+    const text = serializeProject(newSession(buildTestScore()), 'p')
+    expect(() => parseProject(text.replace('"version": 1', '"version": 99'))).toThrow('version plus récente')
+  })
+
+  it('refuses a damaged project', () => {
+    const file = JSON.parse(serializeProject(newSession(buildTestScore()), 'p'))
+    delete file.session.score.staves[0].measures[0].events[0].value
+    expect(() => parseProject(JSON.stringify(file))).toThrow(/abîmé : session\.score\.staves\.0/)
+
+    // Valid shape, but a measure that is not full: validateScore catches it.
+    const overfull = JSON.parse(serializeProject(newSession(buildTestScore()), 'p'))
+    const events = overfull.session.score.staves[0].measures[0].events
+    events.push(events[0])
+    expect(() => parseProject(JSON.stringify(overfull))).toThrow(/abîmé \(partition\)/)
+  })
+
+  it('names files after the title', () => {
+    expect(fileBaseName('Partition de test (jalon 1)')).toBe('Partition-de-test-jalon-1')
+    expect(fileBaseName('  ')).toBe('partition')
+  })
+})
+
+describe('project file and audio captures', () => {
+  it('keeps the recordings of the score and their history entries', () => {
+    const session = recordCapture(newSession(buildTestScore()), {
+      kind: 'notes',
+      duration: 2.5,
+      click: { qpm: 90, downbeat: 0.4 },
+      notes: [
+        { midi: 67, start: 0.5, duration: 0.4, confidence: 0.9 },
+        { midi: 69, start: 1, duration: 0.4, confidence: 0.6, alt: 68 },
+      ],
+    })
+    expect(session.score.captures?.length).toBe(1)
+    const opened = parseProject(serializeProject(session, 'p')).session
+    expect(opened).toEqual(session)
+    expect(opened.entries[0]).toMatchObject({ kind: 'capture', captures: ['c1'] })
+  })
+
+  it('keeps fields it does not know, so that a newer model field is never dropped', () => {
+    const file = JSON.parse(serializeProject(newSession(buildTestScore()), 'p'))
+    file.session.score.futureField = { tempo: 90 }
+    file.session.score.staves[0].futureField = 'x'
+    const opened = parseProject(JSON.stringify(file)).session as unknown as Record<string, Record<string, unknown>>
+    expect(opened.score.futureField).toEqual({ tempo: 90 })
+  })
+})

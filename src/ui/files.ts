@@ -1,0 +1,44 @@
+/** Files leaving and entering the app: share sheet or download, and the file picker. */
+
+/** A touch screen: phone or tablet. */
+export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches
+
+/**
+ * On a phone, the file goes to the share sheet (to open it in MuseScore, or keep it in a cloud drive);
+ * elsewhere it is downloaded. Chrome on Android only shares some file types (images, audio, video,
+ * PDF, text…), not .musicxml: the file is then downloaded. Returns a notice to show on a phone after a
+ * download, telling where the file is.
+ */
+export async function saveFile(
+  content: string,
+  name: string,
+  type: string,
+  options: { title: string; downloadedHint: string },
+): Promise<string | undefined> {
+  const touch = isTouch()
+  const file = new File([content], name, { type })
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: options.title })
+      return undefined
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return undefined
+      // Sharing failed: download instead.
+    }
+  }
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+  return touch ? `${name} est dans les Téléchargements : ${options.downloadedHint}` : undefined
+}
+
+/**
+ * Types offered by the file picker. Phones get no filter: Android greys out files whose type it does
+ * not know (.btm, often .mxl), and the content is recognized anyway.
+ */
+export function openAccept(): string | undefined {
+  return isTouch() ? undefined : '.btm,.musicxml,.xml,.mxl,application/json,application/vnd.recordare.musicxml+xml'
+}

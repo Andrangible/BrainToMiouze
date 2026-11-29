@@ -1,19 +1,19 @@
-import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 import { ScriptedProvider } from '../agent/providers/scripted'
 import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { createEmptyScore } from '../engine/empty'
-import { clearSession, loadSession, saveSession } from '../storage/db'
 import {
   agentHistory,
   canRedo,
   canUndo,
   describeSelection,
+  importedSession,
   localIntent,
   newSession,
   recordCapture,
   redo,
+  renameSession,
   runSessionCommand,
   selectionFocus,
   selectionInput,
@@ -137,16 +137,21 @@ describe('session', () => {
   })
 })
 
-describe('storage', () => {
-  it('saves, loads and clears the session', async () => {
-    const factory = new IDBFactory()
-    expect(await loadSession(factory)).toBeUndefined()
+describe('renaming and importing', () => {
+  it('renames the score and its snapshots, without an undo step', async () => {
     const state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
-    await saveSession(state, factory)
-    expect(await loadSession(factory)).toEqual(state)
-    await clearSession(factory)
-    expect(await loadSession(factory)).toBeUndefined()
-    expect(await loadSession(undefined)).toBeUndefined()
+    const renamed = renameSession(state, '  Sonate   pour flûte ')
+    expect(renamed.score.title).toBe('Sonate pour flûte')
+    expect(renamed.undoStack.length).toBe(1)
+    expect(undo(renamed).score.title).toBe('Sonate pour flûte')
+    expect(renameSession(state, '   ').score.title).toBe('Sans titre')
+  })
+
+  it('opens an imported score with an entry that is neither undoable nor sent to the model', () => {
+    const state = importedSession(session().score, 'Import de a.musicxml', '1 portée', ['voix 2 ignorée'])
+    expect(state.entries).toMatchObject([{ id: 1, kind: 'import', status: 'done', warnings: ['voix 2 ignorée'] }])
+    expect(canUndo(state)).toBe(false)
+    expect(agentHistory(state)).toEqual([])
   })
 })
 

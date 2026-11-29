@@ -9,6 +9,7 @@ import { createEmptyScore } from '../engine/empty'
 import { formatPitch, spellMidi } from '../engine/model/pitch'
 import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
 import { addCapture } from '../engine/ops/captures'
+import { renameScore } from '../engine/ops/renameScore'
 import type { SelectionInput } from '../engine/ops/selection'
 import { describe, locate } from '../engine/query'
 
@@ -19,8 +20,11 @@ export type UISelection =
 export interface SessionEntry {
   id: number
   command: string
-  /** agent: sent to the model; undo/redo: handled by the app; capture: a recording added to the score. */
-  kind: 'agent' | 'undo' | 'redo' | 'capture'
+  /**
+   * agent: sent to the model; undo/redo: handled by the app; capture: a recording added to the score;
+   * import: the file the project was opened from.
+   */
+  kind: 'agent' | 'undo' | 'redo' | 'capture' | 'import'
   /** undone: applied, then undone (a redo makes it done again). */
   status: 'done' | 'failed' | 'undone'
   summary: string
@@ -38,7 +42,7 @@ export interface SessionEntry {
   captures?: string[]
 }
 
-interface Snapshot {
+export interface Snapshot {
   entryId: number
   before: Score
   after: Score
@@ -159,6 +163,36 @@ export function redo(state: SessionState, command = 'Rétablir'): SessionState {
     redoStack: state.redoStack.slice(0, -1),
     lastChangedIds: [],
   }
+}
+
+/**
+ * Renames the score. Not an undoable step: the title is metadata, so the snapshots take the new title
+ * too, and undoing a command never brings the old title back.
+ */
+export function renameSession(state: SessionState, title: string): SessionState {
+  const score = renameScore(state.score, title)
+  const retitle = (snapshot: Snapshot): Snapshot => ({
+    ...snapshot,
+    before: { ...snapshot.before, title: score.title },
+    after: { ...snapshot.after, title: score.title },
+  })
+  return { ...state, score, undoStack: state.undoStack.map(retitle), redoStack: state.redoStack.map(retitle) }
+}
+
+/** A new session opened from a file: its first history entry says where the score came from. */
+export function importedSession(score: Score, command: string, summary: string, warnings: string[]): SessionState {
+  const state = newSession(score)
+  const pushed = pushEntry(state, {
+    command,
+    kind: 'import',
+    status: 'done',
+    summary,
+    warnings,
+    calls: [],
+    questions: [],
+    provider: '',
+  })
+  return { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId }
 }
 
 export const canUndo = (state: SessionState) => state.undoStack.length > 0

@@ -466,6 +466,13 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 | `2026-11-28-j5-haiku-3` (Haiku 5.5) | 6 sur 6 | 14 | 0,008 $ | Résumés en français ; dit encore « fredonné » pour le motif de piano |
 | `2026-11-28-j5-opus-1` (Opus 5.5) | 6 sur 6 | 15 | 0,23 $ | Résumés précis : tempo, grille, octave gardée et pourquoi |
 
+- **Projets et import MusicXML** (28 nov. 2026), demandés par André :
+  - **Mes partitions** : le navigateur garde plusieurs projets (IndexedDB v2, un projet = une session complète) ; « Nouvelle partition », « Partition de test » et un import ouvrent un nouveau projet sans effacer l'ancien (une partition vide non touchée est réutilisée). Le menu ⋯ ouvre la liste (ouvrir, dupliquer, supprimer). La session unique de la v1 devient le premier projet.
+  - **Fichier projet `.btm`** (« Enregistrer le projet ») : JSON avec la partition, l'historique et les instantanés d'annuler/rétablir ; partagé sur téléphone, téléchargé ailleurs. Rouvert par « Ouvrir un fichier… », vérifié par zod puis `validateScore` (partition et instantanés). Un projet déjà présent dans la liste : remplacer, ou ouvrir une copie.
+  - **Titre modifiable** : un clic sur le titre sous « BrainToMiouze » ; il nomme les fichiers exportés. Pas une étape d'annulation : les instantanés prennent aussi le nouveau titre.
+  - **Import MusicXML** (`.musicxml`, `.xml`, `.mxl` compressé) par « Ouvrir un fichier… » : le type se reconnaît au contenu (le téléphone ne filtre pas les fichiers). La première entrée de l'historique (« Import de « … » », badge « fichier ») résume l'import et liste ce qui a été laissé de côté. L'aller-retour export → import → export est identique pour la partition de test, les 22 étapes du corpus scripté et les MusicXML de `docs/corpus-runs/`. Une fixture écrite à la main imite un export de MuseScore Studio 4 (`src/engine/import/fixtures/musescore-style.musicxml`) ; **reste à essayer de vrais exports de MuseScore**.
+  - Pas encore fait : ouvrir un fichier depuis le système (`file_handlers` du manifeste, partage Android vers l'app).
+
 **Prochaine session**
 
 1. **Essayer le J5 avec un vrai micro** (site publié ou `localhost`), sur ordinateur et sur téléphone :
@@ -475,7 +482,8 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
    - noter ce qui rate : notes manquées ou en trop, tempo, octave, fin de l'enregistrement trop tôt ou trop tard, délai avant le bandeau.
 2. Enregistrer les six prises du corpus audio (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio` : si tout passe avec de vraies prises, **le J5 est validé**.
 3. Voix sur téléphone, déjà en place depuis le J4 : à essayer aussi, puisque la dictée et l'enregistrement s'enchaînent sur le même micro.
-4. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173. L'application est publiée sur GitHub Pages (https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
+4. Faire essayer par André l'import de vrais fichiers de MuseScore Studio (`.mxl` et `.musicxml`, par exemple une partition à lui, ou le MusicXML du corpus rouvert puis réexporté par MuseScore), et ajouter ces fichiers aux fixtures de `src/engine/import/fixtures/` avec leur résultat attendu. Essayer aussi « Enregistrer le projet » sur le téléphone (Web Share accepte-t-il le `.btm`, en `application/json` ?) puis le rouvrir sur l'ordinateur.
+5. Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne démarre pas Vite 8). Avec nvm : `nvm install && npm ci && npm run dev`, puis http://localhost:5173. L'application est publiée sur GitHub Pages (https://andrangible.github.io/BrainToMiouze/) par `.github/workflows/pages.yml` à chaque push sur `main`, après `check` et les tests ; `BASE_PATH=/BrainToMiouze/` donne le préfixe des chemins au build.
 
 Étapes précédentes, faites :
 
@@ -501,6 +509,8 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | `npm run e2e` (corpus) | Le test Playwright `agent.spec.ts` rejoue tout le corpus dans l'application : sélection de mesure, « Annule », question `ask_user`, annuler/rétablir |
 | `npm run e2e` (voix) | `voice.spec.ts` remplace la reconnaissance et la synthèse vocales du navigateur par des simulations : commande dictée puis envoyée, correction avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, pas de micro sans reconnaissance |
 | `npm run e2e` (zoom) | `zoom.spec.ts` : pincement à deux doigts (événements tactiles de Chromium), qui suit les doigts, Ctrl+molette, boutons et mémoire du zoom, sélection gardée visible, défilement de côté au-delà d'une mesure par ligne |
+| `npm run e2e` (projets) | `projects.spec.ts` : plusieurs projets gardés après rechargement, Mes partitions (ouvrir, dupliquer, supprimer), titre renommé, `.btm` enregistré puis rouvert dans un autre profil avec historique et annuler, fichier refusé, partage sur téléphone |
+| `npm run e2e` (import) | `import.spec.ts` : MusicXML et `.mxl` ouverts comme nouveaux projets, commande scriptée sur la partition importée, avertissements dans l'historique, fichier abîmé refusé |
 | `npm run e2e` (historique) | `history.spec.ts` : repli en bande sur ordinateur (la partition s'élargit) et gardé après rechargement, repli au titre sur téléphone, réouverture pour une question de l'agent |
 | `npm run e2e` (J4) | `playback.spec.ts` (écoute simulée, depuis une mesure sélectionnée), `touch.spec.ts` (glisser pour sélectionner ; téléphone : historique replié, partage de l'export), `pwa.spec.ts` (build sous `/BrainToMiouze/`, service worker, hors ligne) |
 | `npm run e2e` (audio) | Projet Playwright `audio` (`audio.spec.ts`), lancé après les autres : Chromium avec un faux micro qui joue un motif de piano synthétique (écrit par `e2e/fake-microphone.ts`, rejoué depuis le début à chaque ouverture du micro). Rejoue tout le corpus audio : ⏺ avant la commande, anticipation pendant, transcription WebGL, « Écouter les notes », WAV téléchargé, annuler ; et une prise abandonnée. Seul : `npx playwright test --project=audio --no-deps` |
@@ -532,6 +542,8 @@ src/engine/            moteur : TypeScript pur, sans DOM ni Svelte
   measure.ts           remplissage des mesures par des silences
   query.ts             retrouver un élément par id, le décrire
   export/musicxml.ts   sérialiseur MusicXML 4.0 (export et affichage)
+  import/              musicxml.ts (MusicXML → Score, miroir de l'export), mxl.ts (archive .mxl), instrumentMatch.ts
+                       (partie → instrument de la table), warnings.ts (avertissements regroupés, en français)
   fixtures/            partition de test du jalon 1
 src/agent/
   provider.ts          interface LLMProvider, format commun, nettoyage des schémas
@@ -549,7 +561,8 @@ src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorkle
                        synthétiques de test), model.ts / nodeModel.ts (fichiers du modèle, navigateur / Node),
                        capture.ts (transcription dans l'application)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
-src/storage/db.ts      sauvegarde de la session dans IndexedDB
+src/storage/db.ts      projets dans IndexedDB (v2 : store projects, projet courant ; migration de la session v1)
+src/project/           format.ts (fichier .btm, zod), open.ts (reconnaître et ouvrir un fichier), import.ts (import → session)
 src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable ;
                        audio.ts (corpus audio du J5 : 6 entrées, enregistrements écrits en musique), audioFixtures.ts
                        (enregistrements sous Node : vraies prises de corpus-audio/ ou synthèse, puis transcription)
@@ -601,6 +614,15 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Gemini (AI Studio) refuse `additionalProperties` dans les schémas : le préréglage le retire. Les noms de modèles changent souvent (`gemini-2.5-flash` n'est plus ouvert aux nouveaux comptes) ; « Charger la liste » donne la liste à jour.
 - Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
 
+**Règles des projets et de l'import**
+
+- Un projet = une `SessionState` complète, enregistrée après chaque changement sous son id (`crypto.randomUUID()`, sans rapport avec les ids du `Score`). Le fichier `.btm` a sa propre version (`PROJECT_VERSION`) : tout changement de format passe par `migrateProject`, et un fichier plus récent que l'app est refusé avec un message.
+- Tout fichier ouvert est vérifié avant d'être affiché : zod pour la forme, `validateScore` pour la partition et chaque instantané. Les messages d'erreur sont pour la personne, en français (`ProjectError`, `MusicXmlImportError`).
+- L'importeur lit le XML par quelques propriétés DOM communes au navigateur (`DOMParser`) et à `@xmldom/xmldom` (tests et scripts, en devDependency seulement) : `childNodes`, `nodeName`, `getAttribute`, `textContent`. Le moteur reste sans DOM : le parseur lui est passé.
+- Ce que le modèle ne sait pas tenir est laissé de côté et signalé, jamais refusé : une voix par portée (la première rencontrée), pas d'appoggiatures, une clé par portée, levée complétée par des silences au début, mesure illisible remplacée par un silence. Les avertissements sont regroupés par sorte avec la liste des mesures (`ImportWarnings`).
+- Les hauteurs importées sont réelles : `<transpose>` est appliqué (octave, et intervalle des instruments transpositeurs, armure comprise). Les ids sont nouveaux. Les portées gardent l'ordre et les noms du fichier ; l'instrument vient du son MusicXML, puis du programme MIDI, puis du nom, sinon de la clé et du registre (signalé).
+- Une nouvelle notation exportée doit aussi être importée : le test d'aller-retour (`musicxml.test.ts`) compare l'export, l'import puis le nouvel export, ids retirés.
+
 **Règles de la voix**
 
 - La reconnaissance passe par `SpeechInput` (`src/speech/input.ts`) : une phrase par appui sur le micro, en `fr-FR`, résultats intermédiaires affichés dans la barre. Le reste de l'application ne connaît pas la Web Speech API, pour pouvoir la remplacer par Whisper.
@@ -630,6 +652,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Export sur téléphone : Chrome sous Android ne partage pas les fichiers `.musicxml` (Web Share n'accepte qu'images, audio, vidéo, PDF, texte…) ; le fichier est téléchargé et l'application dit de l'ouvrir depuis l'app Fichiers avec MuseScore. Le partage direct ne marche que là où le navigateur l'accepte (Safari sous iOS, à vérifier).
 - Écoute : sons General MIDI (FluidR3) téléchargés à la première écoute, puis gardés hors ligne ; pas de soufflets ni d'ornements joués (trilles comprises), tempo fixe ♩ = 90, pas de suivi visuel de la lecture.
 - Voix : pas de micro dans Firefox (pas de Web Speech API) ; Chrome envoie le son à Google et demande le réseau. Une phrase par appui sur le micro : pas encore de mode mains libres où le micro se rouvre après une question lue à voix haute. Délai d'envoi fixe (1,5 s).
+- Import MusicXML : `score-timewise` refusé ; pas de MIDI (après la quantification du J5) ni de MEI ou ABC. Une partie de plus de deux portées garde les deux premières ; une partie à deux portées devient un piano ; un instrument absent de la table (clarinette, cor, voix…) garde son nom mais est joué et vérifié comme l'instrument le plus proche par la clé et le registre. Armure et chiffrage viennent de la première partie. Appoggiatures, paroles, reprises, tempo, textes, points d'orgue, pédale et lignes d'octave sont ignorés (signalés).
+- Mes partitions : la liste charge les projets entiers (instantanés compris) pour les résumer ; à alléger si elle devient lente avec beaucoup de grosses partitions.
 - Le trémolo à deux notes n'existe pas encore : pour « trille sol–fa# », le moteur refuse une note auxiliaire inférieure et le modèle choisit une lecture.
 - Une nuance ou un soufflet se place sur le début d'une note ou d'un silence : une position au milieu d'une note est refusée avec la liste des temps possibles.
 - Entrée audio (J5) :
