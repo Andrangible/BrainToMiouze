@@ -597,6 +597,7 @@ examples/              test-score.musicxml, tenu à jour par le test d'instantan
 e2e/                   tests Playwright ; fake-microphone.ts écrit le fichier du faux micro avant les tests
 corpus-audio/          vraies prises du corpus audio, avec leur mode d'emploi (README)
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
+.claude/skills/        skills de Claude Code pour le développement : add-tool (ajouter ou modifier un outil de l'agent), run-corpus (passage du corpus avec un vrai modèle)
 ```
 
 **Règles**
