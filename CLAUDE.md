@@ -613,7 +613,9 @@ e2e/                   tests Playwright ; fake-microphone.ts écrit le fichier d
 corpus-audio/          vraies prises du corpus audio, avec leur mode d'emploi (README)
 corpus-dictee/         12 dictées réelles d'André (m4a) et la mesure de Whisper (README)
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
-.claude/skills/        skills de Claude Code pour le développement : add-tool (ajouter ou modifier un outil de l'agent), run-corpus (passage du corpus avec un vrai modèle)
+.claude/skills/        skills de Claude Code pour le développement : add-tool (ajouter ou modifier un outil de l'agent),
+                       add-notation (nouvelle notation, du modèle à l'import), run-corpus (passage du corpus avec un vrai
+                       modèle), audio-take (analyser une vraie prise WAV sous Node : analyze-take.ts, réglage du nettoyage)
 ```
 
 **Règles**
