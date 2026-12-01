@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@huggingface/transformers": "4.3.2",
     "@spotify/basic-pitch": "^1.0.1",
     "@tensorflow/tfjs-backend-cpu": "^3.21.0",
     "@tensorflow/tfjs-backend-webgl": "^3.21.0",

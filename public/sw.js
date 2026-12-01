@@ -73,6 +73,26 @@ async function receiveSharedFile(request) {
   return Response.redirect(new URL('./?shared=1', scope).href, 303)
 }
 
+/** Pages other than the app, served with the headers that let WebAssembly use several cores. */
+const ISOLATED_PAGES = ['whisper-test.html']
+
+/** The app's page: the scope itself or its index.html. Only it is kept for offline use. */
+function isAppPage(url) {
+  const path = url.href.slice(self.registration.scope.length).split(/[?#]/)[0]
+  return path === '' || path === 'index.html'
+}
+
+/**
+ * Cross-origin isolation (SharedArrayBuffer, so several WebAssembly threads), which GitHub Pages
+ * cannot set: "credentialless" still allows the model downloads from other sites.
+ */
+function isolated(response) {
+  const headers = new Headers(response.headers)
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+  headers.set('Cross-Origin-Embedder-Policy', 'credentialless')
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method === 'POST' && new URL(request.url).searchParams.has('share-target')) {
@@ -81,6 +101,11 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.method !== 'GET') return
   const url = new URL(request.url)
+  if (request.mode === 'navigate' && url.href.startsWith(self.registration.scope) && !isAppPage(url)) {
+    const page = url.href.slice(self.registration.scope.length).split(/[?#]/)[0]
+    if (ISOLATED_PAGES.includes(page)) event.respondWith(fetch(request).then(isolated))
+    return
+  }
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -93,6 +118,14 @@ self.addEventListener('fetch', (event) => {
   } else if (SOUND_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(SOUNDS, request))
   } else if (url.origin === self.location.origin && url.href.startsWith(self.registration.scope)) {
-    event.respondWith(cacheFirst(APP, request))
+    event.respondWith(
+      (async () => {
+        // The test pages' files (Whisper, ONNX Runtime: tens of MB) stay out of the app's cache.
+        const client = event.clientId ? await self.clients.get(event.clientId) : undefined
+        if (client && ISOLATED_PAGES.some((page) => new URL(client.url).pathname.endsWith(`/${page}`)))
+          return fetch(request)
+        return cacheFirst(APP, request)
+      })(),
+    )
   }
 })
