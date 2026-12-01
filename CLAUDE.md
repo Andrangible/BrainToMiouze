@@ -493,6 +493,12 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
   - Dans les deux modes, « Envoyer » pendant une prise la termine et l'envoie avec la commande : prise ⏺ en cours (elle est transcrite et gardée, puis la commande part), ou musique d'un relais.
   - Testé par `voice.spec.ts` (phrases qui s'ajoutent, mode gardé après rechargement) et `audio.spec.ts` (prise ⏺ terminée par « Envoyer », relais terminé par « Terminer », rien d'envoyé avant « Envoyer »).
 
+- **Dictée mal transcrite** (1ᵉʳ déc. 2026), signalé par André : la reconnaissance de Chrome écrit « fa, mi bécarre » « family d'écart ». Première étape, sans changer de moteur :
+  - Chrome rend jusqu'à 4 lectures de la phrase (`MAX_ALTERNATIVES`) ; une commande dictée et envoyée sans retouche part avec la mention « dictée » et les autres lectures (`dictationNote`, avant la commande dans le message). Corrigée à la main, elle part comme une commande tapée. Sous Android, Chrome ne rend souvent qu'une lecture.
+  - Le prompt demande de lire à l'oreille les mots sans sens musical (exemples : « family d'écart », « sol famille b mol ») et de dire dans le résumé comment la commande a été comprise.
+  - Essai avec Haiku 5.5 sur la partition de test : 8 dictées déformées sur 8 bien lues, dont 4 absentes du prompt (« sol l'abbé mol » → sol, la bémol ; « rémi bécarre » ; « cil a sole femme y bécarre » ; « mille et b mol raie do »), chaque fois avec « compris : … » dans le résumé. Constat à part : Haiku a écrit si et la bécarre en do mineur dans « si la sol fa mi bécarre » au lieu des altérations de l'armure.
+  - Étape suivante : mesurer Whisper (base et small, avec un vocabulaire musical en amorce) sur de vraies dictées d'André, déposées dans `corpus-dictee/`, contre ce que Chrome en a écrit.
+
 **Prochaine session**
 
 1. **Réessayer le J5 au téléphone avec un vrai micro** :
@@ -651,6 +657,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 **Règles de la voix**
 
 - La reconnaissance passe par `SpeechInput` (`src/speech/input.ts`) : une phrase par appui sur le micro, en `fr-FR`, résultats intermédiaires affichés dans la barre. Le reste de l'application ne connaît pas la Web Speech API, pour pouvoir la remplacer par Whisper.
+- Une commande dictée et envoyée sans retouche part avec les autres lectures de la reconnaissance (`dictated: { alternatives }`, jusqu'à la session et l'agent) ; le modèle la lit à l'oreille si elle n'a pas de sens musical. Les tests simulent ces lectures avec « | » dans la phrase dictée (`e2e/helpers.ts`).
 - Une commande dictée suit le même chemin qu'une commande tapée : mêmes intentions locales (« annule »), même agent. Le micro est désactivé pendant que l'agent travaille, sauf pour répondre à sa question.
 - Le texte lu à voix haute passe par `speechText` : pas de markdown, nuances en toutes lettres (*p* → « piano »), noms de notes avec altération ou octave épelés (mib4 → « mi bémol 4 »), « m. 3 » → « mesure 3 ». Le micro coupe la lecture en cours.
 - Une réponse parlée à `ask_user` se reconnaît d'abord aux mots d'un choix, puis aux ordinaux (« la deuxième », « 2 », « le dernier ») ; « ignorer » passe la question. Sinon la question reste ouverte et la barre l'explique.

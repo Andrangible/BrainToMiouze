@@ -304,5 +304,21 @@ describe('user message', () => {
     expect(text.endsWith('not in English unless the command is in English.')).toBe(true)
     expect(commandOf(text)).toBe('Ajoute un hautbois')
     expect(commandOf('Command: Annule')).toBe('Annule')
+    expect(text).not.toContain('dictated')
+  })
+
+  it('says when the command was dictated, with the other readings, before the command', () => {
+    const text = userMessage({
+      view: 'VIEW',
+      command: "family d'écart en noires",
+      dictated: { alternatives: ['fa mi bécarre en noires'] },
+    })
+    expect(text).toContain('This command was dictated')
+    expect(text).toContain('Other readings it heard:\n- fa mi bécarre en noires')
+    expect(text.indexOf('Other readings')).toBeLessThan(text.indexOf('Command:'))
+    expect(commandOf(text)).toBe("family d'écart en noires")
+    const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
+    expect(plain).toContain('This command was dictated')
+    expect(plain).not.toContain('Other readings')
   })
 })

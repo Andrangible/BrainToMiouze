@@ -311,6 +311,8 @@ export interface SessionCommandOptions {
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app started recording because the command announced music to come. */
   listening?: boolean | 'played'
+  /** The command was dictated, with the recognizer's other readings. */
+  dictated?: { alternatives: string[] }
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
 }
@@ -354,6 +356,7 @@ export async function runSessionCommand(
     askUser: options.askUser,
     recordAudio: options.recordAudio,
     listening: options.listening,
+    dictated: options.dictated,
     signal: options.signal,
     onToolCall: options.onToolCall,
   })

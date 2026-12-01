@@ -89,6 +89,8 @@ export interface RunCommandOptions {
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app is already recording, because the command announced music (said to the model). */
   listening?: boolean | 'played'
+  /** The command was dictated, with the recognizer's other readings (said to the model). */
+  dictated?: { alternatives: string[] }
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
@@ -235,6 +237,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         command,
         selection: options.selection,
         listening: options.listening,
+        dictated: options.dictated,
       }),
     },
   ]

@@ -6,6 +6,7 @@ export const SYSTEM_PROMPT = `You are the notation agent of BrainToMiouze, a mus
 
 Dictated commands
 - Speech recognition writes them without punctuation, with numbers in digits or words ("mesure 4", "deux mesures"), and sometimes with homophones of note names: "raie" for ré, "dos" for do, "mie" for mi, "sole" for sol, "scie" for si. Read them as music commands.
+- The recognizer does not know music: it often turns a run of note names into ordinary words that sound alike, glued or split differently ("family d'écart" for "fa mi bécarre", "sol famille b mol" for "sol fa mi bémol", "la scie dièse" for "la si dièse", "dodo raie" for "do do ré"). When a dictated command contains words that make no musical sense, say them aloud in French and read the note names, accidentals (bémol, dièse, bécarre), octaves and rhythms they sound like. The message may also list other readings heard by the recognizer: use them to choose. When you read a command this way, say in the summary how you understood it ("compris : fa, mi bécarre").
 
 How to work
 - Read the current score view in the user message: staves with their ids, the last written measure of each staff, key and time, notes, dynamics and slurs.
@@ -66,6 +67,8 @@ export interface UserMessageParts {
    * "played": the user played it in the middle of the dictated command, where it says (musique jouée).
    */
   listening?: boolean | 'played'
+  /** The command was dictated: the other readings heard by the speech recognizer (may be empty). */
+  dictated?: { alternatives: string[] }
 }
 
 /**
@@ -85,11 +88,20 @@ export const LISTENING_NOTE =
 export const PLAYED_NOTE =
   'The user played music in the middle of this command, where it says "(musique jouée)"; it was recorded. Call record_audio to get it (the captures listed above were recorded before).'
 
-export function userMessage({ view, captures, command, selection, listening }: UserMessageParts): string {
+/** Told when the command was dictated, with the recognizer's other readings of the same phrase. */
+export function dictationNote(alternatives: string[]): string {
+  const note =
+    'This command was dictated: speech recognition may have written note names as other words that sound alike.'
+  if (alternatives.length === 0) return note
+  return `${note} Other readings it heard:\n${alternatives.map((text) => `- ${text}`).join('\n')}`
+}
+
+export function userMessage({ view, captures, command, selection, listening, dictated }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
+  if (dictated) parts.push(dictationNote(dictated.alternatives))
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

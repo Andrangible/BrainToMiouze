@@ -25,7 +25,8 @@
     onAnswer?: (spoken: string) => boolean
     /** The microphone starts listening (to stop a reply being read aloud). */
     onListen?: () => void
-    onSubmit: (command: string) => void
+    /** `dictated`: the command is the dictated text, unchanged, with the recognizer's other readings. */
+    onSubmit: (command: string, dictated?: { alternatives: string[] }) => void
     onStop: () => void
     onClearSelection: () => void
     /** The browser can record music: shows the record button. */
@@ -103,6 +104,9 @@
     onRecord?.()
   }
 
+  /** The text last filled in by the dictation, with its other readings; sent along if unchanged. */
+  let dictatedText: { text: string; alternatives: string[] } | undefined
+
   function send(): void {
     cancelAutoSend()
     const command = text.trim()
@@ -114,7 +118,10 @@
       dictation++
       speech?.stop()
     }
-    onSubmit(command)
+    const dictated =
+      dictatedText && dictatedText.text === command ? { alternatives: dictatedText.alternatives } : undefined
+    dictatedText = undefined
+    onSubmit(command, dictated)
     text = ''
   }
 
@@ -155,7 +162,7 @@
         clearTimeout(relayTimer)
         if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
       },
-      onFinal: (heard) => {
+      onFinal: (heard, alternatives) => {
         clearTimeout(relayTimer)
         if (relayPhase || id !== dictation) return
         if (!answering && relay?.triggers(heard)) {
@@ -168,6 +175,15 @@
           return
         }
         text = joined(base, heard)
+        // Manual mode: the readings of each phrase follow what is already in the bar.
+        const before = dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
+        dictatedText = {
+          text,
+          alternatives: [
+            ...before.alternatives.map((reading) => joined(reading, heard)),
+            ...alternatives.map((reading) => joined(base, reading)),
+          ],
+        }
         if (!manual && !busy) {
           sendingSoon = true
           timer = setTimeout(send, autoSendDelay)
@@ -207,6 +223,7 @@
     }
     relayPhase = 'continuing'
     let after = ''
+    let afterAlternatives: string[] = []
     let finished = false
     const finish = (sendNow: boolean) => {
       if (finished) return
@@ -217,6 +234,10 @@
       listening = false
       if (!sendNow) return
       text = relayedCommand(before, after)
+      dictatedText = {
+        text: text.trim(),
+        alternatives: afterAlternatives.map((reading) => relayedCommand(before, reading).trim()),
+      }
       if (!manual && !busy) send()
     }
     relayStop = () => {
@@ -232,9 +253,10 @@
         after = heard
         text = relayedCommand(before, heard)
       },
-      onFinal: (heard) => {
+      onFinal: (heard, alternatives) => {
         clearTimeout(silence)
         after = heard
+        afterAlternatives = alternatives
       },
       onEnd: () => finish(true),
       onError: () => finish(true),

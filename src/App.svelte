@@ -281,9 +281,13 @@
 
   function provider(): LLMProvider {
     if (scripted) {
-      return referenceProvider(
+      const scriptedProvider = referenceProvider(
         (command) => [...CORPUS, ...AUDIO_CORPUS].find((entry) => entry.command === command)?.reference,
       )
+      // For the tests: what the model would have read.
+      const w = window as unknown as { __scriptedProviders?: unknown[] }
+      w.__scriptedProviders = [...(w.__scriptedProviders ?? []), scriptedProvider]
+      return scriptedProvider
     }
     return createProvider(settings, {
       onRetry: ({ reason, delayMs }) => {
@@ -312,7 +316,7 @@
     })
   }
 
-  async function submit(command: string): Promise<void> {
+  async function submit(command: string, dictated?: { alternatives: string[] }): Promise<void> {
     if (!localIntent(command) && problem) {
       settingsOpen = true
       return
@@ -346,6 +350,7 @@
       askUser,
       recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,
       listening: played ? 'played' : !!anticipated,
+      dictated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return

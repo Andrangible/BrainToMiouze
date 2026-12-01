@@ -5,8 +5,12 @@
 export interface SpeechInputHandlers {
   /** What has been heard so far, while the person is speaking. */
   onInterim: (text: string) => void
-  /** The whole phrase, once the person stops speaking. Called at most once per start(). */
-  onFinal: (text: string) => void
+  /**
+   * The whole phrase, once the person stops speaking. Called at most once per start().
+   * `alternatives`: other readings of the same phrase by the recognizer (may be empty), sent to the
+   * model with the command because note names are often heard as other words ("family d'écart").
+   */
+  onFinal: (text: string, alternatives: string[]) => void
   /** Listening stopped: after the phrase, an error, or stop(). */
   onEnd: () => void
   /** A message in French for the person (microphone refused, nothing heard…). */
@@ -24,7 +28,7 @@ export interface SpeechInput {
 interface RecognitionAlternative {
   transcript: string
 }
-interface RecognitionResult {
+export interface RecognitionResult {
   readonly isFinal: boolean
   readonly length: number
   readonly [index: number]: RecognitionAlternative
@@ -57,6 +61,28 @@ const ERRORS: Record<string, string> = {
 
 const clean = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
+/** Readings of the phrase asked from the recognizer: the best one and up to 3 others. */
+export const MAX_ALTERNATIVES = 4
+
+/**
+ * The other readings of a phrase made of several results: alternative k of each result (its best
+ * reading when it has fewer), without the best reading itself or duplicates.
+ */
+export function otherReadings(results: readonly RecognitionResult[], best: string): string[] {
+  const most = Math.max(0, ...results.map((result) => result.length))
+  const readings: string[] = []
+  for (let k = 1; k < most; k++) {
+    const reading = clean(results.map((result) => (result[k] ?? result[0])?.transcript ?? '').join(' '))
+    if (
+      reading &&
+      reading.toLowerCase() !== best.toLowerCase() &&
+      !readings.some((r) => r.toLowerCase() === reading.toLowerCase())
+    )
+      readings.push(reading)
+  }
+  return readings
+}
+
 /**
  * The browser's speech recognition (Chrome, Edge, Safari), or undefined where there is none
  * (Firefox): the phone keyboard's dictation is then the fallback. `scope` is for tests.
@@ -78,17 +104,19 @@ export function webSpeechInput(lang = 'fr-FR', scope: object = globalThis): Spee
       recognition.lang = lang
       recognition.continuous = false
       recognition.interimResults = true
-      recognition.maxAlternatives = 1
+      recognition.maxAlternatives = MAX_ALTERNATIVES
       let heard = ''
+      let others: string[] = []
       let done = false
       const finish = (text: string) => {
         if (done || !text) return
         done = true
-        handlers.onFinal(text)
+        handlers.onFinal(text, others)
       }
       recognition.onresult = (event) => {
         const results = Array.from({ length: event.results.length }, (_, i) => event.results[i])
         heard = clean(results.map((result) => result[0]?.transcript ?? '').join(' '))
+        others = otherReadings(results, heard)
         if (results.length > 0 && results.every((result) => result.isFinal)) finish(heard)
         else if (!done) handlers.onInterim(heard)
       }
