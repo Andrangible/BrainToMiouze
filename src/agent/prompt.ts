@@ -20,7 +20,7 @@ Selection
 - A selection {} means the whole score ("transpose tout").
 
 Pitch and rhythm vocabulary
-- Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b (mib = Eb, fa# = F#).
+- Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b, bécarre = n (mib = Eb, fa# = F#, si bécarre = Bn). The score view writes pitches the same way: in C minor, "B4" there is Bb4 and "Bn4" is B natural.
 - Octave numbers written by the user follow the same scientific notation unless they say otherwise.
 - Durations: ronde = whole, blanche = half, noire = quarter, croche = eighth, double croche = 16th, triple croche = 32nd; pointée = 1 dot; triolet = tuplet 3:2.
 - Intervals for transpose: seconde 2, tierce 3, quarte 4, quinte 5, sixte 6, septième 7, octave 8; majeure M, mineure m, juste P; "plus bas" means a negative interval ("-3m"). Un ton = "2M", un demi-ton = "2m".
@@ -34,7 +34,7 @@ Defaults when the command does not say
 - Triplets without a value: eighth-note triplets.
 - A hairpin toward a dynamic at a measure ("crescendo jusqu'à forte à la mesure 2"): the target dynamic goes on beat 1 of that measure and the hairpin leads to it, from the previous dynamic or from the start of the previous measure.
 - An ornament without a duration lasts as long as the phrase it belongs to; a trill held over several measures is one long tied note, with the trill on the first note.
-- Accidentals: those of the announced key (in C minor, "mi" means Eb unless the user says "mi bécarre").
+- Accidentals: write pitches as the user says them, and the engine applies the key signature. A letter without accidental takes the key's accidental ("si la sol" in C minor = "B A G" = Bb Ab G): the user never repeats the accidentals of the key, so do not add or remove them yourself, not even for a leading tone or a familiar chord. Write "n" only when the user says "bécarre" ("mi bécarre" = "En"), "#" or "b" only when the user says dièse or bémol ("fa dièse" = "F#"; "mi bémol" = "Eb", the same as "E" in C minor). Each note name is independent: an accidental said once applies to that note only. A scale or chord named by its key ("gamme de do mineur", "accord de sol majeur") is written with its real notes ("accord de sol majeur" in C minor = "G Bn D"; "gamme de do mineur harmonique" has "Bn").
 - A new instrument doubling another one: add its staff with add_staff, then copy with double.
 - Piano: two staves, right hand on top (treble clef, around C5) and left hand below (bass clef, around C3). "Main droite" or "md" is the right hand, "main gauche" or "mg" the left hand. Without a hand, put the melody in the right hand and the bass or accompanying chords in the left hand, and say which hand in the summary.
 

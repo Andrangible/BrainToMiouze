@@ -14,8 +14,8 @@ describe('scoreView', () => {
   })
 
   it('names keys', () => {
-    expect(keyName({ fifths: -3, mode: 'minor' })).toBe('C minor (-3)')
-    expect(keyName({ fifths: 2, mode: 'major' })).toBe('D major (+2)')
+    expect(keyName({ fifths: -3, mode: 'minor' })).toBe('C minor (-3: Bb Eb Ab)')
+    expect(keyName({ fifths: 2, mode: 'major' })).toBe('D major (+2: F# C#)')
   })
 
   it('shows the test score compactly', () => {
@@ -38,7 +38,7 @@ describe('scoreView', () => {
     )
     for (const staff of score.staves) staff.measures.push(staff.measures[0], staff.measures[0])
     setKeyTime(score, { key: { tonic: 'G', mode: 'major' } })
-    expect(scoreView(score)).toContain('Key and time: m1–2: G major (+1), 4/4; m3: C minor (-3), 3/4')
+    expect(scoreView(score)).toContain('Key and time: m1–2: G major (+1: F#), 4/4; m3: C minor (-3: Bb Eb Ab), 3/4')
   })
 
   it('limits long scores to the last measures and the focus', () => {

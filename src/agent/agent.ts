@@ -117,6 +117,14 @@ function historyMessages(history: HistoryEntry[]): AgentMessage[] {
   ])
 }
 
+/**
+ * The final text without a repetition of the command: Haiku 5.5 sometimes starts with the line
+ * "Command: …" of the user message before its summary.
+ */
+export function cleanSummary(text: string): string {
+  return text.replace(/^\s*(Command: [^\n]*(\n|$)\s*)+/, '').trim()
+}
+
 function formatResult(summary: string, warnings: string[], extra: string[] = []): string {
   return [`OK. ${summary}.`, ...warnings.map((w) => `Warning: ${w}`), ...extra].join('\n')
 }
@@ -285,7 +293,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
       return {
         status: 'done',
         score: draft,
-        summary: response.text.trim() || 'Commande exécutée.',
+        summary: cleanSummary(response.text) || 'Commande exécutée.',
         changedIds: [...changedIds],
         warnings: [...warnings],
         calls,

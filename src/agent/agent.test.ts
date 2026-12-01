@@ -3,7 +3,7 @@ import { createEmptyScore } from '../engine/empty'
 import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
-import { runCommand } from './agent'
+import { cleanSummary, runCommand } from './agent'
 import { commandOf, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
@@ -295,6 +295,14 @@ describe('runCommand', () => {
       role: 'assistant',
       text: '(Undone by the user, no longer in the score: Transposé.)',
     })
+  })
+})
+
+describe('summary', () => {
+  it('drops a repetition of the command line before the summary', () => {
+    expect(cleanSummary('Command: Efface la mesure 2\n\nJ’ai effacé la mesure 2.')).toBe('J’ai effacé la mesure 2.')
+    expect(cleanSummary('  J’ai ajouté un hautbois.  ')).toBe('J’ai ajouté un hautbois.')
+    expect(cleanSummary('Command: annule')).toBe('')
   })
 })
 

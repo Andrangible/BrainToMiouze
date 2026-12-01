@@ -7,7 +7,7 @@ import { groupOnsets } from './capture/chords'
 import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
 import { inputsText } from './capture/spell'
-import { formatPitch, spellMidi } from './model/pitch'
+import { formatPitchInKey, spellMidi } from './model/pitch'
 import type { Capture, KeySignature, Score } from './model/types'
 
 const DETAILED = 3
@@ -23,7 +23,7 @@ function header(capture: Capture, key: KeySignature): string {
   const midis = capture.notes.flatMap((note) => (note.midi === undefined ? [] : [note.midi]))
   const range =
     midis.length > 0
-      ? `, range ${formatPitch(spellMidi(Math.min(...midis), key))}–${formatPitch(spellMidi(Math.max(...midis), key))}`
+      ? `, range ${formatPitchInKey(spellMidi(Math.min(...midis), key), key.fifths)}–${formatPitchInKey(spellMidi(Math.max(...midis), key), key.fifths)}`
       : ''
   const ignored = capture.ignored ? `, ${capture.ignored} sound(s) without an attack ignored as noise` : ''
   return `${capture.id}: ${what}, ${s(capture.duration)} s, ${click}${range}${ignored}`
@@ -35,9 +35,9 @@ function onsetsText(capture: Capture, key: KeySignature): string {
     const length = `${s(onset.time)}+${s(Math.max(0, onset.end - onset.time))}`
     if (onset.midis.length === 0) return s(onset.time)
     const names = onset.notes.map(({ note }) => {
-      const name = formatPitch(spellMidi(note.midi!, key))
+      const name = formatPitchInKey(spellMidi(note.midi!, key), key.fifths)
       if (note.confidence >= 0.5) return name
-      return `${name}?${note.alt !== undefined ? `(or ${formatPitch(spellMidi(note.alt, key))})` : ''}`
+      return `${name}?${note.alt !== undefined ? `(or ${formatPitchInKey(spellMidi(note.alt, key), key.fifths)})` : ''}`
     })
     return `${names.length > 1 ? `<${names.join(' ')}>` : names[0]} ${length}`
   })
@@ -59,7 +59,7 @@ function previewText(capture: Capture, score: Score): string {
       keep: capture.kind === 'rhythm' ? 'rhythm' : 'both',
       sequence: [['x']],
     })
-    const measures = inputsText(rendered.notes, timeline, rendered.regionStart).split(' | ')
+    const measures = inputsText(rendered.notes, timeline, rendered.regionStart, info.key.fifths).split(' | ')
     const text = measures.slice(0, PREVIEW_MEASURES).join(' | ') + (measures.length > PREVIEW_MEASURES ? ' | …' : '')
     const tempo =
       rendered.tempo === 'click'

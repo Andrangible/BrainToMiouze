@@ -1,6 +1,6 @@
 import { measureLength } from '../model/duration'
 import { div, type Fraction, frac } from '../model/fraction'
-import { midiNumber, formatPitch } from '../model/pitch'
+import { formatPitchInKey, midiNumber } from '../model/pitch'
 import type { Event, NoteValue, Pitch, Score } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
@@ -122,7 +122,7 @@ export function insertPattern(score: Score, params: InsertPatternParams): OpResu
     changedIds: changedIdsOf(placed),
     warnings: rangeWarnings(staff, placed),
     summary:
-      `Wrote ${events.length} notes (${sequence.map(formatPitch).join(' ')}, ${params.rhythm}) on ${staff.id} ` +
+      `Wrote ${events.length} notes (${sequence.map((pitch) => formatPitchInKey(pitch, score.measures[from - 1].key.fifths)).join(' ')}, ${params.rhythm}) on ${staff.id} ` +
       `"${staff.name}", measures ${from}–${to}`,
   }
 }

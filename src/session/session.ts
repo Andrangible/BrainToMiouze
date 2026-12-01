@@ -6,7 +6,7 @@
 import { type AskedQuestion, type HistoryEntry, type RecordRequest, runCommand, type ToolCallLog } from '../agent/agent'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
-import { formatPitch, spellMidi } from '../engine/model/pitch'
+import { formatPitchInKey, spellMidi } from '../engine/model/pitch'
 import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
 import { addCapture } from '../engine/ops/captures'
 import { renameScore } from '../engine/ops/renameScore'
@@ -217,7 +217,7 @@ export function describeSelection(score: Score, selection: UISelection | undefin
   if (selection.kind === 'notes') {
     const parts = selection.ids.flatMap((id) => {
       const location = locate(score, id)
-      return location ? [`${id} (${describe(location)})`] : []
+      return location ? [`${id} (${describe(location, score.measures[location.measureIndex].key.fifths)})`] : []
     })
     return parts.length > 0 ? `notes ${parts.join(', ')}` : undefined
   }
@@ -225,11 +225,12 @@ export function describeSelection(score: Score, selection: UISelection | undefin
   if (!staff || selection.to > score.measures.length) return undefined
   const range =
     selection.from === selection.to ? `measure ${selection.from}` : `measures ${selection.from}–${selection.to}`
+  const fifths = score.measures[selection.from - 1].key.fifths
   const notes = staff.measures
     .slice(selection.from - 1, selection.to)
     .flatMap((measure) =>
       measure.events.flatMap((event) =>
-        event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitch(h.pitch)}`) : [],
+        event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitchInKey(h.pitch, fifths)}`) : [],
       ),
     )
   const shown = notes.length > 12 ? `${notes.slice(0, 12).join(', ')}…` : notes.join(', ')

@@ -1,3 +1,4 @@
+import { formatPitchInKey, parsePitch } from '../model/pitch'
 /**
  * Metrical spelling: contiguous spans of notes and rests, in ticks, become written note values
  * (`NoteInput`) cut at barlines and beats, with dots, ties and 3:2 tuplets, the way a musician would
@@ -242,14 +243,17 @@ const WRITTEN: Record<NoteValue, number> = { whole: 48, half: 24, quarter: 12, e
  * Note inputs as text, in the notation of the score view ("C4q. D4e | 3[E4e F4q]"), with barlines
  * from `start` (ticks). Used for the capture preview shown to the model and in tests.
  */
-export function inputsText(notes: NoteInput[], timeline: Timeline, start: number): string {
+export function inputsText(notes: NoteInput[], timeline: Timeline, start: number, fifths?: number): string {
+  // For the model: naturals against the key written "Bn4", as the tools read them.
+  const name = (pitch: string) =>
+    fifths === undefined || pitch === 'x' ? pitch : formatPitchInKey(parsePitch(pitch), fifths)
   const parts: string[] = []
   let tick = start
   let group: { texts: string[]; written: number; unit: number } | undefined
   for (const input of notes) {
     if (tick > start && timeline.locate(tick).local === 0 && !group) parts.push('|')
     const written = WRITTEN[input.duration] * (input.dots ? 1.5 : 1)
-    const body = input.rest ? 'r' : input.chord ? `<${input.chord.join(' ')}>` : input.pitch
+    const body = input.rest ? 'r' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
     const text = `${body}${LETTERS[input.duration]}${input.dots ? '.' : ''}${input.tie ? '~' : ''}`
     if (input.tuplet) {
       group ??= { texts: [], written: 0, unit: written }
