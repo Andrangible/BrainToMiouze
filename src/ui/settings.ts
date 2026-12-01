@@ -12,6 +12,32 @@ export interface StoredSettings {
   recording?: RecordingSettings
   /** Absent in settings saved before the mode existed: see `sendMode`. */
   sendMode?: SendMode
+  debug?: DebugSettings
+}
+
+/** Debug data for the export (settings → « Débogage »). */
+export interface DebugSettings {
+  /** Record the sound of each dictated command, in parallel with the browser's recognition. */
+  keepDictationAudio: boolean
+}
+
+export const DEFAULT_DEBUG: DebugSettings = { keepDictationAudio: false }
+
+export function debugSettings(stored: StoredSettings): DebugSettings {
+  return { ...DEFAULT_DEBUG, ...stored.debug }
+}
+
+/** A copy of the settings without API keys, for the debug export: only whether a key is set. */
+export function settingsWithoutKeys(stored: StoredSettings): unknown {
+  return JSON.parse(
+    JSON.stringify(stored, (name, value) =>
+      /key|token|secret|password/i.test(name) && typeof value === 'string'
+        ? value
+          ? '(présente)'
+          : '(absente)'
+        : value,
+    ),
+  )
 }
 
 /**

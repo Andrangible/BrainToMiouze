@@ -15,6 +15,7 @@ import {
   EMPTY_USAGE,
   type LLMProvider,
   ProviderError,
+  type ProviderResponse,
   type TokenUsage,
   type ToolCall,
   type ToolResult,
@@ -97,6 +98,18 @@ export interface RunCommandOptions {
   signal?: AbortSignal
   /** Called after each tool call, to show progress. */
   onToolCall?: (call: ToolCallLog) => void
+  /** Called after each request to the model (debug log): what was sent since the previous one, and the answer. */
+  onExchange?: (exchange: Exchange) => void
+}
+
+/** One request to the model, for the debug log. The system prompt and the tools never change. */
+export interface Exchange {
+  turn: number
+  /** Messages added since the previous request (the whole history on the first). */
+  sent: AgentMessage[]
+  response?: ProviderResponse
+  error?: string
+  ms: number
 }
 
 const HISTORY_LIMIT = 12
@@ -273,19 +286,25 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     recorded,
   })
 
+  let reported = 0
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
+    const sent = messages.slice(reported)
+    const started = Date.now()
     try {
       response = await provider.send({ system: SYSTEM_PROMPT, messages, tools }, options.signal)
     } catch (error) {
-      if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
       const message = error instanceof ProviderError || error instanceof Error ? error.message : String(error)
+      options.onExchange?.({ turn, sent, error: message, ms: Date.now() - started })
+      if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
       return failed('provider', `Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
     }
+    options.onExchange?.({ turn, sent, response, ms: Date.now() - started })
     usage = addUsage(usage, response.usage)
     if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
     if (response.stopReason === 'refusal') return failed('refusal', 'Le modèle a refusé cette demande.', turn)
     messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
+    reported = messages.length
 
     if (response.toolCalls.length === 0) {
       if (response.stopReason === 'max_tokens')

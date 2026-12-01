@@ -73,6 +73,13 @@ export default defineConfig({
   // GitHub Pages serves the app under /BrainToMiouze/ (see .github/workflows/pages.yml); elsewhere, at the root.
   base: process.env.BASE_PATH ?? '/',
   plugins: [svelte(), precacheList()],
+  define: {
+    // For the debug export: which version of the app produced the data.
+    __APP_BUILD__: JSON.stringify({
+      commit: (process.env.GITHUB_SHA ?? 'local').slice(0, 7),
+      builtAt: new Date().toISOString(),
+    }),
+  },
   build: {
     // Verovio's WebAssembly module (~8 MB, loaded lazily on first render) is the only large chunk.
     chunkSizeWarningLimit: 9000,

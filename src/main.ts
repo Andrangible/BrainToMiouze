@@ -1,6 +1,11 @@
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import { captureErrors, logEvent } from './debug/store'
+
+// Debug log (settings → Débogage): errors of the page, and each start of the app with its version.
+captureErrors()
+void logEvent('app', { ...__APP_BUILD__, url: location.href.split('?')[0], userAgent: navigator.userAgent })
 
 const app = mount(App, { target: document.getElementById('app')! })
 

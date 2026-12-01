@@ -3,7 +3,14 @@
  * the last command. Pure TypeScript, shared by the app and the corpus runner. States are
  * replaced, never mutated, so that the UI can keep them in a plain reactive variable.
  */
-import { type AskedQuestion, type HistoryEntry, type RecordRequest, runCommand, type ToolCallLog } from '../agent/agent'
+import {
+  type AskedQuestion,
+  type Exchange,
+  type HistoryEntry,
+  type RecordRequest,
+  runCommand,
+  type ToolCallLog,
+} from '../agent/agent'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
 import { formatPitchInKey, spellMidi } from '../engine/model/pitch'
@@ -316,6 +323,8 @@ export interface SessionCommandOptions {
   dictated?: { alternatives: string[] }
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
+  /** Each request to the model and its answer (debug log). */
+  onExchange?: (exchange: Exchange) => void
 }
 
 /** Runs one command typed by the user: undo/redo locally, anything else through the agent. */
@@ -360,6 +369,7 @@ export async function runSessionCommand(
     dictated: options.dictated,
     signal: options.signal,
     onToolCall: options.onToolCall,
+    onExchange: options.onExchange,
   })
   const recorded = outcome.recorded.map((capture) => capture.id)
   const pushed = pushEntry(state, {
