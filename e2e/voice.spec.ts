@@ -29,6 +29,40 @@ test('a dictated command appears in the bar, then is sent at the end of the phra
   await expect(items(page).nth(1)).toContainText('Annulé')
 })
 
+/** The text of the last user message the scripted model received. */
+const lastMessage = (page: Page) =>
+  page.evaluate(() => {
+    const providers = (
+      window as unknown as { __scriptedProviders: { requests: { messages: { text?: string }[] }[] }[] }
+    ).__scriptedProviders
+    return providers.at(-1)!.requests[0].messages.at(-1)!.text ?? ''
+  })
+
+test('a dictated command reaches the model with the other readings heard, unless it was edited', async ({ page }) => {
+  await fakeSpeech(page)
+  await page.goto('/?provider=scripted')
+  const command = CORPUS[0].command
+  await say(page, `${command}|partition pour flûte et violoncelle do mineur 4 4`)
+  await expect(items(page)).toHaveCount(1)
+  const message = await lastMessage(page)
+  expect(message).toContain('This command was dictated')
+  expect(message).toContain('Other readings it heard:\n- partition pour flûte et violoncelle do mineur 4 4')
+
+  // Typed: nothing about dictation.
+  await input(page).fill('Ajoute un hautbois')
+  await input(page).press('Enter')
+  await expect(items(page)).toHaveCount(2)
+  expect(await lastMessage(page)).not.toContain('dictated')
+
+  // Dictated, then corrected by hand: the other readings no longer match what is sent.
+  await say(page, 'ajoute une flûte|ajoute une flute')
+  await expect(input(page)).toHaveValue('ajoute une flûte')
+  await input(page).fill('ajoute des altos')
+  await input(page).press('Enter')
+  await expect(items(page)).toHaveCount(3)
+  expect(await lastMessage(page)).not.toContain('dictated')
+})
+
 test('touching the dictated text keeps it for correction', async ({ page }) => {
   await fakeSpeech(page)
   await page.goto('/?provider=scripted')

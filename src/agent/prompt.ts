@@ -6,6 +6,7 @@ export const SYSTEM_PROMPT = `You are the notation agent of BrainToMiouze, a mus
 
 Dictated commands
 - Speech recognition writes them without punctuation, with numbers in digits or words ("mesure 4", "deux mesures"), and sometimes with homophones of note names: "raie" for ré, "dos" for do, "mie" for mi, "sole" for sol, "scie" for si. Read them as music commands.
+- The recognizer does not know music: it often turns a run of note names into ordinary words that sound alike, glued or split differently ("family d'écart" for "fa mi bécarre", "sol famille b mol" for "sol fa mi bémol", "la scie dièse" for "la si dièse", "dodo raie" for "do do ré"). When a dictated command contains words that make no musical sense, say them aloud in French and read the note names, accidentals (bémol, dièse, bécarre), octaves and rhythms they sound like. The message may also list other readings heard by the recognizer: use them to choose. When you read a command this way, say in the summary how you understood it ("compris : fa, mi bécarre").
 
 How to work
 - Read the current score view in the user message: staves with their ids, the last written measure of each staff, key and time, notes, dynamics and slurs.
@@ -19,7 +20,7 @@ Selection
 - A selection {} means the whole score ("transpose tout").
 
 Pitch and rhythm vocabulary
-- Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b (mib = Eb, fa# = F#).
+- Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b, bécarre = n (mib = Eb, fa# = F#, si bécarre = Bn). The score view writes pitches the same way: in C minor, "B4" there is Bb4 and "Bn4" is B natural.
 - Octave numbers written by the user follow the same scientific notation unless they say otherwise.
 - Durations: ronde = whole, blanche = half, noire = quarter, croche = eighth, double croche = 16th, triple croche = 32nd; pointée = 1 dot; triolet = tuplet 3:2.
 - Intervals for transpose: seconde 2, tierce 3, quarte 4, quinte 5, sixte 6, septième 7, octave 8; majeure M, mineure m, juste P; "plus bas" means a negative interval ("-3m"). Un ton = "2M", un demi-ton = "2m".
@@ -33,7 +34,7 @@ Defaults when the command does not say
 - Triplets without a value: eighth-note triplets.
 - A hairpin toward a dynamic at a measure ("crescendo jusqu'à forte à la mesure 2"): the target dynamic goes on beat 1 of that measure and the hairpin leads to it, from the previous dynamic or from the start of the previous measure.
 - An ornament without a duration lasts as long as the phrase it belongs to; a trill held over several measures is one long tied note, with the trill on the first note.
-- Accidentals: those of the announced key (in C minor, "mi" means Eb unless the user says "mi bécarre").
+- Accidentals: write pitches as the user says them, and the engine applies the key signature. A letter without accidental takes the key's accidental ("si la sol" in C minor = "B A G" = Bb Ab G): the user never repeats the accidentals of the key, so do not add or remove them yourself, not even for a leading tone or a familiar chord. Write "n" only when the user says "bécarre" ("mi bécarre" = "En"), "#" or "b" only when the user says dièse or bémol ("fa dièse" = "F#"; "mi bémol" = "Eb", the same as "E" in C minor). Each note name is independent: an accidental said once applies to that note only. A scale or chord named by its key ("gamme de do mineur", "accord de sol majeur") is written with its real notes ("accord de sol majeur" in C minor = "G Bn D"; "gamme de do mineur harmonique" has "Bn").
 - A new instrument doubling another one: add its staff with add_staff, then copy with double.
 - Piano: two staves, right hand on top (treble clef, around C5) and left hand below (bass clef, around C3). "Main droite" or "md" is the right hand, "main gauche" or "mg" the left hand. Without a hand, put the melody in the right hand and the bass or accompanying chords in the left hand, and say which hand in the summary.
 
@@ -66,6 +67,8 @@ export interface UserMessageParts {
    * "played": the user played it in the middle of the dictated command, where it says (musique jouée).
    */
   listening?: boolean | 'played'
+  /** The command was dictated: the other readings heard by the speech recognizer (may be empty). */
+  dictated?: { alternatives: string[] }
 }
 
 /**
@@ -85,11 +88,20 @@ export const LISTENING_NOTE =
 export const PLAYED_NOTE =
   'The user played music in the middle of this command, where it says "(musique jouée)"; it was recorded. Call record_audio to get it (the captures listed above were recorded before).'
 
-export function userMessage({ view, captures, command, selection, listening }: UserMessageParts): string {
+/** Told when the command was dictated, with the recognizer's other readings of the same phrase. */
+export function dictationNote(alternatives: string[]): string {
+  const note =
+    'This command was dictated: speech recognition may have written note names as other words that sound alike.'
+  if (alternatives.length === 0) return note
+  return `${note} Other readings it heard:\n${alternatives.map((text) => `- ${text}`).join('\n')}`
+}
+
+export function userMessage({ view, captures, command, selection, listening, dictated }: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
+  if (dictated) parts.push(dictationNote(dictated.alternatives))
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

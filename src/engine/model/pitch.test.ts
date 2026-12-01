@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { diatonicStepAbove, formatPitch, keyAlter, midiNumber, parsePitch, spellMidi } from './pitch'
+import {
+  diatonicStepAbove,
+  formatPitch,
+  formatPitchInKey,
+  keyAlter,
+  midiNumber,
+  parsePitch,
+  pitchInKey,
+  spellMidi,
+} from './pitch'
 
 describe('pitch', () => {
   it('parses and formats scientific pitch notation', () => {
@@ -58,5 +67,31 @@ describe('spellMidi', () => {
         for (let midi = 21; midi <= 108; midi++) expect(midiNumber(spellMidi(midi, { fifths, mode }))).toBe(midi)
       }
     }
+  })
+})
+
+describe('pitches as the user says them', () => {
+  it('give plain letters the accidental of the key, and keep naturals and explicit accidentals', () => {
+    expect(['B4', 'A', 'E3', 'G4', 'C'].map((name) => pitchInKey(name, -3))).toEqual(['Bb4', 'Ab', 'Eb3', 'G4', 'C'])
+    expect(['Bn4', 'B♮4', 'An', 'F#4', 'Gb', 'Bb4', 'b3'].map((name) => pitchInKey(name, -3))).toEqual([
+      'B4',
+      'B4',
+      'A',
+      'F#4',
+      'Gb',
+      'Bb4',
+      'Bb3',
+    ])
+    expect(['F4', 'C', 'Fn5'].map((name) => pitchInKey(name, 2))).toEqual(['F#4', 'C#', 'F5'])
+    expect(pitchInKey('H4', 0)).toBe('H4')
+  })
+
+  it('write naturals against the key with "n", so that a name read back means the same note', () => {
+    const view = (name: string, fifths: number) => formatPitchInKey(parsePitch(name), fifths)
+    expect(['B4', 'Bb4', 'G4', 'F#4'].map((name) => view(name, -3))).toEqual(['Bn4', 'Bb4', 'G4', 'F#4'])
+    expect(view('F4', 1)).toBe('Fn4')
+    expect(view('B4', 0)).toBe('B4')
+    for (const name of ['B4', 'Bb4', 'E2', 'Ab5', 'F#4', 'C4'])
+      expect(pitchInKey(formatPitchInKey(parsePitch(name), -3), -3)).toBe(name)
   })
 })

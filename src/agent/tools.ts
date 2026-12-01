@@ -19,12 +19,29 @@ import { insertCapture } from '../engine/ops/insertCapture'
 import { GRIDS } from '../engine/capture/quantize'
 import { KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
+import { pitchInKey } from '../engine/model/pitch'
 import type { DynamicMark, Score } from '../engine/model/types'
 import { scoreView } from '../engine/scoreView'
 import { sanitizeSchema, type JsonSchema, type ToolSpec } from './provider'
 
 const INSTRUMENT_KEYS = Object.keys(INSTRUMENTS) as [string, ...string[]]
 const NOTE_VALUES = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd'] as const
+
+/**
+ * Pitches are written as the user says them: a letter without accidental takes the key signature of
+ * the measure, "n" is a natural. The engine stores real pitches, so names are made explicit here.
+ */
+const PITCH_RULE =
+  'As the user says it: a letter without accidental takes the key signature ("B4" is Bb4 in C minor); ' +
+  'write "n" for a natural ("Bn4" = si bécarre), "#" or "b" only when the user says dièse or bémol'
+
+/** Key signature (fifths) of a 1-based measure; past the end, the key of the last measure. */
+function fifthsAt(score: Score, measure: number | undefined): number {
+  const index = Math.min(Math.max((measure ?? 1) - 1, 0), score.measures.length - 1)
+  return score.measures[index]?.key.fifths ?? 0
+}
+
+const inKey = (names: string[] | undefined, fifths: number) => names?.map((name) => pitchInKey(name, fifths))
 
 const staffRef = z.string().describe('Staff id from the score view, e.g. "p1"')
 
@@ -61,13 +78,13 @@ const noteInput = z.strictObject({
     .string()
     .optional()
     .describe(
-      'Scientific pitch, C4 = middle C: "G5", "Eb3", "F#4". Without octave ("G"), the octave closest to the instrument central register is used',
+      `Scientific pitch, C4 = middle C: "G5", "E3", "F#4". ${PITCH_RULE}. Without octave ("G"), the octave closest to the instrument central register is used`,
     ),
   chord: z
     .array(z.string())
     .optional()
     .describe(
-      'Several pitches for a chord, instead of "pitch". Without octaves, the first is placed near the central register and the next ones are stacked above it',
+      'Several pitches for a chord, instead of "pitch", written like "pitch". Without octaves, the first is placed near the central register and the next ones are stacked above it',
     ),
   rest: z.boolean().optional().describe('true for a rest instead of a note'),
   duration: z.enum(NOTE_VALUES).describe('Written note value'),
@@ -90,7 +107,7 @@ const noteInput = z.strictObject({
       auxiliary: z
         .string()
         .optional()
-        .describe('Upper note of the trill when it is not the one given by the key, e.g. "A5"'),
+        .describe('Upper note of the trill when it is not the one given by the key: "An5" (natural) on G5 in C minor'),
     })
     .optional()
     .describe('Trill on this note; on a note tied to the next ones, the trill line lasts until the end of the tie'),
@@ -112,7 +129,9 @@ const insertPatternInput = z.strictObject({
   measures: z
     .strictObject({ from: z.int(), to: z.int() })
     .describe('1-based inclusive measure range; measures past the end are created'),
-  pitches: z.array(z.string()).describe('Pitches of the pattern, e.g. ["C", "Eb", "G"] or ["C3", "Eb3", "G3"]'),
+  pitches: z
+    .array(z.string())
+    .describe(`Pitches of the pattern, e.g. ["C", "E", "G"] or ["C3", "E3", "G3"] (C minor in C minor). ${PITCH_RULE}`),
   pattern: z
     .enum(PATTERNS)
     .optional()
@@ -182,7 +201,7 @@ const ornamentInput = z.strictObject({
     .string()
     .optional()
     .describe(
-      'Trill only: the upper note when it is not the one given by the key, e.g. "A5" (natural) on G5 in C minor',
+      'Trill only: the upper note when it is not the one given by the key, e.g. "An5" (natural) on G5 in C minor',
     ),
   strokes: z.int().optional().describe('Tremolo only: 1 to 3 strokes (default 3)'),
 })
@@ -261,7 +280,7 @@ const insertCaptureInput = z.strictObject({
   pitches: z
     .array(z.string())
     .optional()
-    .describe('keep "rhythm" only: pitches used in turn for the notes, e.g. ["C", "Eb", "G"] or ["C3"]'),
+    .describe(`keep "rhythm" only: pitches used in turn for the notes, e.g. ["C", "E", "G"] or ["C3"]. ${PITCH_RULE}`),
   octave: z
     .int()
     .optional()
@@ -345,7 +364,21 @@ export const TOOLS: ToolDefinition[] = [
       'Write a list of notes, chords and rests on a staff from a measure and beat, overwriting what was there. ' +
       'Use it for melodies, held notes, chords, and notes with a trill. Long notes are split and tied across barlines.',
     schema: insertNotesInput,
-    run: (score, input) => insertNotes(score, input),
+    run: (score, input) => {
+      const fifths = fifthsAt(score, input.measure)
+      return insertNotes(score, {
+        ...input,
+        notes: input.notes.map((note) => ({
+          ...note,
+          pitch: note.pitch === undefined ? undefined : pitchInKey(note.pitch, fifths),
+          chord: inKey(note.chord, fifths),
+          ornament: note.ornament && {
+            ...note.ornament,
+            auxiliary: note.ornament.auxiliary === undefined ? undefined : pitchInKey(note.ornament.auxiliary, fifths),
+          },
+        })),
+      })
+    },
   }),
   defineTool({
     name: 'insert_pattern',
@@ -353,7 +386,8 @@ export const TOOLS: ToolDefinition[] = [
       'Repeat a pitch pattern (arpeggio, ostinato) in one rhythm over a range of measures, filling each measure. ' +
       'Prefer it to insert_notes for repeated figures such as "arpèges do-mib-sol en triolets pendant 2 mesures".',
     schema: insertPatternInput,
-    run: (score, input) => insertPattern(score, input),
+    run: (score, input) =>
+      insertPattern(score, { ...input, pitches: inKey(input.pitches, fifthsAt(score, input.measures.from))! }),
   }),
   defineTool({
     name: 'transpose',
@@ -390,7 +424,7 @@ export const TOOLS: ToolDefinition[] = [
       'Put an ornament on the selected notes: trill, mordent, inverted mordent, turn, or a single-note tremolo. ' +
       'A trill always alternates with the note above.',
     schema: ornamentInput,
-    run: (score, input) => addOrnament(score, input),
+    run: (score, input) => addOrnament(score, { ...input, auxiliaryInKey: true }),
   }),
   defineTool({
     name: 'add_dynamic',
@@ -439,7 +473,8 @@ export const TOOLS: ToolDefinition[] = [
       'Write an audio capture (what the user sang, played or tapped) on a staff: as played, its pitches only on one note value, ' +
       'or its rhythm on given pitches. Overwrites what was there; the rhythm is quantized by the engine.',
     schema: insertCaptureInput,
-    run: (score, input) => insertCapture(score, input),
+    run: (score, input) =>
+      insertCapture(score, { ...input, pitches: inKey(input.pitches, fifthsAt(score, input.measure)) }),
   }),
   defineTool({
     name: 'apply_rhythm',

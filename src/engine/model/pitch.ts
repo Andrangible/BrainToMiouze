@@ -38,6 +38,31 @@ export function keyAlter(fifths: number, step: Step): number {
   return 0
 }
 
+const SPOKEN = /^\s*([A-Ga-g])(n|♮|#{1,2}|♯|x|b{1,2}|♭)?(-?\d+)?\s*$/
+
+/**
+ * A pitch name written as the user says it, made explicit: a letter without accidental takes the
+ * key signature ("B4" is "Bb4" with 3 flats), "n" is a natural ("Bn4" is "B4"), "#" and "b" are kept.
+ * Names that do not look like a pitch are returned as they are (the parser explains the error).
+ */
+export function pitchInKey(name: string, fifths: number): string {
+  const match = SPOKEN.exec(name)
+  if (!match) return name
+  const step = match[1].toUpperCase() as Step
+  const accidental = match[2]
+  const octave = match[3] ?? ''
+  if (accidental === 'n' || accidental === '♮') return `${step}${octave}`
+  if (accidental) return `${step}${accidental.replace('♯', '#').replace('x', '##').replace('♭', 'b')}${octave}`
+  const alter = keyAlter(fifths, step)
+  return `${step}${alter > 0 ? '#' : alter < 0 ? 'b' : ''}${octave}`
+}
+
+/** The inverse of `pitchInKey`, for the views read by the model: a natural against the key is "Bn4". */
+export function formatPitchInKey(pitch: Pitch, fifths: number): string {
+  if (pitch.alter === 0 && keyAlter(fifths, pitch.step) !== 0) return `${pitch.step}n${pitch.octave}`
+  return formatPitch(pitch)
+}
+
 /** The pitch one diatonic step above, with the alteration given by the key signature. */
 export function diatonicStepAbove(pitch: Pitch, fifths: number): Pitch {
   const index = STEPS.indexOf(pitch.step)

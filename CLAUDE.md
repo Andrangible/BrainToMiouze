@@ -493,6 +493,15 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
   - Dans les deux modes, « Envoyer » pendant une prise la termine et l'envoie avec la commande : prise ⏺ en cours (elle est transcrite et gardée, puis la commande part), ou musique d'un relais.
   - Testé par `voice.spec.ts` (phrases qui s'ajoutent, mode gardé après rechargement) et `audio.spec.ts` (prise ⏺ terminée par « Envoyer », relais terminé par « Terminer », rien d'envoyé avant « Envoyer »).
 
+- **Dictée mal transcrite** (1ᵉʳ déc. 2026), signalé par André : la reconnaissance de Chrome écrit « fa, mi bécarre » « family d'écart ». Première étape, sans changer de moteur :
+  - Chrome rend jusqu'à 4 lectures de la phrase (`MAX_ALTERNATIVES`) ; une commande dictée et envoyée sans retouche part avec la mention « dictée » et les autres lectures (`dictationNote`, avant la commande dans le message). Corrigée à la main, elle part comme une commande tapée. Sous Android, Chrome ne rend souvent qu'une lecture.
+  - Le prompt demande de lire à l'oreille les mots sans sens musical (exemples : « family d'écart », « sol famille b mol ») et de dire dans le résumé comment la commande a été comprise.
+  - Essai avec Haiku 5.5 sur la partition de test : 8 dictées déformées sur 8 bien lues, dont 4 absentes du prompt (« sol l'abbé mol » → sol, la bémol ; « rémi bécarre » ; « cil a sole femme y bécarre » ; « mille et b mol raie do »), chaque fois avec « compris : … » dans le résumé. Constat à part : Haiku a écrit si et la bécarre en do mineur dans « si la sol fa mi bécarre » au lieu des altérations de l'armure (corrigé, ci-dessous).
+- **Altérations de l'armure appliquées par le moteur** (1ᵉʳ déc. 2026), demandé par André : « si les notes sont altérées dans l'armure, je ne veux pas répéter l'altération ; si je veux bécarre, je le dirai ». Avec la seule règle du prompt, Haiku 5.5 se trompait 9 fois sur 18 (sensible ajoutée, « la do mi » lu comme la mineur, si et la bécarre en do mineur). Maintenant les outils lisent les hauteurs comme on les dit : une lettre sans altération prend l'armure de la mesure (`B4` = sib4 en do mineur), `n` écrit un bécarre (`Bn4`), `#` et `b` seulement quand on les dit (`pitchInKey`, appliqué dans `tools.ts` à `insert_notes`, `insert_pattern`, `insert_capture` et à la note auxiliaire des trilles). Les vues lues par le modèle écrivent les bécarres contraires à l'armure avec `n` (`formatPitchInKey` : partition, captures, sélection, résultats) et l'armure liste ses notes altérées (« C minor (-3: Bb Eb Ab) »). Mesure avec Haiku 5.5 : 24 sur 24 (8 commandes × 3, dont bécarres, dièse hors tonalité, arpège « la do mi », dictée déformée) ; corpus complet 22 sur 22 (`2026-12-01-key-haiku`, 0,018 $). Haiku y répétait parfois la ligne « Command: … » avant son résumé : elle est retirée (`cleanSummary`).
+- **Whisper mesuré sur 12 vraies dictées** (1ᵉʳ déc. 2026, `corpus-dictee/`, résultats dans son README) : Whisper small (faster-whisper, int8, 4 cœurs, 2 à 3 s par phrase) avec une amorce de vocabulaire générique écrit justes toutes les notes et altérations des 12 commandes (« fa mi bécarre », « la bécarre sol dièse », « mi bémol ») ; restent « tri » pour trille, « dominaire » pour do mineur, « dos 7 ». Sans amorce, il se trompe comme Chrome (« l'abécard soldiaise »). Restent à faire : la comparaison avec ce que Chrome écrit pour les mêmes commandes, et la vitesse de Whisper dans le navigateur, avant de l'intégrer derrière `SpeechInput`. André utilisera surtout une Surface Pro (Snapdragon, Edge ou Chrome, WebGPU) et une Galaxy Tab.
+- **Page d'essai de Whisper** (1ᵉʳ déc. 2026) : `whisper-test.html` (publiée à côté de l'application, sans lien depuis elle). Elle décrit l'appareil (WebGPU, cœurs, isolation), charge Whisper small, base ou large v3 turbo sur WebGPU ou WebAssembly (transformers.js 4.3.2, `src/speech/whisper.ts`), puis transcrit une dictée au micro ou des fichiers audio, avec et sans vocabulaire, à côté de la reconnaissance du navigateur ; « Copier les résultats » donne le rapport à renvoyer. Le vocabulaire passe par les jetons de départ du décodeur (`decoderStart` : `<|startofprev|>` + amorce), transformers.js n'ayant pas `prompt_ids`. Essayée dans Chromium sans carte graphique (modèle servi en local, faux micro jouant une prise de `corpus-dictee/`) : transcriptions justes, environ 10 s par phrase en WebAssembly sur 4 cœurs, contre 3 à 4 s pour le même modèle sous Node. **Reste à l'ouvrir sur la Surface et la Galaxy Tab** et à renvoyer le rapport.
+- **Export de débogage** (1ᵉʳ déc. 2026), demandé par André, pour lui faire faire des séries d'essais puis analyser la séance : réglages → « Débogage » → « Exporter les données de débogage (.zip) ». Le `.zip` contient `info.json` (appareil, version du build `__APP_BUILD__`, réglages sans les clés d'API), `projet.btm`, `partition.musicxml`, `historique.txt` (commandes, résumés, appels d'outils et résultats), `journal.jsonl` (un événement par ligne : démarrage, commandes avec la dictée et ses autres lectures, chaque échange avec le modèle — messages envoyés depuis le précédent et réponse brute —, fin de commande, dictée, enregistrements et leur transcription, erreurs de la page), `agent/` (prompt système et outils), `prises/` (WAV des prises du projet) et `dictees/` (son des commandes dictées, si le réglage « Garder aussi le son des commandes dictées » est activé, et `liste.json`). Le journal vit dans une base IndexedDB à part (`braintomiouze-debug`, `src/debug/store.ts`, 5 000 événements et 60 dictées au plus), effaçable par « Effacer le journal ». Testé par `debug.test.ts` et `debug.spec.ts` (aucune clé dans le `.zip`).
+
 **Prochaine session**
 
 1. **Réessayer le J5 au téléphone avec un vrai micro** :
@@ -542,7 +551,9 @@ Les traces des passages réels déjà faits sont dans `docs/corpus-runs/`.
 | `npm run corpus` | Corpus avec un vrai modèle, par exemple `GEMINI_API_KEY=… npm run corpus -- --model gemini-3.5-flash`. Affiche chaque requête (jetons, coût estimé pour Claude) et chaque nouvelle tentative. Options : `--provider gemini\|claude\|ollama\|openai`, `--upto N`, `--resume <dossier>` et `--from N` pour reprendre (quota épuisé), `--budget <dollars>`, `--list-models`, `--base-url`, `--effort`, `--corpus audio` (corpus du J5 : enregistrements de `corpus-audio/` ou synthétiques, transcrits sous Node). Écrit `progress.json`, transcription et MusicXML dans `corpus-runs/` (ignoré par git) |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
-| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) |
+| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) : l'application (`index.html`) et la page d'essai de Whisper (`whisper-test.html`) |
+| `npm run e2e` (débogage) | `debug.spec.ts` : commande dictée (son gardé par le faux micro), export du `.zip` depuis les réglages, contenu vérifié (journal, échanges, dictée, projet), aucune clé d'API, journal effacé |
+| `npm run e2e` (Whisper) | `whisper-test.spec.ts` : la page d'essai décrit l'appareil et explique un chargement raté (hôte des modèles injoignable, `?models=`) ; le service worker l'isole et la garde hors du cache de l'application |
 
 **Arborescence**
 
@@ -576,7 +587,9 @@ src/agent/
   prompt.ts            prompt système (défauts de ce document) et message utilisateur
   agent.ts             boucle d'une commande (transaction)
 src/playback/          écoute : events.ts (partition → notes datées en secondes), player.ts (smplr, FluidR3 ; lecteur simulé)
-src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question)
+src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts (synthèse, texte à lire), choice.ts (réponse parlée à une question),
+                       whisper.ts (Whisper par transformers.js, avec vocabulaire en amorce ; seulement la page d'essai pour l'instant)
+src/whisper-test/      page d'essai de Whisper (whisper-test.html) : appareil, chargement, dictée ou fichiers, comparaison, rapport
 src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorklet, décompte), monitor.ts (attaques en
                        direct, fin après un silence), anticipate.ts (tournures qui annoncent de la musique : anticipation et relais),
                        analyze.ts (enregistrement → capture), onsets.ts (flux spectral), transcribe.ts (Basic Pitch,
@@ -584,6 +597,8 @@ src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorkle
                        paquet), postprocess.ts (nettoyage), resample.ts, wav.ts, synth.ts (enregistrements
                        synthétiques de test), model.ts / nodeModel.ts (fichiers du modèle, navigateur / Node),
                        capture.ts (transcription dans l'application)
+src/debug/             débogage : store.ts (journal et sons des dictées, IndexedDB à part, erreurs de la page), speech.ts (reconnaissance
+                       vocale enveloppée : dictée notée, son gardé en option), export.ts (le .zip de débogage)
 src/session/           session : historique, annuler/rétablir (instantanés), « annule » reconnu localement, sélection
 src/storage/db.ts      projets dans IndexedDB (v3 : store projects, projet courant, sons des prises par projet ; migration de la session v1)
 src/project/           format.ts (fichier .btm, zod), open.ts (reconnaître et ouvrir un fichier), import.ts (import → session),
@@ -596,6 +611,7 @@ src/ui/                composants Svelte 5 (runes) : barre de commande, micro et
 examples/              test-score.musicxml, tenu à jour par le test d'instantané
 e2e/                   tests Playwright ; fake-microphone.ts écrit le fichier du faux micro avant les tests
 corpus-audio/          vraies prises du corpus audio, avec leur mode d'emploi (README)
+corpus-dictee/         12 dictées réelles d'André (m4a) et la mesure de Whisper (README)
 scripts/               scripts Node (tsx) : export de la partition de test, corpus
 .claude/skills/        skills de Claude Code pour le développement : add-tool (ajouter ou modifier un outil de l'agent), run-corpus (passage du corpus avec un vrai modèle)
 ```
@@ -603,7 +619,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 **Règles**
 
 - Le moteur est la seule source de vérité. Seul le code de `src/engine` modifie un `Score` ; l'interface ne fait que lire et afficher.
-- Le modèle stocke les hauteurs réelles avec altérations explicites (`Eb3`). Le sérialiseur calcule les altérations affichées (armure, état de la mesure, liaisons de prolongation) et la hauteur écrite des instruments transpositeurs d'octave.
+- Le modèle stocke les hauteurs réelles avec altérations explicites (`Eb3`). Seuls les outils de l'agent lisent les hauteurs « comme on les dit » (lettre seule = armure de la mesure, `n` = bécarre) et les convertissent par `pitchInKey` avant d'appeler les opérations ; les opérations, `build.ts` et la quantification des captures restent en hauteurs réelles. Ce que lit le modèle (vue, captures, sélection, résultats) passe par `formatPitchInKey`, pour qu'un nom relu désigne la même note. Le sérialiseur calcule les altérations affichées (armure, état de la mesure, liaisons de prolongation) et la hauteur écrite des instruments transpositeurs d'octave.
 - Les durées sont des fractions exactes de ronde, jamais des flottants. Chaque mesure est pleine ; `fillMeasure` et `timeline.ts` ajoutent les silences.
 - Les ids sont courts (`n12`, `e5`, `s3`), déterministes (compteur `nextId` dans le score) et uniques dans toute la partition. Les têtes de note (`n`) et les événements (`e`) ont chacun le leur.
 - Le MusicXML sert à la fois à l'export et à l'affichage. Verovio reprend les `id` des notes, silences, mesures, liaisons et soufflets dans le SVG, ce qui relie le clic au modèle. Il ne reprend pas ceux des nuances ni des trilles.
@@ -626,7 +642,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - `record_audio` est répondu par la personne au micro (option `recordAudio` de la boucle) : la capture s'ajoute au brouillon, la commande devient annulable. Sans enregistreur, ou si rien n'est entendu, le modèle l'apprend et ne change rien. Une commande qui échoue après un enregistrement garde la prise dans une entrée de l'historique à part.
 - Captures dans le message : leur vue (`captureView`) suit la vue de la partition, seulement s'il y en a ; quand l'application écoute déjà (anticipation), le message le dit (`LISTENING_NOTE`). Rien de tout cela dans le prompt système, pour garder le cache.
 - Une sélection est effacée dès qu'une commande l'a utilisée avec succès, pour ne pas détourner la position par défaut des commandes suivantes.
-- La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central) plutôt qu'en ABC strict, pour éviter au LLM une conversion.
+- La vue texte écrit les hauteurs comme les outils (`Eb3`, C4 = do central, `Bn4` pour un bécarre contraire à l'armure) plutôt qu'en ABC strict, pour éviter au LLM une conversion. Le modèle n'applique jamais l'armure lui-même : il écrit ce qui est dit, le moteur l'applique.
 - Langue : tout ce que lit le modèle est en anglais (prompt, vue, résultats d'outils), sauf la commande. Le message utilisateur se termine donc par un rappel de langue (`LANGUAGE_REMINDER`, après la commande) ; avec la seule règle du prompt système, Opus 5.5 répondait en anglais à 1 à 3 commandes françaises sur 16. Le corpus compte un résumé ou une question en anglais comme un problème (`src/corpus/language.ts`, heuristique sur des mots fréquents).
 - La boucle est la même pour tous les fournisseurs (pas de Tool Runner). Un message assistant garde `raw` et le renvoie tel quel : blocs de réflexion de Claude, signatures de Gemini.
 - Fournisseur par défaut : Claude, modèle `claude-haiku-5-5` (premier de `CLAUDE_MODELS`, aussi le défaut de `npm run corpus`) ; Opus 5.5 au choix. Effort `medium`, repli serveur `fallbacks: "default"` (sauf Haiku, qui n'en a pas), `baseURL` toujours explicite.
@@ -638,7 +654,8 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
   - une attente demandée de plus de 60 s (quota quotidien) échoue tout de suite avec le message du fournisseur ;
   - les blocs `<thought>`/`<think>` écrits dans le texte sont retirés du résumé.
 - Gemini (AI Studio) refuse `additionalProperties` dans les schémas : le préréglage le retire. Les noms de modèles changent souvent (`gemini-2.5-flash` n'est plus ouvert aux nouveaux comptes) ; « Charger la liste » donne la liste à jour.
-- Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation.
+- Les clés API restent dans le navigateur (`localStorage`) ; ne jamais en écrire dans le dépôt ni dans une conversation. L'export de débogage n'en contient aucune (`settingsWithoutKeys` : « (présente) » ou « (absente) »).
+- La boucle signale chaque requête au modèle (`onExchange` : messages ajoutés depuis la précédente, réponse ou erreur, durée) ; l'application les met dans le journal de débogage.
 
 **Règles des projets et de l'import**
 
@@ -652,10 +669,12 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 **Règles de la voix**
 
 - La reconnaissance passe par `SpeechInput` (`src/speech/input.ts`) : une phrase par appui sur le micro, en `fr-FR`, résultats intermédiaires affichés dans la barre. Le reste de l'application ne connaît pas la Web Speech API, pour pouvoir la remplacer par Whisper.
+- Une commande dictée et envoyée sans retouche part avec les autres lectures de la reconnaissance (`dictated: { alternatives }`, jusqu'à la session et l'agent) ; le modèle la lit à l'oreille si elle n'a pas de sens musical. Les tests simulent ces lectures avec « | » dans la phrase dictée (`e2e/helpers.ts`).
 - Une commande dictée suit le même chemin qu'une commande tapée : mêmes intentions locales (« annule »), même agent. Le micro est désactivé pendant que l'agent travaille, sauf pour répondre à sa question.
 - Le texte lu à voix haute passe par `speechText` : pas de markdown, nuances en toutes lettres (*p* → « piano »), noms de notes avec altération ou octave épelés (mib4 → « mi bémol 4 »), « m. 3 » → « mesure 3 ». Le micro coupe la lecture en cours.
 - Une réponse parlée à `ask_user` se reconnaît d'abord aux mots d'un choix, puis aux ordinaux (« la deuxième », « 2 », « le dernier ») ; « ignorer » passe la question. Sinon la question reste ouverte et la barre l'explique.
 - Les tests ne touchent jamais un vrai micro : les modules prennent l'objet global en paramètre (Vitest), et Playwright remplace `SpeechRecognition` et `speechSynthesis` dans la page.
+- Whisper (`src/speech/whisper.ts`) : modèles chargés depuis Hugging Face à la première utilisation puis gardés par le cache de transformers.js ; les fichiers WebAssembly d'ONNX Runtime viennent de l'application (imports `?url`), pas d'un CDN. Ni l'un ni l'autre n'entre dans `precache.json` : le plugin du build ne liste que ce que `index.html` atteint. Le service worker sert `whisper-test.html` avec COOP/COEP (`credentialless`) pour que WebAssembly ait plusieurs cœurs, ne met pas ses fichiers en cache, et ne garde pour le hors-ligne que la page de l'application (une autre page visitée ne la remplace plus).
 
 **Règles de l'audio**
 

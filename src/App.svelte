@@ -66,10 +66,14 @@
     sendMode,
     saveSettings,
     settingsFor,
+    debugSettings,
+    settingsWithoutKeys,
     type StoredSettings,
     voiceSettings,
   } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
+  import { debugSpeechInput } from './debug/speech'
+  import { clearDebugData, listDictations, listEvents, logEvent } from './debug/store'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
@@ -95,7 +99,14 @@
   let playState = $state<'idle' | 'loading' | 'playing'>('idle')
   let playError = $state<string | undefined>()
   // Voice: the browser's speech recognition and synthesis, when it has them.
-  const speechInput = webSpeechInput()
+  // Wrapped for the debug log: every phrase is noted, and its sound kept when the debug setting asks.
+  const rawSpeechInput = webSpeechInput()
+  const speechInput =
+    rawSpeechInput &&
+    debugSpeechInput(rawSpeechInput, {
+      keepAudio: () => debugSettings(stored).keepDictationAudio,
+      projectId: () => projectId,
+    })
   const speechOutput = webSpeechOutput()
   // Music into the microphone (audio captures), when the browser can record.
   const audioInput = webAudioInput()
@@ -281,9 +292,13 @@
 
   function provider(): LLMProvider {
     if (scripted) {
-      return referenceProvider(
+      const scriptedProvider = referenceProvider(
         (command) => [...CORPUS, ...AUDIO_CORPUS].find((entry) => entry.command === command)?.reference,
       )
+      // For the tests: what the model would have read.
+      const w = window as unknown as { __scriptedProviders?: unknown[] }
+      w.__scriptedProviders = [...(w.__scriptedProviders ?? []), scriptedProvider]
+      return scriptedProvider
     }
     return createProvider(settings, {
       onRetry: ({ reason, delayMs }) => {
@@ -312,7 +327,7 @@
     })
   }
 
-  async function submit(command: string): Promise<void> {
+  async function submit(command: string, dictated?: { alternatives: string[] }): Promise<void> {
     if (!localIntent(command) && problem) {
       settingsOpen = true
       return
@@ -340,12 +355,28 @@
     ) {
       anticipated = startRecording(true)
     }
+    const commandProject = projectId
+    void logEvent(
+      'command',
+      {
+        command,
+        dictated,
+        selection: $state.snapshot(selection),
+        played: !!played,
+        anticipated: !!anticipated,
+        sendMode: manual ? 'manual' : 'auto',
+        provider: scripted ? 'scripted' : `${settings.kind} ${settings.model}`,
+      },
+      commandProject,
+    )
     const next = await runSessionCommand(session, command, {
       provider,
+      onExchange: (exchange) => void logEvent('exchange', exchange, commandProject),
       selection: $state.snapshot(selection),
       askUser,
       recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,
       listening: played ? 'played' : !!anticipated,
+      dictated,
       signal: controller.signal,
       onToolCall: (call) => {
         if (!pending) return
@@ -364,6 +395,11 @@
     // A selection applies to the command it was sent with: keeping it would silently redirect the
     // next commands (their default position is the selection). It stays when the command failed.
     const last = next.entries.at(-1)
+    void logEvent(
+      'command-end',
+      { entries: next.entries.slice(before), score: next.score.title, measures: next.score.measures.length },
+      commandProject,
+    )
     if (selection && last?.kind === 'agent' && last.status === 'done') selection = undefined
     update(next)
     // Every command adds an entry to the history: its summary is the reply read aloud.
@@ -410,14 +446,28 @@
     if (recorder === handle) recorder = undefined
     if (!result) {
       recording = undefined
+      void logEvent('recording', { kind, result: 'none', reason: handle.reason }, projectId)
       return { reason: handle.reason && (RECORD_REASONS[handle.reason] ?? handle.reason) }
     }
     if (recording) recording.phase = 'analyzing'
     try {
+      const started = Date.now()
       const data = await transcribeRecording(result, kind)
+      void logEvent(
+        'recording',
+        {
+          kind,
+          seconds: result.samples.length / result.sampleRate,
+          sampleRate: result.sampleRate,
+          analysisMs: Date.now() - started,
+          capture: data,
+        },
+        projectId,
+      )
       const wav = encodeWav(resample(result.samples, result.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE)
       return data.notes.length > 0 ? { data, wav } : { reason: RECORD_REASONS.nothing, wav }
     } catch (error) {
+      void logEvent('recording', { kind, result: 'error', message: String(error) }, projectId)
       return { reason: `Transcription impossible : ${error instanceof Error ? error.message : String(error)}` }
     } finally {
       recording = undefined
@@ -602,6 +652,38 @@
     openNewProject(newSession(next))
   }
 
+  /** Settings → Débogage: everything needed to analyse a session, in one .zip. */
+  async function exportDebug(): Promise<string> {
+    const { buildDebugZip, describeDevice } = await import('./debug/export')
+    const [sounds, events, dictations, device] = await Promise.all([
+      loadSounds(projectId),
+      listEvents(),
+      listDictations(),
+      describeDevice(),
+    ])
+    const zip = await buildDebugZip({
+      projectId,
+      session,
+      settings: settingsWithoutKeys(stored),
+      sounds,
+      events,
+      dictations,
+      device,
+      build: { ...__APP_BUILD__, url: location.href.split('?')[0] },
+    })
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
+    const name = `braintomiouze-debug-${stamp}.zip`
+    const notice = await saveFile(zip, name, 'application/zip', {
+      title: 'Données de débogage',
+      downloadedHint: 'envoyez-le depuis l’app Fichiers.',
+    })
+    const size = `${(zip.length / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
+    return (
+      notice ??
+      `${name} (${size}) : ${events.length} événements, ${sounds.length} prise(s), ${dictations.length} dictée(s).`
+    )
+  }
+
   function saveAgentSettings(next: StoredSettings): void {
     stored = next
     saveSettings(next)
@@ -733,6 +815,8 @@
   audioInput={!!audioInput}
   onSave={saveAgentSettings}
   onClose={() => (settingsOpen = false)}
+  onExportDebug={exportDebug}
+  onClearDebug={clearDebugData}
 />
 
 <style>

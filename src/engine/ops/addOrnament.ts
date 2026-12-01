@@ -1,4 +1,4 @@
-import { diatonicStepAbove, formatPitch, keyAlter, midiNumber, samePitch } from '../model/pitch'
+import { diatonicStepAbove, formatPitch, keyAlter, midiNumber, pitchInKey, samePitch } from '../model/pitch'
 import type { NoteEvent, Score } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { extendTrillLines } from './insertNotes'
@@ -13,6 +13,8 @@ export interface AddOrnamentParams {
   ornament: OrnamentKind
   /** Trill only: upper note when it differs from the key, e.g. "A5" for a trill on G5 in C minor. */
   auxiliary?: string
+  /** The auxiliary is written as the user says it (`pitchInKey`): "A5" takes the key, "An5" is natural. */
+  auxiliaryInKey?: boolean
   /** Tremolo only: number of strokes, 1 to 3 (default 3). */
   strokes?: number
 }
@@ -60,7 +62,8 @@ export function addOrnament(score: Score, params: AddOrnamentParams): OpResult {
       const main = event.heads[event.heads.length - 1].pitch
       const fifths = score.measures[measure].key.fifths
       if (params.auxiliary) {
-        const auxiliary = resolvePitch(params.auxiliary, midiNumber(main) + 1)
+        const name = params.auxiliaryInKey ? pitchInKey(params.auxiliary, fifths) : params.auxiliary
+        const auxiliary = resolvePitch(name, midiNumber(main) + 1)
         const above = diatonicStepAbove(main, fifths)
         if (
           auxiliary.step !== above.step ||

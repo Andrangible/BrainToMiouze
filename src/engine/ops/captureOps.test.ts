@@ -111,7 +111,7 @@ describe('insertCapture', () => {
     insertCapture(score, { capture: 'c1', staff: 'flute', measure: 3, beat: 3, grid: 'auto', keep: 'both' })
     expect(score.measures).toHaveLength(5)
     expect(measureText(score, 'p1', 3)).toBe('rh C5q D5q')
-    expect(measureText(score, 'p1', 4)).toBe('E5q F5q G5h~')
+    expect(measureText(score, 'p1', 4)).toBe('En5q F5q G5h~')
     expect(measureText(score, 'p1', 5)).toBe('G5h rh')
     expect(measureText(score, id(score, 'cello'), 5)).toBe('R')
     expectValid(score)
@@ -141,7 +141,7 @@ describe('insertCapture', () => {
     addStaff(score, { instrument: 'piano' })
     addCapture(score, performance('<C4 Eb4 G4>h <B3 D4 F4>h', { jitter: JITTER }))
     insertCapture(score, { capture: 'c2', staff: id(score, 'piano'), measure: 1, grid: 'auto', keep: 'both' })
-    expect(measureText(score, id(score, 'piano'), 1)).toBe('<C4 Eb4 G4>h <B3 D4 F4>h')
+    expect(measureText(score, id(score, 'piano'), 1)).toBe('<C4 Eb4 G4>h <Bn3 D4 F4>h')
     insertCapture(score, { capture: 'c2', staff: 'flute', measure: 1, grid: 'auto', keep: 'both', voice: 'top' })
     expect(measureText(score, 'p1', 1)).toBe('G4h F4h')
     expectValid(score)
@@ -163,7 +163,7 @@ describe('insertCapture', () => {
     })
     addCapture(score, performance('G4h. A4q'))
     insertCapture(score, { capture: 'c1', staff: 'flute', measure: 1, grid: 'auto', keep: 'both' })
-    expect(measureText(score, 'p1', 1)).toBe('!p!!<(!G4h. !<)!A4q')
+    expect(measureText(score, 'p1', 1)).toBe('!p!!<(!G4h. !<)!An4q')
     expectValid(score)
   })
 
@@ -229,7 +229,7 @@ describe('applyRhythm', () => {
       grid: 'auto',
     })
     expect(measureText(score, id(score, 'piano', 1), 1)).toBe(
-      '<C3 Eb3 G3>e <B2 D3 F3>e <C3 Eb3 G3>q <B2 D3 F3>e <C3 Eb3 G3>e <B2 D3 F3>q',
+      '<C3 Eb3 G3>e <Bn2 D3 F3>e <C3 Eb3 G3>q <Bn2 D3 F3>e <C3 Eb3 G3>e <Bn2 D3 F3>q',
     )
     expectValid(score)
   })
@@ -256,9 +256,9 @@ describe('captureView', () => {
     addCapture(score, performance('xq xe xe xq', { taps: true, click: true }))
     const view = captureView(score)
     expect(view).toContain('- c1: 4 pitched note(s), 4.17 s, no count-in, range G4–C5')
-    expect(view).toContain('G4 0.50+0.60, A4 1.17+0.30, Bb4?(or B4) 1.50+0.30, C5 1.83+1.20')
+    expect(view).toContain('G4 0.50+0.60, An4 1.17+0.30, Bb4?(or Bn4) 1.50+0.30, C5 1.83+1.20')
     expect(view).toContain(
-      'Default reading (grid auto, 4/4, estimated tempo quarter = 90 (first note = beat 1)): G4q A4e Bb4e C5h',
+      'Default reading (grid auto, 4/4, estimated tempo quarter = 90 (first note = beat 1)): G4q An4e Bb4e C5h',
     )
     expect(view).toContain('- c2: tapped rhythm, 4 tap(s), 3.50 s, count-in at quarter = 90')
     expect(view).toContain('tempo quarter = 90 (count-in)): xq xe xe xq')

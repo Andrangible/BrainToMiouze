@@ -1,5 +1,5 @@
-import { formatPitch } from './model/pitch'
-import type { Event, Id, NoteHead, Score, Staff } from './model/types'
+import { formatPitch as formatPitchOf, formatPitchInKey } from './model/pitch'
+import type { Event, Id, NoteHead, Pitch, Score, Staff } from './model/types'
 
 export interface Location {
   staff: Staff
@@ -35,7 +35,8 @@ const VALUE_NAMES_FR: Record<Event['value'], string> = {
 }
 
 /** Short French description of an element, e.g. "Flûte, mesure 1 : G5, ronde". */
-export function describe(location: Location): string {
+export function describe(location: Location, fifths?: number): string {
+  const formatPitch = (pitch: Pitch) => (fifths === undefined ? formatPitchOf(pitch) : formatPitchInKey(pitch, fifths))
   const { staff, measureIndex, event, head } = location
   const where = `${staff.name}, mesure ${measureIndex + 1}`
   if (event.kind === 'rest') return `${where} : silence`

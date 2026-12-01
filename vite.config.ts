@@ -1,17 +1,71 @@
 /// <reference types="vitest/config" />
 import { svelte } from '@sveltejs/vite-plugin-svelte'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type Rollup } from 'vite'
 
-/** Writes precache.json: the files the service worker (public/sw.js) keeps for offline use. */
+/**
+ * Writes precache.json: the files the service worker (public/sw.js) keeps for offline use. Only what
+ * the app (index.html) reaches: not the Whisper test page and its libraries.
+ */
 function precacheList(): Plugin {
   return {
     name: 'btm-precache-list',
     apply: 'build',
     generateBundle(_, bundle) {
-      const files = [...Object.keys(bundle), 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png']
+      const reached = new Set<string>()
+      const visit = (fileName: string) => {
+        const item = bundle[fileName]
+        if (!item || reached.has(fileName)) return
+        reached.add(fileName)
+        if (item.type !== 'chunk') return
+        const meta = (item as { viteMetadata?: { importedAssets: Set<string>; importedCss: Set<string> } }).viteMetadata
+        for (const next of [
+          ...item.imports,
+          ...item.dynamicImports,
+          ...(meta?.importedAssets ?? []),
+          ...(meta?.importedCss ?? []),
+        ])
+          visit(next)
+      }
+      for (const item of Object.values(bundle))
+        if (item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('/index.html')) visit(item.fileName)
+      // Assets of the app not tied to a chunk (fonts, wasm emitted by plugins…) stay precached as before.
+      for (const [fileName, item] of Object.entries(bundle))
+        if (item.type === 'asset' && !fileName.endsWith('.html') && !isTestPageAsset(fileName, bundle))
+          reached.add(fileName)
+      reached.add('index.html')
+      const files = [...reached, 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png']
       this.emitFile({ type: 'asset', fileName: 'precache.json', source: JSON.stringify(files.sort()) })
     },
   }
+}
+
+type Bundle = Rollup.OutputBundle
+
+/** An asset that only chunks of the Whisper test page use. */
+function isTestPageAsset(fileName: string, bundle: Bundle): boolean {
+  const users = Object.values(bundle).filter(
+    (item) =>
+      item.type === 'chunk' &&
+      (item as { viteMetadata?: { importedAssets: Set<string> } }).viteMetadata?.importedAssets.has(fileName),
+  )
+  return users.length > 0 && users.every((item) => item.type === 'chunk' && !isAppChunk(item.fileName, bundle))
+}
+
+function isAppChunk(fileName: string, bundle: Bundle): boolean {
+  const seen = new Set<string>()
+  const roots = Object.values(bundle).filter(
+    (item) => item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('/index.html'),
+  )
+  const stack = roots.map((item) => item.fileName)
+  while (stack.length) {
+    const next = stack.pop()!
+    if (next === fileName) return true
+    if (seen.has(next)) continue
+    seen.add(next)
+    const item = bundle[next]
+    if (item?.type === 'chunk') stack.push(...item.imports, ...item.dynamicImports)
+  }
+  return false
 }
 
 // https://vite.dev/config/
@@ -19,9 +73,20 @@ export default defineConfig({
   // GitHub Pages serves the app under /BrainToMiouze/ (see .github/workflows/pages.yml); elsewhere, at the root.
   base: process.env.BASE_PATH ?? '/',
   plugins: [svelte(), precacheList()],
+  define: {
+    // For the debug export: which version of the app produced the data.
+    __APP_BUILD__: JSON.stringify({
+      commit: (process.env.GITHUB_SHA ?? 'local').slice(0, 7),
+      builtAt: new Date().toISOString(),
+    }),
+  },
   build: {
     // Verovio's WebAssembly module (~8 MB, loaded lazily on first render) is the only large chunk.
     chunkSizeWarningLimit: 9000,
+    rollupOptions: {
+      // The app, and the page that measures Whisper on the person's devices (not linked from the app).
+      input: { main: 'index.html', 'whisper-test': 'whisper-test.html' },
+    },
   },
   test: {
     include: ['src/**/*.test.ts'],

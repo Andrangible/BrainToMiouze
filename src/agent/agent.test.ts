@@ -3,7 +3,7 @@ import { createEmptyScore } from '../engine/empty'
 import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
-import { runCommand } from './agent'
+import { cleanSummary, runCommand } from './agent'
 import { commandOf, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
@@ -298,11 +298,35 @@ describe('runCommand', () => {
   })
 })
 
+describe('summary', () => {
+  it('drops a repetition of the command line before the summary', () => {
+    expect(cleanSummary('Command: Efface la mesure 2\n\nJ’ai effacé la mesure 2.')).toBe('J’ai effacé la mesure 2.')
+    expect(cleanSummary('  J’ai ajouté un hautbois.  ')).toBe('J’ai ajouté un hautbois.')
+    expect(cleanSummary('Command: annule')).toBe('')
+  })
+})
+
 describe('user message', () => {
   it('ends with the language reminder, and the command can still be read back', () => {
     const text = userMessage({ view: 'VIEW', command: 'Ajoute un hautbois', selection: 'p1 m1' })
     expect(text.endsWith('not in English unless the command is in English.')).toBe(true)
     expect(commandOf(text)).toBe('Ajoute un hautbois')
     expect(commandOf('Command: Annule')).toBe('Annule')
+    expect(text).not.toContain('dictated')
+  })
+
+  it('says when the command was dictated, with the other readings, before the command', () => {
+    const text = userMessage({
+      view: 'VIEW',
+      command: "family d'écart en noires",
+      dictated: { alternatives: ['fa mi bécarre en noires'] },
+    })
+    expect(text).toContain('This command was dictated')
+    expect(text).toContain('Other readings it heard:\n- fa mi bécarre en noires')
+    expect(text.indexOf('Other readings')).toBeLessThan(text.indexOf('Command:'))
+    expect(commandOf(text)).toBe("family d'écart en noires")
+    const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
+    expect(plain).toContain('This command was dictated')
+    expect(plain).not.toContain('Other readings')
   })
 })

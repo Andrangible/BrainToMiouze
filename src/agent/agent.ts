@@ -15,6 +15,7 @@ import {
   EMPTY_USAGE,
   type LLMProvider,
   ProviderError,
+  type ProviderResponse,
   type TokenUsage,
   type ToolCall,
   type ToolResult,
@@ -89,12 +90,26 @@ export interface RunCommandOptions {
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app is already recording, because the command announced music (said to the model). */
   listening?: boolean | 'played'
+  /** The command was dictated, with the recognizer's other readings (said to the model). */
+  dictated?: { alternatives: string[] }
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
   signal?: AbortSignal
   /** Called after each tool call, to show progress. */
   onToolCall?: (call: ToolCallLog) => void
+  /** Called after each request to the model (debug log): what was sent since the previous one, and the answer. */
+  onExchange?: (exchange: Exchange) => void
+}
+
+/** One request to the model, for the debug log. The system prompt and the tools never change. */
+export interface Exchange {
+  turn: number
+  /** Messages added since the previous request (the whole history on the first). */
+  sent: AgentMessage[]
+  response?: ProviderResponse
+  error?: string
+  ms: number
 }
 
 const HISTORY_LIMIT = 12
@@ -113,6 +128,14 @@ function historyMessages(history: HistoryEntry[]): AgentMessage[] {
       toolCalls: [],
     },
   ])
+}
+
+/**
+ * The final text without a repetition of the command: Haiku 5.5 sometimes starts with the line
+ * "Command: …" of the user message before its summary.
+ */
+export function cleanSummary(text: string): string {
+  return text.replace(/^\s*(Command: [^\n]*(\n|$)\s*)+/, '').trim()
 }
 
 function formatResult(summary: string, warnings: string[], extra: string[] = []): string {
@@ -235,6 +258,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         command,
         selection: options.selection,
         listening: options.listening,
+        dictated: options.dictated,
       }),
     },
   ]
@@ -262,19 +286,25 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     recorded,
   })
 
+  let reported = 0
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
+    const sent = messages.slice(reported)
+    const started = Date.now()
     try {
       response = await provider.send({ system: SYSTEM_PROMPT, messages, tools }, options.signal)
     } catch (error) {
-      if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
       const message = error instanceof ProviderError || error instanceof Error ? error.message : String(error)
+      options.onExchange?.({ turn, sent, error: message, ms: Date.now() - started })
+      if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
       return failed('provider', `Le fournisseur LLM a renvoyé une erreur : ${message}`, turn)
     }
+    options.onExchange?.({ turn, sent, response, ms: Date.now() - started })
     usage = addUsage(usage, response.usage)
     if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
     if (response.stopReason === 'refusal') return failed('refusal', 'Le modèle a refusé cette demande.', turn)
     messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
+    reported = messages.length
 
     if (response.toolCalls.length === 0) {
       if (response.stopReason === 'max_tokens')
@@ -282,7 +312,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
       return {
         status: 'done',
         score: draft,
-        summary: response.text.trim() || 'Commande exécutée.',
+        summary: cleanSummary(response.text) || 'Commande exécutée.',
         changedIds: [...changedIds],
         warnings: [...warnings],
         calls,

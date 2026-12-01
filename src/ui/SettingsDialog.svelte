@@ -3,7 +3,14 @@
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
   import { TRIGGERS } from '../audio/anticipate'
-  import { DEFAULT_RECORDING, DEFAULT_VOICE, sendMode, settingsFor, type StoredSettings } from './settings'
+  import {
+    DEFAULT_DEBUG,
+    DEFAULT_RECORDING,
+    DEFAULT_VOICE,
+    sendMode,
+    settingsFor,
+    type StoredSettings,
+  } from './settings'
 
   interface Props {
     open: boolean
@@ -15,9 +22,42 @@
     audioInput?: boolean
     onSave: (stored: StoredSettings) => void
     onClose: () => void
+    /** Builds and saves the debug .zip; resolves with a message for the person. */
+    onExportDebug?: () => Promise<string>
+    onClearDebug?: () => Promise<void>
   }
 
-  let { open, stored, speechInput, speechOutput, audioInput = false, onSave, onClose }: Props = $props()
+  let {
+    open,
+    stored,
+    speechInput,
+    speechOutput,
+    audioInput = false,
+    onSave,
+    onClose,
+    onExportDebug,
+    onClearDebug,
+  }: Props = $props()
+  let debugNotice = $state<string | undefined>()
+  let debugBusy = $state(false)
+
+  async function exportDebug(): Promise<void> {
+    if (!onExportDebug) return
+    debugBusy = true
+    debugNotice = 'Préparation du fichier…'
+    try {
+      debugNotice = await onExportDebug()
+    } catch (error) {
+      debugNotice = `Échec : ${error instanceof Error ? error.message : String(error)}`
+    } finally {
+      debugBusy = false
+    }
+  }
+
+  async function clearDebug(): Promise<void> {
+    await onClearDebug?.()
+    debugNotice = 'Journal et sons des dictées effacés.'
+  }
 
   let dialog: HTMLDialogElement
   let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
@@ -38,6 +78,8 @@
       draft.voice = { ...DEFAULT_VOICE, ...draft.voice }
       delete draft.voice.autoSend
       draft.recording = { ...DEFAULT_RECORDING, ...draft.recording }
+      draft.debug = { ...DEFAULT_DEBUG, ...draft.debug }
+      debugNotice = undefined
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
@@ -181,7 +223,7 @@
       {#if speechInput}
         <p class="help">
           Le bouton micro de la barre de commande écoute une phrase. La reconnaissance vocale du navigateur envoie le
-          son à Google (Chrome, Edge) ou à Apple (Safari).
+          son à Google (Chrome), Microsoft (Edge) ou Apple (Safari).
         </p>
       {:else}
         <p class="help">
@@ -256,6 +298,27 @@
     {:else}
       <p class="help">Ce navigateur ne peut pas enregistrer le micro.</p>
     {/if}
+
+    <h3>Débogage</h3>
+    <p class="help">
+      L’application note ce qui se passe : commandes, échanges avec le modèle, dictée (texte et autres lectures),
+      enregistrements, erreurs. L’export réunit ce journal, le projet ouvert, le son de ses prises et l’appareil dans un
+      fichier .zip, sans les clés d’API, pour analyser une séance d’essais.
+    </p>
+    {#if draft.debug}
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.debug.keepDictationAudio} disabled={!speechInput} />
+        Garder aussi le son des commandes dictées (le micro est ouvert deux fois : sur certains téléphones, la dictée peut
+        en souffrir)
+      </label>
+    {/if}
+    <div class="debug-actions">
+      <button type="button" onclick={exportDebug} disabled={debugBusy || !onExportDebug}>
+        Exporter les données de débogage (.zip)
+      </button>
+      <button type="button" onclick={clearDebug} disabled={debugBusy || !onClearDebug}>Effacer le journal</button>
+    </div>
+    {#if debugNotice}<p class="help" data-testid="debug-notice">{debugNotice}</p>{/if}
 
     <div class="actions">
       <button type="button" class="secondary" onclick={onClose}>Annuler</button>
@@ -356,6 +419,11 @@
     font-size: 0.85rem;
   }
 
+  .debug-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .actions {
     display: flex;
     justify-content: flex-end;

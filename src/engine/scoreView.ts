@@ -7,8 +7,8 @@ import { measureLength } from './model/duration'
 import { equals, type Fraction } from './model/fraction'
 import { getInstrument, staffLayout } from './model/instruments'
 import { keyName } from './model/key'
-import { formatPitch } from './model/pitch'
-import type { Event, Score, Staff } from './model/types'
+import { formatPitchInKey } from './model/pitch'
+import type { Event, Score, Staff, Pitch } from './model/types'
 
 const DURATION: Record<Event['value'], string> = {
   whole: 'w',
@@ -22,12 +22,14 @@ const DURATION: Record<Event['value'], string> = {
 export { keyName }
 
 export const VIEW_LEGEND =
-  'Notation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), "." dotted, ' +
+  'Pitches as in the tools: a letter without accidental takes the key signature, "n" is a natural against it ' +
+  '("Bn4" in C minor). Notation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), "." dotted, ' +
   '"~" tied to the next note, "<C4 E4>q" chord, "r" rest, "R" whole-measure rest, "3[...]" triplet ' +
   '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks, ' +
   '"(" and ")" slur start and end, "!p!" dynamic, "!<(!" … "!<)!" crescendo hairpin, "!>(!" … "!>)!" diminuendo.'
 
-function eventText(event: Event, withIds: boolean): string {
+function eventText(event: Event, withIds: boolean, fifths: number): string {
+  const formatPitch = (pitch: Pitch) => formatPitchInKey(pitch, fifths)
   const id = withIds ? `#${event.kind === 'note' && event.heads.length === 1 ? event.heads[0].id : event.id}` : ''
   if (event.kind === 'rest')
     return event.fullMeasure ? `R${id}` : `r${DURATION[event.value]}${'.'.repeat(event.dots)}${id}`
@@ -72,7 +74,7 @@ function measureText(score: Score, staff: Staff, index: number, withIds: boolean
   const text = (event: Event, i: number) => {
     const opens = slurs.filter((s) => s.kind === 'slur' && s.start === event.id).length
     const closes = slurs.filter((s) => s.kind === 'slur' && s.end === event.id).length
-    return `${marksAt(score, staff, index, starts[i])}${'('.repeat(opens)}${eventText(event, withIds)}${')'.repeat(closes)}`
+    return `${marksAt(score, staff, index, starts[i])}${'('.repeat(opens)}${eventText(event, withIds, score.measures[index].key.fifths)}${')'.repeat(closes)}`
   }
   const parts: string[] = []
   let i = 0

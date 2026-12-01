@@ -3,10 +3,17 @@
  * the last command. Pure TypeScript, shared by the app and the corpus runner. States are
  * replaced, never mutated, so that the UI can keep them in a plain reactive variable.
  */
-import { type AskedQuestion, type HistoryEntry, type RecordRequest, runCommand, type ToolCallLog } from '../agent/agent'
+import {
+  type AskedQuestion,
+  type Exchange,
+  type HistoryEntry,
+  type RecordRequest,
+  runCommand,
+  type ToolCallLog,
+} from '../agent/agent'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
-import { formatPitch, spellMidi } from '../engine/model/pitch'
+import { formatPitchInKey, spellMidi } from '../engine/model/pitch'
 import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
 import { addCapture } from '../engine/ops/captures'
 import { renameScore } from '../engine/ops/renameScore'
@@ -217,7 +224,7 @@ export function describeSelection(score: Score, selection: UISelection | undefin
   if (selection.kind === 'notes') {
     const parts = selection.ids.flatMap((id) => {
       const location = locate(score, id)
-      return location ? [`${id} (${describe(location)})`] : []
+      return location ? [`${id} (${describe(location, score.measures[location.measureIndex].key.fifths)})`] : []
     })
     return parts.length > 0 ? `notes ${parts.join(', ')}` : undefined
   }
@@ -225,11 +232,12 @@ export function describeSelection(score: Score, selection: UISelection | undefin
   if (!staff || selection.to > score.measures.length) return undefined
   const range =
     selection.from === selection.to ? `measure ${selection.from}` : `measures ${selection.from}–${selection.to}`
+  const fifths = score.measures[selection.from - 1].key.fifths
   const notes = staff.measures
     .slice(selection.from - 1, selection.to)
     .flatMap((measure) =>
       measure.events.flatMap((event) =>
-        event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitch(h.pitch)}`) : [],
+        event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitchInKey(h.pitch, fifths)}`) : [],
       ),
     )
   const shown = notes.length > 12 ? `${notes.slice(0, 12).join(', ')}…` : notes.join(', ')
@@ -311,8 +319,12 @@ export interface SessionCommandOptions {
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app started recording because the command announced music to come. */
   listening?: boolean | 'played'
+  /** The command was dictated, with the recognizer's other readings. */
+  dictated?: { alternatives: string[] }
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
+  /** Each request to the model and its answer (debug log). */
+  onExchange?: (exchange: Exchange) => void
 }
 
 /** Runs one command typed by the user: undo/redo locally, anything else through the agent. */
@@ -354,8 +366,10 @@ export async function runSessionCommand(
     askUser: options.askUser,
     recordAudio: options.recordAudio,
     listening: options.listening,
+    dictated: options.dictated,
     signal: options.signal,
     onToolCall: options.onToolCall,
+    onExchange: options.onExchange,
   })
   const recorded = outcome.recorded.map((capture) => capture.id)
   const pushed = pushEntry(state, {

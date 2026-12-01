@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Essai de Whisper — BrainToMiouze</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --accent: #2f6fde;
+        --muted: color-mix(in srgb, currentColor 60%, transparent);
+        --line: color-mix(in srgb, currentColor 18%, transparent);
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 60rem;
+        padding: 1rem;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+      p.hint,
+      .hint {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      section {
+        border-top: 1px solid var(--line);
+        padding-top: 0.25rem;
+      }
+      label {
+        display: inline-flex;
+        gap: 0.4rem;
+        align-items: center;
+        margin: 0.25rem 1rem 0.25rem 0;
+      }
+      select,
+      textarea,
+      button {
+        font: inherit;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 5rem;
+      }
+      button {
+        padding: 0.5rem 1rem;
+        border-radius: 0.5rem;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      progress {
+        width: 100%;
+      }
+      #status {
+        min-height: 1.4em;
+      }
+      .error {
+        color: #d33;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.35rem 0.4rem;
+        border-bottom: 1px solid var(--line);
+      }
+      td.time {
+        white-space: nowrap;
+        color: var(--muted);
+      }
+      ol.phrases {
+        columns: 2 18rem;
+        font-size: 0.92rem;
+      }
+      dl.device {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.15rem 1rem;
+        font-size: 0.9rem;
+        margin: 0;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Essai de Whisper</h1>
+    <p class="hint">
+      Reconnaissance vocale dans le navigateur, avec un vocabulaire musical, comparée à celle du navigateur. Rien ne
+      quitte l'appareil, sauf la reconnaissance du navigateur (Google pour Chrome, Microsoft pour Edge). Le modèle se
+      télécharge une fois, puis reste en cache.
+    </p>
+
+    <section>
+      <h2>Appareil</h2>
+      <dl class="device" id="device"></dl>
+    </section>
+
+    <section>
+      <h2>1. Charger le modèle</h2>
+      <div class="row">
+        <label
+          >Modèle
+          <select id="model"></select
+        ></label>
+        <label
+          >Calcul
+          <select id="backend"></select
+        ></label>
+      </div>
+      <div class="row">
+        <button class="primary" id="load">Charger</button>
+        <span id="load-info" class="hint"></span>
+      </div>
+      <progress id="progress" max="1" value="0" hidden></progress>
+    </section>
+
+    <section>
+      <h2>2. Dicter</h2>
+      <label><input type="checkbox" id="use-vocab" checked /> Avec le vocabulaire</label>
+      <label><input type="checkbox" id="also-plain" /> Aussi sans vocabulaire (deux fois plus long)</label>
+      <label><input type="checkbox" id="browser" checked /> Comparer avec la reconnaissance du navigateur</label>
+      <details>
+        <summary class="hint">Vocabulaire donné à Whisper</summary>
+        <textarea id="vocab"></textarea>
+      </details>
+      <div class="row" style="margin-top: 0.5rem">
+        <button class="primary" id="record" disabled>🎤 Dicter</button>
+        <label class="hint"
+          >ou des fichiers audio <input type="file" id="files" accept="audio/*" multiple disabled
+        /></label>
+      </div>
+      <p id="status" class="hint"></p>
+      <details>
+        <summary class="hint">Phrases à lire</summary>
+        <ol class="phrases" id="phrases"></ol>
+      </details>
+    </section>
+
+    <section>
+      <h2>3. Résultats</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Source</th>
+            <th>Whisper</th>
+            <th>Navigateur</th>
+          </tr>
+        </thead>
+        <tbody id="results"></tbody>
+      </table>
+      <div class="row" style="margin-top: 0.75rem">
+        <button id="copy">Copier les résultats</button>
+        <span id="copy-info" class="hint"></span>
+      </div>
+    </section>
+
+    <script type="module" src="/src/whisper-test/main.ts"></script>
+  </body>
+</html>

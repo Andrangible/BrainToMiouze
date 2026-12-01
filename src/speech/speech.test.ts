@@ -30,8 +30,14 @@ function fakeRecognition() {
       this.onerror?.({ error: 'aborted' })
       this.onend?.()
     }
+    /** Each part: its readings (best first, separated by "|"), final or not. */
     hear(parts: [string, boolean][]) {
-      const results = parts.map(([transcript, isFinal]) => Object.assign([{ transcript }], { isFinal }))
+      const results = parts.map(([readings, isFinal]) =>
+        Object.assign(
+          readings.split('|').map((transcript) => ({ transcript })),
+          { isFinal },
+        ),
+      )
       this.onresult?.({ results })
     }
   }
@@ -42,7 +48,8 @@ function recorder() {
   const log: string[] = []
   const handlers: SpeechInputHandlers = {
     onInterim: (text) => log.push(`interim:${text}`),
-    onFinal: (text) => log.push(`final:${text}`),
+    onFinal: (text, alternatives) =>
+      log.push(alternatives.length ? `final:${text} [${alternatives.join(' / ')}]` : `final:${text}`),
     onEnd: () => log.push('end'),
     onError: (message) => log.push(`error:${message}`),
   }
@@ -65,6 +72,20 @@ describe('speech input', () => {
     recognition.hear([['violoncelles  mesure 4 ', true]])
     recognition.onend?.()
     expect(log).toEqual(['interim:violoncelles mesure', 'final:violoncelles mesure 4', 'end'])
+  })
+
+  it('asks for several readings and gives the others with the phrase, without duplicates', () => {
+    const { scope, instances } = fakeRecognition()
+    const input = webSpeechInput('fr-FR', scope)!
+    const { log, handlers } = recorder()
+    input.start(handlers)
+    expect(instances[0].maxAlternatives).toBe(4)
+    instances[0].hear([
+      ["family d'écart|fa mi bécarre|Family d'écart", true],
+      ['en noires|en noir', true],
+    ])
+    instances[0].onend?.()
+    expect(log).toEqual(["final:family d'écart en noires [fa mi bécarre en noir]", 'end'])
   })
 
   it('keeps what was heard when listening is stopped before the end of the phrase', () => {
