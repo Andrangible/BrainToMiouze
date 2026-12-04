@@ -302,6 +302,50 @@ Sept entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, cha
 
 Les enregistrements sont pour l'instant synthétiques ; les vraies prises se déposent dans `corpus-audio/` (mode d'emploi dans son README) et remplacent alors les fichiers synthétiques.
 
+## Entrée MIDI (jalon 6, prévu)
+
+Demandé par André le 4 déc. 2026 : transcrire ce qu'il joue sur un piano numérique MIDI (Roland FP-7), pour des rythmes et des accords trop complexes pour l'audio. Le MIDI donne les hauteurs, les attaques, les fins de notes, la vélocité et la pédale exactes : tout le travail porte sur la **notation** (tempo, mesure, voix, mains, durées), plus sur l'écoute.
+
+**Principes**
+
+- Une prise MIDI est une capture `cN` comme une prise audio (`CaptureNote` a déjà `midi`, `start`, `duration`) : confiance 1, sans autre lecture ni sons écartés comme bruit, avec en plus la vélocité et la pédale de maintien (CC64). Pas de Basic Pitch. `insert_capture`, `apply_rhythm`, `record_audio`, le relais, l'anticipation et l'annulation restent les mêmes ; le LLM ne voit que la vue texte de la capture et ne quantifie jamais.
+- Deux sources : **le clavier en direct** par la Web MIDI API (Chrome et Edge, sur la Surface et sous Android en USB ; pas Safari ; Bluetooth MIDI incertain dans le navigateur) et **les fichiers `.mid`** par « Ouvrir un fichier… » (lecture avec `@tonejs/midi`, MIT), en capture à placer ou en import d'une partition entière. FP-7 : sortie USB ou prises MIDI, à vérifier sur l'instrument d'André.
+- Fin de la prise : comme pour l'audio (« Terminer », silence en mode automatique) ; le clavier peut rester écouté pour qu'une prise commence à la première note.
+- **Plusieurs voix par portée : nécessaire.** C'est le prérequis du jalon : modèle, validation, export et import MusicXML, Verovio, vue du LLM, écoute et outils (skill `add-notation`). Au piano : deux voix par main au moins (mélodie et accompagnement, basse tenue sous des accords).
+- **Rubato** : le tempo suit le jeu (carte de tempo par temps, pas un tempo unique) ; la partition écrite reste à tempo constant. Objectif : une partition propre et lisible (« best effort »), pas la reproduction exacte du jeu : préférer les valeurs simples, regrouper les accords arpégés, ignorer les petits décalages entre les mains.
+- **Types de saisie** (réglage, et mot de la commande : « en jazz », « transcris tout ») :
+  - **classique** (défaut) : tout est transcrit, n-olets, syncopes et ornements écrits compris ;
+  - **jazz** : les croches swinguées s'écrivent droites (rapport de swing estimé, de 1:1 à 3:1, donné dans le résumé) ; accords et anticipations simplifiés ;
+  - d'autres plus tard si l'usage le demande.
+- Partage entre les mains : déterministe, dans le moteur (séparation des voix, registre, écart de la main), jamais par le LLM ; l'agent peut demander « tout à la main droite ».
+
+**Projets open source à étudier**
+
+Licences relevées le 4 déc. 2026 sur les pages des dépôts. MIT ou Apache 2.0 : algorithmes repris en TypeScript en citant la source ; sans licence ou GPL : idées seulement.
+
+| Projet | Licence | Langage | Ce qui sert ici |
+| --- | --- | --- | --- |
+| PM2S (Liu et al., ISMIR 2022, github.com/cheriell/PM2S) | MIT (poids : non précisé) | Python, PyTorch | MIDI joué → partition : suivi des temps malgré les changements de tempo, quantification, mesure, armure, **mains**. Meilleur que MuseScore et Finale sur MV2H. Piste : convertir le petit CRNN en ONNX ou TF.js, si la licence des poids le permet |
+| MIDI2ScoreTransformer (Beyer et Dai, ISMIR 2024) | Aucune licence | Python | État de l'art de bout en bout (MIDI → MusicXML) ; idées et évaluation (MUSTER) seulement |
+| voice-splitting (McLeod et Steedman, 2016) | MIT | Java | **Séparation des voix** par HMM sur du MIDI joué, utilisable en direct |
+| met-detection (McLeod) | MIT | Java | Mesure détectée à partir d'un MIDI |
+| MV2H (McLeod) | MIT | Java (portage Python tiers) | **Métrique** d'une transcription polyphonique (hauteurs, voix, mesure, valeurs, armure) : pour mesurer le corpus MIDI |
+| partitura (CPJKU) | Apache 2.0 | Python | Séparation des voix (VoSA, Chew et Wu 2004), orthographe des hauteurs, tonalité, tempo ; MIDI et MusicXML |
+| Nakamura et al. (merged-output HMM, 2017 ; champs de Markov pour les fins de notes) | Code publié avec les articles, licence à vérifier | — | Rythme polyphonique et polyrythmies au piano, durées des notes |
+| Cogliati, Temperley et Duan (ISMIR 2016) | Pas de code trouvé | — | Chaîne complète MIDI joué → notation (mesure, harmonie et voix estimées ensemble), évaluée par des musiciens |
+| MuseScore, import MIDI | GPL : idées seulement | C++ | Swing détecté (2:1 et 3:1 exactement), n-olets par voix, suivi des temps de Dixon ; limites rapportées par les utilisateurs |
+| note-seq (Magenta) | Apache 2.0, archivé | Python | Quantification simple, pédale de maintien ; référence |
+| @tonejs/midi | MIT | TypeScript | Lecture et écriture des fichiers `.mid` |
+
+**Étapes prévues**
+
+1. Source MIDI : Web MIDI et `.mid` → capture (vélocité, pédale), écrite avec la quantification actuelle ; vue de la capture ; essai avec le FP-7.
+2. Plusieurs voix par portée dans tout le moteur et l'export.
+3. Tempo et rubato : carte de tempo, mesure, grille plus riche (triples croches, quintolets, n-olets selon le type de saisie).
+4. Séparation des voix et des mains ; accords arpégés, pédale, petits décalages.
+5. Type de saisie jazz (swing écrit droit).
+6. Corpus MIDI (vraies prises d'André dans `corpus-midi/`), mesuré avec une métrique type MV2H.
+
 ## Commandes de test
 
 Un corpus de commandes avec résultat attendu sert à mesurer chaque changement de prompt ou d'outil. Les commandes s'enchaînent sur une partition de départ vide ; objectif initial : 20, puis 50.
@@ -369,6 +413,7 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies. Piano à deux portées | Les 21 commandes du corpus réussies, MusicXML ouvert dans MuseScore |
 | 4 · Voix, écoute et téléphone | Micro (Web Speech API) et réponse parlée en option. Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : dicter, écouter, exporter, aussi sur téléphone |
 | 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture`, `apply_rhythm` et `record_audio` (la commande d'abord, puis la musique) | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection, motif joué après la commande |
+| 6 · Entrée MIDI | Piano MIDI (Web MIDI, fichiers `.mid`) → captures ; plusieurs voix par portée ; tempo suivi malgré le rubato ; séparation des voix et des mains ; types de saisie classique (défaut) et jazz | Prises de piano d'André (corpus MIDI) rendues en partitions propres et justes, mesurées par une métrique type MV2H |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
 Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, export fonctionne avant d'y brancher l'agent.
@@ -380,6 +425,7 @@ Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, ex
 - [ ] Router les commandes : Haiku pour les simples, Opus pour les complexes (piste de l'architecture), si Haiku se trompe à l'usage.
 - [ ] Latence : en ligne (GitHub Pages, 28 nov. 2026), une commande a pris environ 20 s avec Haiku, contre 2 s par requête dans le corpus. À mesurer avant de changer quoi que ce soit : l'historique affiche maintenant la durée et le nombre de requêtes de chaque commande (« 2 requêtes · 3,4 s », et le temps écoulé pendant qu'elle tourne) ; ensuite comparer l'effort `low` et `medium`. Les traces de `npm run corpus` gardent aussi `durationMs` et `requests`.
 - [ ] **Amélioration possible, si l'usage en montre le besoin : Gemini écoute la prise entière** (paroles et musique d'une seule traite, sans la pause du relais). Constats du 29 nov. 2026 : Claude n'accepte pas l'audio (capacités de Haiku 5.5 : texte, images, PDF) ; Gemini accepte un WAV par l'API compatible OpenAI déjà branchée (`input_audio`), mais ses temps sont approximatifs (0–4,0 s annoncés pour un motif joué de 0,5 à 3,2 s). Approche prévue : une seule prise ; Gemini rend la transcription des paroles avec des repères « (musique) » et les passages joués ; les bornes sont recalées localement sur les creux de niveau, puis `analyzeRecording` transcrit chaque passage. Demande une clé Gemini (quota gratuit limité) et envoie la prise chez Google. Alternative locale : Whisper dans le navigateur (horodatage des mots, privé, mais 75 à 250 Mo à télécharger).
+- [ ] Entrée MIDI (jalon 6) : le FP-7 se branche-t-il en USB (Web MIDI sur la Surface et la Galaxy Tab) ? PM2S converti pour le navigateur, ou algorithmes repris en TypeScript (voice-splitting, partitura) ? Licence des poids de PM2S.
 - [ ] Autres fournisseurs à mesurer sur le corpus : Qwen, DeepSeek, OpenAI… par l'adaptateur compatible OpenAI (OpenRouter donne accès à la plupart depuis le navigateur, avec CORS). Haiku reste le défaut en attendant.
 
 ## Développement
