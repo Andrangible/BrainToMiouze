@@ -18,6 +18,10 @@ test('the service worker isolates the test page and keeps it out of the app cach
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
 
+  // The app page is isolated too (Whisper en renfort), once the service worker serves it.
+  await page.reload()
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true)
+
   // Once controlled by the service worker, the test page can use several WebAssembly threads.
   await page.goto(`${PREVIEW_URL}whisper-test.html`)
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true)

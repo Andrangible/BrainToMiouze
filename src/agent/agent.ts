@@ -8,7 +8,7 @@ import { EngineError } from '../engine/ops/errors'
 import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
-import { LANGUAGE_REMINDER, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
+import { type Dictation, LANGUAGE_REMINDER, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
 import {
   addUsage,
   type AgentMessage,
@@ -91,7 +91,7 @@ export interface RunCommandOptions {
   /** The app is already recording, because the command announced music (said to the model). */
   listening?: boolean | 'played'
   /** The command was dictated, with the recognizer's other readings (said to the model). */
-  dictated?: { alternatives: string[] }
+  dictated?: Dictation
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number

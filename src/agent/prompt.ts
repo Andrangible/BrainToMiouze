@@ -68,8 +68,8 @@ export interface UserMessageParts {
    * "played": the user played it in the middle of the dictated command, where it says (musique jouée).
    */
   listening?: boolean | 'played'
-  /** The command was dictated: the other readings heard by the speech recognizer (may be empty). */
-  dictated?: { alternatives: string[] }
+  /** The command was dictated: the other readings of the recognizer, and Whisper's reading when asked. */
+  dictated?: Dictation
 }
 
 /**
@@ -95,12 +95,32 @@ export const LISTENING_NOTE =
 export const PLAYED_NOTE =
   'The user played music in the middle of this command, where it says "(musique jouée)"; it was recorded. Call record_audio to get it (the captures listed above were recorded before).'
 
-/** Told when the command was dictated, with the recognizer's other readings of the same phrase. */
-export function dictationNote(alternatives: string[]): string {
-  const note =
-    'This command was dictated: speech recognition may have written note names as other words that sound alike.'
-  if (alternatives.length === 0) return note
-  return `${note} Other readings it heard:\n${alternatives.map((text) => `- ${text}`).join('\n')}`
+/** A dictated command: what the browser's recognizer heard, and Whisper's reading of the same sound. */
+export interface Dictation {
+  /** Other readings of the browser's recognizer (may be empty). */
+  alternatives: string[]
+  /** Whisper's reading (settings → Whisper en renfort), when it ran. */
+  second?: string
+}
+
+/**
+ * Told when the command was dictated. Whisper, given a music vocabulary, writes note names well and
+ * ordinary words less so; the browser's recognizer the other way round. Presented as a second, more
+ * reliable recognizer for notes, Haiku combined them (7 of 7 commands right); listed among the other
+ * readings, it ignored it (5 of 7, corpus-dictee/README.md).
+ */
+export function dictationNote(dictation: Dictation): string {
+  const parts = [
+    'This command was dictated: speech recognition may have written note names as other words that sound alike.',
+  ]
+  if (dictation.alternatives.length > 0)
+    parts.push(`Other readings it heard:\n${dictation.alternatives.map((text) => `- ${text}`).join('\n')}`)
+  if (dictation.second)
+    parts.push(
+      `A second recognizer (Whisper, given a music vocabulary) heard: "${dictation.second}". It is more reliable for ` +
+        'note names, accidentals and note values; the first one for other words. Combine them.',
+    )
+  return parts.join(' ')
 }
 
 export function userMessage({ view, captures, command, selection, listening, dictated }: UserMessageParts): string {
@@ -108,7 +128,7 @@ export function userMessage({ view, captures, command, selection, listening, dic
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
-  if (dictated) parts.push(dictationNote(dictated.alternatives))
+  if (dictated) parts.push(dictationNote(dictated))
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

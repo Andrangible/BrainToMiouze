@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { relayedCommand } from '../audio/anticipate'
+  import type { Dictation } from '../agent/prompt'
   import type { SpeechInput } from '../speech/input'
   import type { RecordingView } from './pending'
 
@@ -25,8 +26,8 @@
     onAnswer?: (spoken: string) => boolean
     /** The microphone starts listening (to stop a reply being read aloud). */
     onListen?: () => void
-    /** `dictated`: the command is the dictated text, unchanged, with the recognizer's other readings. */
-    onSubmit: (command: string, dictated?: { alternatives: string[] }) => void
+    /** `dictated`: the command is the dictated text, unchanged, with the other readings (and Whisper's). */
+    onSubmit: (command: string, dictated?: Dictation) => void
     onStop: () => void
     onClearSelection: () => void
     /** The browser can record music: shows the record button. */
@@ -105,7 +106,9 @@
   }
 
   /** The text last filled in by the dictation, with its other readings; sent along if unchanged. */
-  let dictatedText: { text: string; alternatives: string[] } | undefined
+  let dictatedText: (Dictation & { text: string }) | undefined
+  /** Whisper reads the phrase just heard (settings → Whisper en renfort). */
+  let checking = $state(false)
 
   function send(): void {
     cancelAutoSend()
@@ -118,8 +121,13 @@
       dictation++
       speech?.stop()
     }
-    const dictated =
-      dictatedText && dictatedText.text === command ? { alternatives: dictatedText.alternatives } : undefined
+    const dictated: Dictation | undefined =
+      dictatedText && dictatedText.text === command
+        ? {
+            alternatives: dictatedText.alternatives,
+            ...(dictatedText.second ? { second: dictatedText.second } : {}),
+          }
+        : undefined
     dictatedText = undefined
     onSubmit(command, dictated)
     text = ''
@@ -154,47 +162,66 @@
     listening = true
     const base = manual && !answering ? text.trim() : ''
     const id = ++dictation
-    speech.start({
-      onInterim: (heard) => {
-        if (answering || relayPhase || id !== dictation) return
-        text = joined(base, heard)
-        // A pause right after "transcris ceci": the music comes now.
-        clearTimeout(relayTimer)
-        if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
+    speech.start(
+      {
+        onInterim: (heard) => {
+          if (answering || relayPhase || id !== dictation) return
+          text = joined(base, heard)
+          // A pause right after "transcris ceci": the music comes now.
+          clearTimeout(relayTimer)
+          if (relay?.triggers(heard))
+            relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
+        },
+        onChecking: () => {
+          if (id === dictation && !answering) checking = true
+        },
+        onFinal: (heard, alternatives, second) => {
+          clearTimeout(relayTimer)
+          checking = false
+          if (relayPhase || id !== dictation) return
+          if (!answering && relay?.triggers(heard)) {
+            void startRelay(joined(base, heard))
+            return
+          }
+          if (answering) {
+            if (!onAnswer?.(heard))
+              voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
+            return
+          }
+          text = joined(base, heard)
+          // Manual mode: the readings of each phrase follow what is already in the bar.
+          const before: Dictation & { text: string } =
+            dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
+          // Whisper's reading of the whole bar: its earlier phrases, else what the browser heard for them.
+          const whisper =
+            second !== undefined || before.second !== undefined
+              ? joined(before.second ?? before.text, second ?? heard)
+              : undefined
+          dictatedText = {
+            text,
+            alternatives: [
+              ...before.alternatives.map((reading) => joined(reading, heard)),
+              ...alternatives.map((reading) => joined(base, reading)),
+            ],
+            ...(whisper ? { second: whisper } : {}),
+          }
+          if (!manual && !busy) {
+            sendingSoon = true
+            timer = setTimeout(send, autoSendDelay)
+          }
+        },
+        onEnd: () => {
+          listening = false
+          checking = false
+        },
+        onError: (message) => {
+          voiceNotice = message
+          listening = false
+          checking = false
+        },
       },
-      onFinal: (heard, alternatives) => {
-        clearTimeout(relayTimer)
-        if (relayPhase || id !== dictation) return
-        if (!answering && relay?.triggers(heard)) {
-          void startRelay(joined(base, heard))
-          return
-        }
-        if (answering) {
-          if (!onAnswer?.(heard))
-            voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
-          return
-        }
-        text = joined(base, heard)
-        // Manual mode: the readings of each phrase follow what is already in the bar.
-        const before = dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
-        dictatedText = {
-          text,
-          alternatives: [
-            ...before.alternatives.map((reading) => joined(reading, heard)),
-            ...alternatives.map((reading) => joined(base, reading)),
-          ],
-        }
-        if (!manual && !busy) {
-          sendingSoon = true
-          timer = setTimeout(send, autoSendDelay)
-        }
-      },
-      onEnd: () => (listening = false),
-      onError: (message) => {
-        voiceNotice = message
-        listening = false
-      },
-    })
+      { plain: answering },
+    )
   }
 
   /** Hands the microphone to the music, then back to the dictation for the rest of the command. */
@@ -224,6 +251,7 @@
     relayPhase = 'continuing'
     let after = ''
     let afterAlternatives: string[] = []
+    let afterSecond: string | undefined
     let finished = false
     const finish = (sendNow: boolean) => {
       if (finished) return
@@ -237,6 +265,7 @@
       dictatedText = {
         text: text.trim(),
         alternatives: afterAlternatives.map((reading) => relayedCommand(before, reading).trim()),
+        ...(afterSecond ? { second: relayedCommand(before, afterSecond).trim() } : {}),
       }
       if (!manual && !busy) send()
     }
@@ -253,10 +282,11 @@
         after = heard
         text = relayedCommand(before, heard)
       },
-      onFinal: (heard, alternatives) => {
+      onFinal: (heard, alternatives, second) => {
         clearTimeout(silence)
         after = heard
         afterAlternatives = alternatives
+        afterSecond = second
       },
       onEnd: () => finish(true),
       onError: () => finish(true),
@@ -298,7 +328,7 @@
       {/if}
     </div>
   {/if}
-  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || relayPhase === 'continuing' || (answering && speech)}
+  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || checking || relayPhase === 'continuing' || (answering && speech)}
     <div class="context">
       {#if selection}
         <span class="chip" data-testid="selection">
@@ -313,6 +343,8 @@
             ? 'Continuez la commande, puis « Envoyer ».'
             : 'Continuez la commande… (sinon, elle part telle quelle)'}
         </span>
+      {:else if checking}
+        <span class="hint" role="status" data-testid="whisper-checking">Whisper relit la dictée…</span>
       {:else if sendingSoon}
         <span class="hint" role="status" data-testid="sending-soon">
           Envoi dans un instant : touchez le texte pour le corriger.

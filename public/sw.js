@@ -73,7 +73,7 @@ async function receiveSharedFile(request) {
   return Response.redirect(new URL('./?shared=1', scope).href, 303)
 }
 
-/** Pages other than the app, served with the headers that let WebAssembly use several cores. */
+/** Pages other than the app served with the headers that let WebAssembly use several cores (the app is too). */
 const ISOLATED_PAGES = ['whisper-test.html']
 
 /** The app's page: the scope itself or its index.html. Only it is kept for offline use. */
@@ -87,6 +87,8 @@ function isAppPage(url) {
  * cannot set: "credentialless" still allows the model downloads from other sites.
  */
 function isolated(response) {
+  // A redirect (opaque, status 0) cannot be rebuilt: it goes through as it is.
+  if (response.type === 'opaqueredirect' || response.status === 0) return response
   const headers = new Headers(response.headers)
   headers.set('Cross-Origin-Opener-Policy', 'same-origin')
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless')
@@ -107,13 +109,17 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (request.mode === 'navigate') {
+    // Isolated too, for Whisper en renfort: ONNX Runtime then runs on every core.
     event.respondWith(
       fetch(request)
         .then(async (response) => {
           if (response.ok) await (await caches.open(APP)).put('./', response.clone())
-          return response
+          return isolated(response)
         })
-        .catch(async () => (await caches.match('./', { ignoreVary: true })) ?? Response.error()),
+        .catch(async () => {
+          const cached = await caches.match('./', { ignoreVary: true })
+          return cached ? isolated(cached) : Response.error()
+        }),
     )
   } else if (SOUND_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(SOUNDS, request))

@@ -348,5 +348,14 @@ describe('user message', () => {
     const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
     expect(plain).toContain('This command was dictated')
     expect(plain).not.toContain('Other readings')
+    const both = userMessage({
+      view: 'VIEW',
+      command: 'riz bémol me Baker fa dièse sol',
+      dictated: { alternatives: [], second: 'Rébémol, mi bécarre, fa dièse, sol.' },
+    })
+    expect(both).toContain(
+      'A second recognizer (Whisper, given a music vocabulary) heard: "Rébémol, mi bécarre, fa dièse, sol."',
+    )
+    expect(both.indexOf('second recognizer')).toBeLessThan(both.indexOf('Command:'))
   })
 })

@@ -11,6 +11,7 @@ import {
   runCommand,
   type ToolCallLog,
 } from '../agent/agent'
+import type { Dictation } from '../agent/prompt'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
 import { formatPitchInKey, spellMidi } from '../engine/model/pitch'
@@ -319,8 +320,8 @@ export interface SessionCommandOptions {
   recordAudio?: (request: RecordRequest) => Promise<CaptureData | undefined>
   /** The app started recording because the command announced music to come. */
   listening?: boolean | 'played'
-  /** The command was dictated, with the recognizer's other readings. */
-  dictated?: { alternatives: string[] }
+  /** The command was dictated, with the recognizer's other readings and Whisper's. */
+  dictated?: Dictation
   signal?: AbortSignal
   onToolCall?: (call: ToolCallLog) => void
   /** Each request to the model and its answer (debug log). */

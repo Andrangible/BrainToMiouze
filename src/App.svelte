@@ -4,6 +4,7 @@
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
   import { referenceProvider } from './agent/providers/scripted'
   import type { RecordRequest } from './agent/agent'
+  import type { Dictation } from './agent/prompt'
   import type { CaptureKind } from './audio/analyze'
   import { endsWithTrigger, expectsRecording, PLAYED_MARK } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
@@ -73,6 +74,8 @@
   } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
   import { debugSpeechInput } from './debug/speech'
+  import { whisperBoost, type BoostTranscriber } from './speech/boost'
+  import type { WhisperState } from './ui/settings'
   import { clearDebugData, listDictations, listEvents, logEvent } from './debug/store'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
@@ -99,14 +102,65 @@
   let playState = $state<'idle' | 'loading' | 'playing'>('idle')
   let playError = $state<string | undefined>()
   // Voice: the browser's speech recognition and synthesis, when it has them.
+  // Whisper en renfort (setting): the sound of each phrase is also read by Whisper, loaded on demand.
+  let whisperState = $state<WhisperState>({ phase: 'off' })
+  let boostTranscriber: BoostTranscriber | undefined
+  // Development only: ?whisper=fake reads every phrase as window.__whisperText (tests).
+  const fakeWhisper = import.meta.env.DEV && new URLSearchParams(location.search).get('whisper') === 'fake'
+
+  async function ensureWhisper(): Promise<void> {
+    if (whisperState.phase === 'loading' || whisperState.phase === 'ready') return
+    if (fakeWhisper) {
+      boostTranscriber = {
+        transcribe: async () => (window as unknown as { __whisperText?: string }).__whisperText ?? '',
+      }
+      whisperState = { phase: 'ready' }
+      return
+    }
+    whisperState = { phase: 'loading', percent: 0 }
+    try {
+      const { loadBoostWhisper, transcribeSound, useModelsHost } = await import('./speech/browserWhisper')
+      // Development only: ?models=<url> serves the model files from elsewhere (tests without Hugging Face).
+      const modelsHost = import.meta.env.DEV && new URLSearchParams(location.search).get('models')
+      if (modelsHost) useModelsHost(modelsHost)
+      const files = new Map<string, { loaded: number; total: number }>()
+      const whisper = await loadBoostWhisper(({ file, loaded, total }) => {
+        files.set(file, { loaded, total })
+        const all = [...files.values()]
+        const sum = all.reduce((acc, f) => acc + f.total, 0)
+        if (sum > 0)
+          whisperState = {
+            phase: 'loading',
+            percent: Math.round((100 * all.reduce((acc, f) => acc + f.loaded, 0)) / sum),
+          }
+      })
+      boostTranscriber = { transcribe: (sound) => transcribeSound(whisper, sound) }
+      whisperState = { phase: 'ready' }
+    } catch (error) {
+      whisperState = { phase: 'error', message: error instanceof Error ? error.message : String(error) }
+      void logEvent('error', { type: 'whisper-load', message: String(error) })
+    }
+  }
+
   // Wrapped for the debug log: every phrase is noted, and its sound kept when the debug setting asks.
   const rawSpeechInput = webSpeechInput()
   const speechInput =
     rawSpeechInput &&
-    debugSpeechInput(rawSpeechInput, {
-      keepAudio: () => debugSettings(stored).keepDictationAudio,
-      projectId: () => projectId,
-    })
+    debugSpeechInput(
+      whisperBoost(rawSpeechInput, {
+        enabled: () => voiceSettings(stored).whisperBoost === true,
+        // Not loaded yet: this phrase goes as the browser heard it, and the model loads for the next ones.
+        transcriber: () => {
+          if (!boostTranscriber) void ensureWhisper()
+          return boostTranscriber
+        },
+        onResult: (result) => void logEvent('speech', { phase: 'whisper', ...result }, projectId),
+      }),
+      {
+        keepAudio: () => debugSettings(stored).keepDictationAudio,
+        projectId: () => projectId,
+      },
+    )
   const speechOutput = webSpeechOutput()
   // Music into the microphone (audio captures), when the browser can record.
   const audioInput = webAudioInput()
@@ -128,6 +182,10 @@
   const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
   const voice = $derived(voiceSettings(stored))
+  // The model loads as soon as the setting is on (about 250 MB the first time, then from the cache).
+  $effect(() => {
+    if (voice.whisperBoost && speechInput) void ensureWhisper()
+  })
   const recordingPrefs = $derived(recordingSettings(stored))
   /** Manual: nothing is sent before « Envoyer », and only « Terminer » ends a recording. */
   const manual = $derived(sendMode(stored) === 'manual')
@@ -327,7 +385,7 @@
     })
   }
 
-  async function submit(command: string, dictated?: { alternatives: string[] }): Promise<void> {
+  async function submit(command: string, dictated?: Dictation): Promise<void> {
     if (!localIntent(command) && problem) {
       settingsOpen = true
       return
@@ -815,6 +873,7 @@
   audioInput={!!audioInput}
   onSave={saveAgentSettings}
   onClose={() => (settingsOpen = false)}
+  {whisperState}
   onExportDebug={exportDebug}
   onClearDebug={clearDebugData}
 />

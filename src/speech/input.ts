@@ -10,7 +10,9 @@ export interface SpeechInputHandlers {
    * `alternatives`: other readings of the same phrase by the recognizer (may be empty), sent to the
    * model with the command because note names are often heard as other words ("family d'écart").
    */
-  onFinal: (text: string, alternatives: string[]) => void
+  onFinal: (text: string, alternatives: string[], second?: string) => void
+  /** The phrase is heard; a second recognizer (Whisper) reads it before the final phrase comes. */
+  onChecking?: () => void
   /** Listening stopped: after the phrase, an error, or stop(). */
   onEnd: () => void
   /** A message in French for the person (microphone refused, nothing heard…). */
@@ -18,8 +20,11 @@ export interface SpeechInputHandlers {
 }
 
 export interface SpeechInput {
-  /** Listens to one phrase. Starting again cancels the phrase being heard. */
-  start(handlers: SpeechInputHandlers): void
+  /**
+   * Listens to one phrase. Starting again cancels the phrase being heard. `plain`: no second reading
+   * (a spoken answer to a question).
+   */
+  start(handlers: SpeechInputHandlers, options?: { plain?: boolean }): void
   /** Stops listening and keeps what was heard (it comes as the final phrase). */
   stop(): void
 }
