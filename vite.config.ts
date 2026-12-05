@@ -44,7 +44,7 @@ type Bundle = Rollup.OutputBundle
 
 /** Loaded only when a setting asks for it: kept out of the offline files. */
 // By chunk name: shared with the test page, the chunk has no single module behind it (facadeModuleId).
-const ON_DEMAND = new Set(['browserWhisper'])
+const ON_DEMAND = new Set(['browserWhisper', 'whisperClient'])
 const isOnDemand = (item: Bundle[string]) => item.type === 'chunk' && ON_DEMAND.has(item.name)
 
 /** An asset that only chunks of the Whisper test page or of on-demand modules use. */
@@ -80,6 +80,8 @@ export default defineConfig({
   // GitHub Pages serves the app under /BrainToMiouze/ (see .github/workflows/pages.yml); elsewhere, at the root.
   base: process.env.BASE_PATH ?? '/',
   plugins: [svelte(), precacheList()],
+  // Whisper en renfort's worker imports modules (transformers.js, ONNX Runtime): an ES module worker.
+  worker: { format: 'es' },
   define: {
     // For the debug export: which version of the app produced the data.
     __APP_BUILD__: JSON.stringify({

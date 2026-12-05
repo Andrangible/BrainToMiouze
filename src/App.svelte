@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
   import { referenceProvider } from './agent/providers/scripted'
@@ -119,22 +119,24 @@
     }
     whisperState = { phase: 'loading', percent: 0 }
     try {
-      const { loadBoostWhisper, transcribeSound, useModelsHost } = await import('./speech/browserWhisper')
-      // Development only: ?models=<url> serves the model files from elsewhere (tests without Hugging Face).
-      const modelsHost = import.meta.env.DEV && new URLSearchParams(location.search).get('models')
-      if (modelsHost) useModelsHost(modelsHost)
+      const { startWhisperWorker } = await import('./speech/whisperClient')
       const files = new Map<string, { loaded: number; total: number }>()
-      const whisper = await loadBoostWhisper(({ file, loaded, total }) => {
-        files.set(file, { loaded, total })
-        const all = [...files.values()]
-        const sum = all.reduce((acc, f) => acc + f.total, 0)
-        if (sum > 0)
-          whisperState = {
-            phase: 'loading',
-            percent: Math.round((100 * all.reduce((acc, f) => acc + f.loaded, 0)) / sum),
-          }
+      const client = await startWhisperWorker({
+        // ?models=<url> serves the model files from elsewhere (tests without Hugging Face, a mirror).
+        modelsHost: new URLSearchParams(location.search).get('models') ?? undefined,
+        onProgress: ({ file, loaded, total }) => {
+          files.set(file, { loaded, total })
+          const all = [...files.values()]
+          const sum = all.reduce((acc, f) => acc + f.total, 0)
+          if (sum > 0)
+            whisperState = {
+              phase: 'loading',
+              percent: Math.round((100 * all.reduce((acc, f) => acc + f.loaded, 0)) / sum),
+            }
+        },
       })
-      boostTranscriber = { transcribe: (sound) => transcribeSound(whisper, sound) }
+      void logEvent('speech', { phase: 'whisper-ready', warmupMs: client.warmupMs, crossOriginIsolated })
+      boostTranscriber = client
       whisperState = { phase: 'ready' }
     } catch (error) {
       whisperState = { phase: 'error', message: error instanceof Error ? error.message : String(error) }
@@ -183,8 +185,11 @@
   const settings = $derived(settingsFor(stored))
   const voice = $derived(voiceSettings(stored))
   // The model loads as soon as the setting is on (about 250 MB the first time, then from the cache).
+  // Only the setting is a dependency: a failed load is not retried in a loop (it is retried at the next
+  // dictation, or when the setting is turned off and on again).
   $effect(() => {
-    if (voice.whisperBoost && speechInput) void ensureWhisper()
+    if (voice.whisperBoost && speechInput) untrack(() => void ensureWhisper())
+    else if (whisperState.phase === 'error') untrack(() => (whisperState = { phase: 'off' }))
   })
   const recordingPrefs = $derived(recordingSettings(stored))
   /** Manual: nothing is sent before « Envoyer », and only « Terminer » ends a recording. */
@@ -418,7 +423,7 @@
       'command',
       {
         command,
-        dictated,
+        dictated: dictated && { alternatives: dictated.alternatives, whisper: !!dictated.later },
         selection: $state.snapshot(selection),
         played: !!played,
         anticipated: !!anticipated,
@@ -430,6 +435,10 @@
     const next = await runSessionCommand(session, command, {
       provider,
       onExchange: (exchange) => void logEvent('exchange', exchange, commandProject),
+      onLateReading: (second) => {
+        void logEvent('speech', { phase: 'late-reading', second }, commandProject)
+        if (pending) pending.notice = 'Whisper a relu la dictée : vérification…'
+      },
       selection: $state.snapshot(selection),
       askUser,
       recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,

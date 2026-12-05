@@ -21,19 +21,23 @@ function fakeRecognizer(text: string | undefined, alternatives: string[] = []): 
   }
 }
 
+/** What the phrase gave, then Whisper's reading once it came (`{…}`, or `{}` when it gave none). */
 function listen(input: SpeechInput, options?: { plain?: boolean }): Promise<string[]> {
-  return new Promise((resolve) => {
+  const pending: Promise<string | undefined>[] = []
+  return new Promise<string[]>((resolve) => {
     const log: string[] = []
     const handlers: SpeechInputHandlers = {
       onInterim: (text) => log.push(`interim:${text}`),
-      onChecking: () => log.push('checking'),
-      onFinal: (text, alternatives, second) =>
-        log.push(
-          `final:${text}${alternatives.length ? ` [${alternatives.join('/')}]` : ''}${second ? ` {${second}}` : ''}`,
-        ),
+      onFinal: (text, alternatives, later) => {
+        log.push(`final:${text}${alternatives.length ? ` [${alternatives.join('/')}]` : ''}`)
+        if (later) pending.push(later)
+      },
       onEnd: () => {
         log.push('end')
-        resolve(log)
+        void Promise.all(pending).then((readings) => {
+          for (const reading of readings) log.push(`{${reading ?? ''}}`)
+          resolve(log)
+        })
       },
       onError: (message) => log.push(`error:${message}`),
     }
@@ -53,7 +57,7 @@ const whisper = (text: string, calls: Blob[] = []): BoostTranscriber => ({
 })
 
 describe('Whisper en renfort', () => {
-  it('reads the recorded phrase with Whisper and gives both readings at the end', async () => {
+  it('gives the phrase at once, with Whisper’s reading of the recorded sound to follow', async () => {
     const calls: Blob[] = []
     const input = whisperBoost(
       fakeRecognizer('famille bécarré en noir mesure 3', ['famille bécarré en noire mesure 3']),
@@ -65,9 +69,9 @@ describe('Whisper en renfort', () => {
     )
     expect(await listen(input)).toEqual([
       'interim:famille bécarré en noir mesure 3',
-      'checking',
-      'final:famille bécarré en noir mesure 3 [famille bécarré en noire mesure 3] {Fa, mi bécarre, ré, en noire, mesure 3.}',
+      'final:famille bécarré en noir mesure 3 [famille bécarré en noire mesure 3]',
       'end',
+      '{Fa, mi bécarre, ré, en noire, mesure 3.}',
     ])
     expect(calls).toEqual([sound])
   })
@@ -108,7 +112,7 @@ describe('Whisper en renfort', () => {
       record: take(sound),
       onResult: (result) => results.push(result),
     })
-    expect(await listen(failing)).toEqual(['interim:do ré mi', 'checking', 'final:do ré mi', 'end'])
+    expect(await listen(failing)).toEqual(['interim:do ré mi', 'final:do ré mi', 'end', '{}'])
     const slow = whisperBoost(fakeRecognizer('do ré mi'), {
       enabled: () => true,
       transcriber: () => ({ transcribe: () => new Promise<string>(() => {}) }),
@@ -116,7 +120,7 @@ describe('Whisper en renfort', () => {
       timeoutMs: 20,
       onResult: (result) => results.push(result),
     })
-    expect(await listen(slow)).toEqual(['interim:do ré mi', 'checking', 'final:do ré mi', 'end'])
+    expect(await listen(slow)).toEqual(['interim:do ré mi', 'final:do ré mi', 'end', '{}'])
     expect(results.map((result) => result.error)).toEqual(['Error: out of memory', 'Error: no answer within 20 ms'])
     // No microphone for the parallel recording: no second reading either.
     const noMic = whisperBoost(fakeRecognizer('do'), {
@@ -124,6 +128,6 @@ describe('Whisper en renfort', () => {
       transcriber: () => whisper('x'),
       record: take(undefined),
     })
-    expect(await listen(noMic)).toEqual(['interim:do', 'final:do', 'end'])
+    expect(await listen(noMic)).toEqual(['interim:do', 'final:do', 'end', '{}'])
   })
 })

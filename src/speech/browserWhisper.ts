@@ -1,12 +1,12 @@
 /**
  * Whisper in the page (browser only): transformers.js set up to take ONNX Runtime's WebAssembly from
- * the app itself (fixed version, no CDN), and the sound of a phrase decoded to 16 kHz. Shared by the
- * app (Whisper en renfort) and the test page. Loaded on demand: never in the app's main bundle.
+ * the app itself (fixed version, no CDN). Shared by the worker of Whisper en renfort and the test page.
+ * Loaded on demand: never in the app's main bundle.
  */
 import { env } from '@huggingface/transformers'
 import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url'
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
-import { loadWhisper, WHISPER_VOCABULARY, type Whisper, type WhisperProgress } from './whisper'
+import { loadWhisper, type Whisper, type WhisperProgress } from './whisper'
 
 env.allowLocalModels = false
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
@@ -14,26 +14,6 @@ if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wa
 /** Another host for the model files, laid out like Hugging Face (tests, mirrors). */
 export function useModelsHost(host: string): void {
   env.remoteHost = host.endsWith('/') ? host : `${host}/`
-}
-
-export const SAMPLE_RATE = 16_000
-const MAX_SECONDS = 30
-
-/** Mono 16 kHz samples from any audio the browser can decode (recording, m4a, wav…), 30 s at most. */
-export async function decodeSpeech(data: ArrayBuffer): Promise<Float32Array> {
-  const context = new AudioContext()
-  try {
-    const buffer = await context.decodeAudioData(data)
-    const offline = new OfflineAudioContext(1, Math.ceil(buffer.duration * SAMPLE_RATE), SAMPLE_RATE)
-    const source = offline.createBufferSource()
-    source.buffer = buffer
-    source.connect(offline.destination)
-    source.start()
-    const rendered = await offline.startRendering()
-    return rendered.getChannelData(0).slice(0, MAX_SECONDS * SAMPLE_RATE)
-  } finally {
-    void context.close()
-  }
 }
 
 /**
@@ -52,9 +32,4 @@ export function loadBoostWhisper(onProgress?: (progress: WhisperProgress) => voi
     throw error
   })
   return loading
-}
-
-/** Reads a recorded phrase with the music vocabulary. */
-export async function transcribeSound(whisper: Whisper, sound: Blob): Promise<string> {
-  return whisper.transcribe(await decodeSpeech(await sound.arrayBuffer()), { prompt: WHISPER_VOCABULARY })
 }

@@ -4,7 +4,7 @@ import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
 import { cleanSummary, runCommand } from './agent'
-import { commandOf, NO_TOOL_NOTE, userMessage } from './prompt'
+import { commandOf, lateReadingNote, NO_TOOL_NOTE, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
 
@@ -190,6 +190,49 @@ describe('runCommand', () => {
     )
   })
 
+  it('checks its draft against Whisper’s reading when it comes, before anything is applied', async () => {
+    // Whisper en renfort: the command left with Chrome's reading; Whisper heard the notes better.
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'J’ai écrit fa.' },
+      { toolCalls: [{ name: 'insert_notes', input: { ...wholeNote, notes: [{ pitch: 'En5', duration: 'whole' }] } }] },
+      { text: 'Compris : mi bécarre.' },
+    ])
+    const outcome = await runCommand({
+      score: scoreWithFlute(),
+      command: 'famille bécarre en ronde',
+      provider,
+      dictated: { alternatives: [], later: Promise.resolve('Mi bécarre en ronde.') },
+    })
+    expect(provider.requests).toHaveLength(4)
+    expect(provider.requests[2].messages.at(-1)).toMatchObject({
+      role: 'user',
+      text: lateReadingNote('Mi bécarre en ronde.'),
+    })
+    expect(outcome).toMatchObject({ status: 'done', summary: 'Compris : mi bécarre.' })
+    expect(outcome.calls).toHaveLength(2)
+
+    // Whisper heard the same words (punctuation and case aside), nothing, or failed: no extra request.
+    for (const later of [
+      Promise.resolve('Famille, bécarre en ronde !'),
+      Promise.resolve(undefined),
+      Promise.reject(new Error('x')),
+    ]) {
+      const same = new ScriptedProvider([
+        { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+        { text: 'Fait.' },
+      ])
+      const done = await runCommand({
+        score: scoreWithFlute(),
+        command: 'famille bécarre en ronde',
+        provider: same,
+        dictated: { alternatives: [], later },
+      })
+      expect(same.requests).toHaveLength(2)
+      expect(done).toMatchObject({ status: 'done', summary: 'Fait.' })
+    }
+  })
+
   it('reminds the model once when it answers without calling any tool', async () => {
     // Haiku once said it had written a trill without calling any tool.
     const provider = new ScriptedProvider([
@@ -348,14 +391,5 @@ describe('user message', () => {
     const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
     expect(plain).toContain('This command was dictated')
     expect(plain).not.toContain('Other readings')
-    const both = userMessage({
-      view: 'VIEW',
-      command: 'riz bémol me Baker fa dièse sol',
-      dictated: { alternatives: [], second: 'Rébémol, mi bécarre, fa dièse, sol.' },
-    })
-    expect(both).toContain(
-      'A second recognizer (Whisper, given a music vocabulary) heard: "Rébémol, mi bécarre, fa dièse, sol."',
-    )
-    expect(both.indexOf('second recognizer')).toBeLessThan(both.indexOf('Command:'))
   })
 })

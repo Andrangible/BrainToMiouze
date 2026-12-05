@@ -244,12 +244,17 @@
         Whisper en renfort : relire chaque dictée avec Whisper, qui entend mieux les noms de notes
       </label>
       <p class="help">
-        Whisper tourne dans ce navigateur (rien n’est envoyé) et ajoute quelques secondes avant l’envoi : environ 4 s
-        sur un ordinateur récent, bien plus sur une tablette. Le modèle (environ 250 Mo) se télécharge une fois.
+        La commande part tout de suite avec la dictée du navigateur ; Whisper la relit en même temps, dans ce navigateur
+        (rien n’est envoyé), et l’agent corrige avant d’appliquer si Whisper a entendu autre chose. Compter quelques
+        secondes de plus par commande : environ 4 s de relecture sur un ordinateur récent, bien plus sur une tablette.
+        Le modèle (environ 250 Mo) se télécharge une fois.
         {#if whisperState.phase === 'loading'}
           <span data-testid="whisper-state">Téléchargement du modèle : {whisperState.percent} %.</span>
         {:else if whisperState.phase === 'ready'}
           <span data-testid="whisper-state">Modèle prêt.</span>
+          {#if !globalThis.crossOriginIsolated}
+            <span>Whisper n’utilise qu’un cœur du processeur : rechargez la page pour qu’il aille plus vite.</span>
+          {/if}
         {:else if whisperState.phase === 'error'}
           <span class="error" data-testid="whisper-state">Whisper n’a pas pu se charger : {whisperState.message}</span>
         {/if}

@@ -81,6 +81,23 @@ export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
+/**
+ * Whisper's reading of a dictated command, given after the model's draft (Whisper en renfort): the
+ * command left with the browser's reading so as not to wait for Whisper. Whisper, given a music
+ * vocabulary, writes note names well and ordinary words less so; the browser's recognizer the other
+ * way round. Presented as a second recognizer more reliable for notes, Haiku combined them (7 of 7
+ * commands right); listed among the other readings, it ignored it (5 of 7, corpus-dictee/README.md).
+ */
+export function lateReadingNote(second: string): string {
+  return (
+    `A second recognizer (Whisper, given a music vocabulary) has now read the dictated command: "${second}". ` +
+    'It is more reliable for note names, accidentals and note values; the first one for other words. ' +
+    'Nothing is applied yet. If this changes how the command should be read, correct your draft now with the ' +
+    'tools (rewrite or delete what was wrong); otherwise do not call any tool. Then give your final summary, ' +
+    `saying how you understood the command. ${LANGUAGE_REMINDER}`
+  )
+}
+
 /** Sent when the model ends a command without calling any tool (see the agent loop). */
 export const NO_TOOL_NOTE =
   'You called no tool, so the score has not changed. If the command asks for a change to the score, call the tools ' +
@@ -99,27 +116,20 @@ export const PLAYED_NOTE =
 export interface Dictation {
   /** Other readings of the browser's recognizer (may be empty). */
   alternatives: string[]
-  /** Whisper's reading (settings → Whisper en renfort), when it ran. */
-  second?: string
+  /**
+   * Whisper's reading still on its way: the command leaves with the browser's reading, and the model
+   * checks its draft against Whisper's once it comes (`lateReadingNote`), before anything is applied.
+   */
+  later?: Promise<string | undefined>
 }
 
-/**
- * Told when the command was dictated. Whisper, given a music vocabulary, writes note names well and
- * ordinary words less so; the browser's recognizer the other way round. Presented as a second, more
- * reliable recognizer for notes, Haiku combined them (7 of 7 commands right); listed among the other
- * readings, it ignored it (5 of 7, corpus-dictee/README.md).
- */
+/** Told when the command was dictated, with the recognizer's other readings of the same phrase. */
 export function dictationNote(dictation: Dictation): string {
   const parts = [
     'This command was dictated: speech recognition may have written note names as other words that sound alike.',
   ]
   if (dictation.alternatives.length > 0)
     parts.push(`Other readings it heard:\n${dictation.alternatives.map((text) => `- ${text}`).join('\n')}`)
-  if (dictation.second)
-    parts.push(
-      `A second recognizer (Whisper, given a music vocabulary) heard: "${dictation.second}". It is more reliable for ` +
-        'note names, accidentals and note values; the first one for other words. Combine them.',
-    )
   return parts.join(' ')
 }
 

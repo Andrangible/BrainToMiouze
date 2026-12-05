@@ -14,9 +14,12 @@ type BoostWindow = VoiceWindow & {
   __scriptedProviders: { requests: { messages: { text?: string }[] }[] }[]
 }
 
-test('a dictated command reaches the model with Whisper’s reading next to the browser’s', async ({ page }) => {
+test('a dictated command leaves at once, and the model checks its draft against Whisper’s reading', async ({
+  page,
+}) => {
   await fakeSpeech(page)
   await page.addInitScript(() => {
+    // Not the browser's words (« violoncelle » without s): the model is asked to check its draft.
     ;(window as unknown as BoostWindow).__whisperText = 'Partition pour flûte et violoncelles, do mineur, 4/4.'
     if (!localStorage.getItem('braintomiouze.settings'))
       localStorage.setItem(
@@ -32,18 +35,21 @@ test('a dictated command reaches the model with Whisper’s reading next to the 
   await expect(page.getByTestId('whisper-state')).toHaveText('Modèle prêt.')
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler', exact: true }).click()
 
-  const command = CORPUS[0].command
+  const command = 'Partition pour flûte et violoncelle, do mineur, 4/4'
   await page.evaluate((text) => (window as unknown as BoostWindow).__phrases.push(text), command)
   await page.getByRole('button', { name: 'Dicter une commande' }).click()
   await expect(page.getByTestId('history-item')).toHaveCount(1)
-  const message = await page.evaluate(() => {
-    const providers = (window as unknown as BoostWindow).__scriptedProviders
-    return providers.at(-1)!.requests[0].messages.at(-1)!.text ?? ''
-  })
-  expect(message).toContain(
-    'A second recognizer (Whisper, given a music vocabulary) heard: "Partition pour flûte et violoncelles, do mineur, 4/4."',
+  // The command left at once with the browser's reading; Whisper's came after the draft.
+  const messages = await page.evaluate(() =>
+    (window as unknown as BoostWindow).__scriptedProviders
+      .at(-1)!
+      .requests.map((request) => request.messages.at(-1)!.text ?? ''),
   )
-  expect(message).toContain(`Command: ${command}`)
+  expect(messages[0]).toContain(`Command: ${command}`)
+  expect(messages[0]).not.toContain('Whisper')
+  expect(messages.at(-1)).toContain(
+    'A second recognizer (Whisper, given a music vocabulary) has now read the dictated command: "Partition pour flûte et violoncelles, do mineur, 4/4."',
+  )
 })
 
 test('without the setting, the dictation goes as the browser heard it', async ({ page }) => {

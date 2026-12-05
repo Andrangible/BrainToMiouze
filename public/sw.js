@@ -130,7 +130,10 @@ self.addEventListener('fetch', (event) => {
         const client = event.clientId ? await self.clients.get(event.clientId) : undefined
         if (client && ISOLATED_PAGES.some((page) => new URL(client.url).pathname.endsWith(`/${page}`)))
           return fetch(request)
-        return cacheFirst(APP, request)
+        // A worker created by an isolated page must be isolated too, or Chrome refuses to run it
+        // (Whisper en renfort's worker, and ONNX Runtime's threads).
+        const response = await cacheFirst(APP, request)
+        return request.destination === 'worker' ? isolated(response) : response
       })(),
     )
   }

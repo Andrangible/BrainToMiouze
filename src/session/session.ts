@@ -326,6 +326,8 @@ export interface SessionCommandOptions {
   onToolCall?: (call: ToolCallLog) => void
   /** Each request to the model and its answer (debug log). */
   onExchange?: (exchange: Exchange) => void
+  /** Whisper's reading came after the command left and differs: the model checks its draft. */
+  onLateReading?: (second: string) => void
 }
 
 /** Runs one command typed by the user: undo/redo locally, anything else through the agent. */
@@ -371,6 +373,7 @@ export async function runSessionCommand(
     signal: options.signal,
     onToolCall: options.onToolCall,
     onExchange: options.onExchange,
+    onLateReading: options.onLateReading,
   })
   const recorded = outcome.recorded.map((capture) => capture.id)
   const pushed = pushEntry(state, {

@@ -37,9 +37,10 @@ export async function fakeSpeech(page: Page, options: { recognition?: boolean; s
           }
           const words = phrase.split(' ')
           setTimeout(() => emit(words.slice(0, Math.ceil(words.length / 2)).join(' '), false), 50)
+          // Continuous (manual mode): the phrase ends only when the microphone button stops it.
           setTimeout(() => {
             emit(phrase, true)
-            this.onend?.()
+            if (!this.continuous) this.onend?.()
           }, 150)
         }
         stop() {

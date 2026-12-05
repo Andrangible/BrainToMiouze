@@ -67,15 +67,14 @@ export function debugSpeechInput(inner: SpeechInput, options: DebugSpeechOptions
             interims++
             handlers.onInterim(text)
           },
-          onChecking: () => handlers.onChecking?.(),
-          onFinal: (text, alternatives, second) => {
+          onFinal: (text, alternatives, later) => {
             final = { text, alternatives }
             void logEvent(
               'speech',
-              { phase: 'final', text, alternatives, second, ms: Math.round(performance.now() - started) },
+              { phase: 'final', text, alternatives, whisper: !!later, ms: Math.round(performance.now() - started) },
               projectId,
             )
-            handlers.onFinal(text, alternatives, second)
+            handlers.onFinal(text, alternatives, later)
           },
           onError: (message) => {
             void logEvent('speech', { phase: 'error', message }, projectId)

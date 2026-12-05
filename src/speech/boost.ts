@@ -1,8 +1,9 @@
 /**
  * Whisper en renfort: the browser's recognition shows the words as they come; meanwhile the sound
- * is recorded, and at the end of the phrase Whisper (with a music vocabulary) reads it too. The final
- * phrase then carries both readings: Chrome is better at ordinary words, Whisper at note names
- * (corpus-dictee/README.md). The rest of the app sees a plain SpeechInput.
+ * is recorded, and at the end of the phrase Whisper (with a music vocabulary) reads it too. The
+ * phrase goes at once with Whisper's reading still on its way (`later`): the agent starts on the
+ * browser's reading and checks its draft against Whisper's when it comes. Chrome is better at
+ * ordinary words, Whisper at note names (corpus-dictee/README.md).
  */
 import type { SpeechInput } from './input'
 
@@ -64,7 +65,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-/** Lets the page paint « Whisper relit la dictée… » before the transcription keeps the main thread busy. */
+/** Lets the page paint (the command leaves first) before the transcription keeps the main thread busy. */
 const nextFrame = () =>
   new Promise<void>((resolve) =>
     typeof requestAnimationFrame === 'undefined'
@@ -77,7 +78,7 @@ export function whisperBoost(inner: SpeechInput, options: BoostOptions): SpeechI
   const timeoutMs = options.timeoutMs ?? 20_000
   return {
     start(handlers, startOptions) {
-      // A spoken answer to a question (« la deuxième ») needs no second reading, and no delay.
+      // A spoken answer to a question (« la deuxième ») needs no second reading.
       const transcriber = options.enabled() && !startOptions?.plain ? options.transcriber() : undefined
       if (!transcriber) {
         inner.start(handlers, startOptions)
@@ -93,27 +94,23 @@ export function whisperBoost(inner: SpeechInput, options: BoostOptions): SpeechI
           },
           onError: handlers.onError,
           onEnd: () => {
-            void (async () => {
+            // The phrase goes at once; Whisper's reading follows, for the agent to check its draft.
+            const later = (async () => {
               const sound = await (await take)?.stop().catch(() => undefined)
-              if (!final) {
-                handlers.onEnd()
-                return
+              if (!sound || !final) return undefined
+              await nextFrame()
+              const started = Date.now()
+              try {
+                const text = (await withTimeout(transcriber.transcribe(sound), timeoutMs)).trim() || undefined
+                options.onResult?.({ ms: Date.now() - started, text })
+                return text
+              } catch (error) {
+                options.onResult?.({ ms: Date.now() - started, error: String(error) })
+                return undefined
               }
-              let second: string | undefined
-              if (sound) {
-                handlers.onChecking?.()
-                await nextFrame()
-                const started = Date.now()
-                try {
-                  second = (await withTimeout(transcriber.transcribe(sound), timeoutMs)).trim() || undefined
-                  options.onResult?.({ ms: Date.now() - started, text: second })
-                } catch (error) {
-                  options.onResult?.({ ms: Date.now() - started, error: String(error) })
-                }
-              }
-              handlers.onFinal(final.text, final.alternatives, second)
-              handlers.onEnd()
             })()
+            if (final) handlers.onFinal(final.text, final.alternatives, later)
+            handlers.onEnd()
           },
         },
         startOptions,

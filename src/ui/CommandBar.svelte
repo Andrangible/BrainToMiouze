@@ -107,8 +107,19 @@
 
   /** The text last filled in by the dictation, with its other readings; sent along if unchanged. */
   let dictatedText: (Dictation & { text: string }) | undefined
-  /** Whisper reads the phrase just heard (settings → Whisper en renfort). */
-  let checking = $state(false)
+
+  /**
+   * Whisper's reading of the whole bar in manual mode: its reading of each phrase, or what the browser
+   * heard where Whisper gave nothing. Undefined when no phrase has one coming.
+   */
+  function joinLater(
+    before: Dictation & { text: string },
+    heard: string,
+    later: Promise<string | undefined> | undefined,
+  ): Promise<string | undefined> | undefined {
+    if (!before.later && !later) return undefined
+    return Promise.all([before.later, later]).then(([first, second]) => joined(first ?? before.text, second ?? heard))
+  }
 
   function send(): void {
     cancelAutoSend()
@@ -125,7 +136,7 @@
       dictatedText && dictatedText.text === command
         ? {
             alternatives: dictatedText.alternatives,
-            ...(dictatedText.second ? { second: dictatedText.second } : {}),
+            ...(dictatedText.later ? { later: dictatedText.later } : {}),
           }
         : undefined
     dictatedText = undefined
@@ -172,12 +183,8 @@
           if (relay?.triggers(heard))
             relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
         },
-        onChecking: () => {
-          if (id === dictation && !answering) checking = true
-        },
-        onFinal: (heard, alternatives, second) => {
+        onFinal: (heard, alternatives, later) => {
           clearTimeout(relayTimer)
-          checking = false
           if (relayPhase || id !== dictation) return
           if (!answering && relay?.triggers(heard)) {
             void startRelay(joined(base, heard))
@@ -192,35 +199,27 @@
           // Manual mode: the readings of each phrase follow what is already in the bar.
           const before: Dictation & { text: string } =
             dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
-          // Whisper's reading of the whole bar: its earlier phrases, else what the browser heard for them.
-          const whisper =
-            second !== undefined || before.second !== undefined
-              ? joined(before.second ?? before.text, second ?? heard)
-              : undefined
+          const whisper = joinLater(before, heard, later)
           dictatedText = {
             text,
             alternatives: [
               ...before.alternatives.map((reading) => joined(reading, heard)),
               ...alternatives.map((reading) => joined(base, reading)),
             ],
-            ...(whisper ? { second: whisper } : {}),
+            ...(whisper ? { later: whisper } : {}),
           }
           if (!manual && !busy) {
             sendingSoon = true
             timer = setTimeout(send, autoSendDelay)
           }
         },
-        onEnd: () => {
-          listening = false
-          checking = false
-        },
+        onEnd: () => (listening = false),
         onError: (message) => {
           voiceNotice = message
           listening = false
-          checking = false
         },
       },
-      { plain: answering },
+      { plain: answering, continuous: manual && !answering },
     )
   }
 
@@ -251,7 +250,7 @@
     relayPhase = 'continuing'
     let after = ''
     let afterAlternatives: string[] = []
-    let afterSecond: string | undefined
+    let afterLater: Promise<string | undefined> | undefined
     let finished = false
     const finish = (sendNow: boolean) => {
       if (finished) return
@@ -265,7 +264,9 @@
       dictatedText = {
         text: text.trim(),
         alternatives: afterAlternatives.map((reading) => relayedCommand(before, reading).trim()),
-        ...(afterSecond ? { second: relayedCommand(before, afterSecond).trim() } : {}),
+        ...(afterLater
+          ? { later: afterLater.then((reading) => (reading ? relayedCommand(before, reading).trim() : undefined)) }
+          : {}),
       }
       if (!manual && !busy) send()
     }
@@ -282,11 +283,11 @@
         after = heard
         text = relayedCommand(before, heard)
       },
-      onFinal: (heard, alternatives, second) => {
+      onFinal: (heard, alternatives, later) => {
         clearTimeout(silence)
         after = heard
         afterAlternatives = alternatives
-        afterSecond = second
+        afterLater = later
       },
       onEnd: () => finish(true),
       onError: () => finish(true),
@@ -328,7 +329,7 @@
       {/if}
     </div>
   {/if}
-  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || checking || relayPhase === 'continuing' || (answering && speech)}
+  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || relayPhase === 'continuing' || (answering && speech)}
     <div class="context">
       {#if selection}
         <span class="chip" data-testid="selection">
@@ -343,8 +344,6 @@
             ? 'Continuez la commande, puis « Envoyer ».'
             : 'Continuez la commande… (sinon, elle part telle quelle)'}
         </span>
-      {:else if checking}
-        <span class="hint" role="status" data-testid="whisper-checking">Whisper relit la dictée…</span>
       {:else if sendingSoon}
         <span class="hint" role="status" data-testid="sending-soon">
           Envoi dans un instant : touchez le texte pour le corriger.
@@ -371,10 +370,14 @@
         onclick={toggleMic}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
-          />
+          {#if listening}
+            <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+          {:else}
+            <path
+              fill="currentColor"
+              d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
+            />
+          {/if}
         </svg>
       </button>
     {/if}

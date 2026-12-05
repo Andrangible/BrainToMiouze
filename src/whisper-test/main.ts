@@ -3,7 +3,8 @@
  * dictate or open audio files, and compare with the browser's speech recognition. Not part of the
  * app: it measures whether Whisper is fast and accurate enough on the person's devices.
  */
-import { decodeSpeech, SAMPLE_RATE, useModelsHost } from '../speech/browserWhisper'
+import { useModelsHost } from '../speech/browserWhisper'
+import { decodeSpeech, SAMPLE_RATE } from '../speech/decode'
 import { webSpeechInput } from '../speech/input'
 import { loadWhisper, WHISPER_MODELS, WHISPER_VOCABULARY, type Whisper, type WhisperDevice } from '../speech/whisper'
 

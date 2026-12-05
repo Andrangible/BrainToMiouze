@@ -88,6 +88,27 @@ describe('speech input', () => {
     expect(log).toEqual(["final:family d'écart en noires [fa mi bécarre en noir]", 'end'])
   })
 
+  it('goes on through silences in continuous mode, until stop()', () => {
+    const { scope, instances } = fakeRecognition()
+    const input = webSpeechInput('fr-FR', scope)!
+    const { log, handlers } = recorder()
+    input.start(handlers, { continuous: true })
+    expect(instances[0].continuous).toBe(true)
+    instances[0].hear([['fa mi bécarre', true]])
+    // A silence: Chrome reports no-speech and ends the recognition; a new one picks up the phrase.
+    instances[0].onerror?.({ error: 'no-speech' })
+    instances[0].onend?.()
+    expect(instances).toHaveLength(2)
+    instances[1].hear([['ré en noires|raie en noires', false]])
+    input.stop()
+    expect(log).toEqual([
+      'interim:fa mi bécarre',
+      'interim:fa mi bécarre ré en noires',
+      'final:fa mi bécarre ré en noires [fa mi bécarre raie en noires]',
+      'end',
+    ])
+  })
+
   it('keeps what was heard when listening is stopped before the end of the phrase', () => {
     const { scope, instances } = fakeRecognition()
     const input = webSpeechInput('fr-FR', scope)!

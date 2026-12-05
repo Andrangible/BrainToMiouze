@@ -8,7 +8,7 @@ import { EngineError } from '../engine/ops/errors'
 import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
-import { type Dictation, LANGUAGE_REMINDER, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
+import { type Dictation, LANGUAGE_REMINDER, lateReadingNote, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
 import {
   addUsage,
   type AgentMessage,
@@ -98,8 +98,44 @@ export interface RunCommandOptions {
   signal?: AbortSignal
   /** Called after each tool call, to show progress. */
   onToolCall?: (call: ToolCallLog) => void
+  /** Whisper's reading came after the command left and differs: the model is asked to check its draft. */
+  onLateReading?: (second: string) => void
   /** Called after each request to the model (debug log): what was sent since the previous one, and the answer. */
   onExchange?: (exchange: Exchange) => void
+}
+
+/** How long a finished command waits for Whisper's reading before it is applied without it. */
+const LATE_READING_TIMEOUT_MS = 20_000
+
+/** The value of a promise, or undefined when it fails or takes longer than `ms`. */
+function settle<T>(promise: Promise<T | undefined>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(undefined)
+      },
+    )
+  })
+}
+
+/** Lowercase letters and digits only: punctuation, accents, case and spacing do not count. */
+const normalized = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+
+/** Whisper read something the browser's readings do not already say. */
+function differs(second: string, readings: string[]): boolean {
+  const key = normalized(second)
+  return key.length > 0 && !readings.some((reading) => normalized(reading) === key)
 }
 
 /** One request to the model, for the debug log. The system prompt and the tools never change. */
@@ -289,6 +325,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
 
   let reported = 0
   let reminded = false
+  let corrected = false
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
     const sent = messages.slice(reported)
@@ -317,6 +354,18 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         reminded = true
         messages.push({ role: 'user', text: NO_TOOL_NOTE })
         continue
+      }
+      // Whisper en renfort: the command left with the browser's reading; Whisper's comes now. Nothing is
+      // applied yet, so the model can still correct its draft, in the same command and undo step.
+      if (options.dictated?.later && !corrected && turn < maxTurns) {
+        corrected = true
+        const second = await settle(options.dictated.later, LATE_READING_TIMEOUT_MS)
+        if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
+        if (second && differs(second, [command, ...options.dictated.alternatives])) {
+          options.onLateReading?.(second)
+          messages.push({ role: 'user', text: lateReadingNote(second) })
+          continue
+        }
       }
       return {
         status: 'done',
