@@ -318,6 +318,7 @@ Demandé par André le 4 déc. 2026 : transcrire ce qu'il joue sur un piano num�
   - **jazz** : les croches swinguées s'écrivent droites (rapport de swing estimé, de 1:1 à 3:1, donné dans le résumé) ; accords et anticipations simplifiés ;
   - d'autres plus tard si l'usage le demande.
 - Partage entre les mains : déterministe, dans le moteur (séparation des voix, registre, écart de la main), jamais par le LLM ; l'agent peut demander « tout à la main droite ».
+- **Questions d'éclaircissement du modèle** (demandé par André le 5 déc. 2026, pour tout le jalon, pas seulement le MIDI) : quand une information nécessaire manque ou reste ambiguë, l'agent pose une question courte par `ask_user` au lieu de deviner. Exemple : « la do mi en croches, mesure 2 » dans une partition à plusieurs portées, sans sélection → « Quel instrument ? » avec les portées en choix (réponse parlée possible). Cela assouplit la règle actuelle (« un défaut sensé plutôt qu'une question ») : à préciser dans le prompt système, avec la limite entre ce qui se devine sans risque (octave, triolets de croches, position après la dernière mesure) et ce qui se demande (portée visée absente quand plusieurs conviennent, prise à placer sans destination, plage ou mains incertaines). Une seule question à la fois, et seulement quand l'erreur coûterait plus qu'une réponse ; ajouter des entrées au corpus pour les deux cas (question attendue, défaut attendu).
 
 **Projets open source à étudier**
 
@@ -345,6 +346,7 @@ Licences relevées le 4 déc. 2026 sur les pages des dépôts. MIT ou Apache 2.0
 4. Séparation des voix et des mains ; accords arpégés, pédale, petits décalages.
 5. Type de saisie jazz (swing écrit droit).
 6. Corpus MIDI (vraies prises d'André dans `corpus-midi/`), mesuré avec une métrique type MV2H.
+7. Questions d'éclaircissement : règle du prompt, entrées du corpus (« la do mi en croches, mesure 2 » sans portée → question ; « violoncelles : la do mi » → pas de question).
 
 ## Commandes de test
 
@@ -413,7 +415,7 @@ Quatre jalons mènent au MVP ; chacun se valide par un test concret avant de pas
 | 3 · Outils complets | Les 12 outils, validation, annuler, surlignage. Résumé des valeurs par défaut choisies. Piano à deux portées | Les 21 commandes du corpus réussies, MusicXML ouvert dans MuseScore |
 | 4 · Voix, écoute et téléphone | Micro (Web Speech API) et réponse parlée en option. Lecteur SoundFont, export pour MuseScore. PWA installable, interface tactile | MVP terminé : dicter, écouter, exporter, aussi sur téléphone |
 | 5 · Entrée audio | Micro, transcription Basic Pitch et détection d'attaques, captures dans le moteur, `insert_capture`, `apply_rhythm` et `record_audio` (la commande d'abord, puis la musique) | Corpus audio réussi : mélodie chantée transcrite en croches, rythme tapé appliqué à une sélection, motif joué après la commande |
-| 6 · Entrée MIDI | Piano MIDI (Web MIDI, fichiers `.mid`) → captures ; plusieurs voix par portée ; tempo suivi malgré le rubato ; séparation des voix et des mains ; types de saisie classique (défaut) et jazz | Prises de piano d'André (corpus MIDI) rendues en partitions propres et justes, mesurées par une métrique type MV2H |
+| 6 · Entrée MIDI | Piano MIDI (Web MIDI, fichiers `.mid`) → captures ; plusieurs voix par portée ; tempo suivi malgré le rubato ; séparation des voix et des mains ; types de saisie classique (défaut) et jazz ; questions d'éclaircissement du modèle quand une information manque (« quel instrument ? ») | Prises de piano d'André (corpus MIDI) rendues en partitions propres et justes, mesurées par une métrique type MV2H |
 | Après le MVP | Stylet : sélection, puis écriture manuscrite. Partage : dépôt public, clé d'API par utilisateur | — |
 
 Le jalon 1 ne contient aucune IA : il vérifie que la chaîne modèle, rendu, export fonctionne avant d'y brancher l'agent.
