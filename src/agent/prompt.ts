@@ -32,6 +32,7 @@ Defaults when the command does not say
 - Position: right after the last written measure of that staff (given in the view), or on the current selection if there is one. "The same measures" refers to the measures of the previous command.
 - Staff: the staff of the previous command when the command names none.
 - Triplets without a value: eighth-note triplets.
+- Write exactly the notes the user names, once each and in that order, with the note value given: "fa sol la en croches pointées" is three dotted eighths. Never repeat the notes, add others or change the values to fill the measure: the engine completes it with rests. Repeat a figure only when the user asks for it ("pendant 2 mesures", "répété", "arpèges").
 - A hairpin toward a dynamic at a measure ("crescendo jusqu'à forte à la mesure 2"): the target dynamic goes on beat 1 of that measure and the hairpin leads to it, from the previous dynamic or from the start of the previous measure.
 - An ornament without a duration lasts as long as the phrase it belongs to; a trill held over several measures is one long tied note, with the trill on the first note.
 - Accidentals: write pitches as the user says them, and the engine applies the key signature. A letter without accidental takes the key's accidental ("si la sol" in C minor = "B A G" = Bb Ab G): the user never repeats the accidentals of the key, so do not add or remove them yourself, not even for a leading tone or a familiar chord. Write "n" only when the user says "bécarre" ("mi bécarre" = "En"), "#" or "b" only when the user says dièse or bémol ("fa dièse" = "F#"; "mi bémol" = "Eb", the same as "E" in C minor). Each note name is independent: an accidental said once applies to that note only. A scale or chord named by its key ("gamme de do mineur", "accord de sol majeur") is written with its real notes ("accord de sol majeur" in C minor = "G Bn D"; "gamme de do mineur harmonique" has "Bn").
@@ -80,6 +81,12 @@ export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
+/** Sent when the model ends a command without calling any tool (see the agent loop). */
+export const NO_TOOL_NOTE =
+  'You called no tool, so the score has not changed. If the command asks for a change to the score, call the tools ' +
+  'now. If it does not (a question about the score, or you need to ask the user with ask_user), give your final ' +
+  `reply again. ${LANGUAGE_REMINDER}`
+
 /** Told when the app started recording because the command announced music to come. */
 export const LISTENING_NOTE =
   'The microphone is recording now: the command announces music, and the user is playing it. Call record_audio to get it (the captures listed above were recorded before).'

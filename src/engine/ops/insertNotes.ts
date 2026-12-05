@@ -1,7 +1,7 @@
 import { dottedLength } from '../model/duration'
 import { add, compare, equals, type Fraction, frac, mul, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
-import { midiNumber, samePitch } from '../model/pitch'
+import { formatPitchInKey, midiNumber, samePitch } from '../model/pitch'
 import type { Event, NoteEvent, NoteValue, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { centerMidi, rangeWarnings, resolveAscending, resolvePitch } from './pitches'
@@ -147,6 +147,17 @@ export function changedIdsOf(events: Event[]): string[] {
   return events.flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id]))
 }
 
+/** A note that only continues the previous one (tied, same pitches): not a new note for the summary. */
+function isTiedFrom(previous: Event, event: Event): boolean {
+  return (
+    previous.kind === 'note' &&
+    event.kind === 'note' &&
+    previous.heads.every((head) => head.tieToNext) &&
+    previous.heads.length === event.heads.length &&
+    previous.heads.every((head, i) => samePitch(head.pitch, event.heads[i].pitch))
+  )
+}
+
 /** Writes notes on a staff from a measure and beat, overwriting what was there. */
 export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const staff = findStaff(score, params.staff)
@@ -156,10 +167,19 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const events = buildEvents(score, staff, params.notes, where)
   const { placed, lastMeasure } = writeEvents(score, staff, index, offset, events)
   extendTrillLines(staff, placed)
-  const notes = placed.filter((event) => event.kind === 'note').length
+  const notes = placed.filter((event): event is NoteEvent => event.kind === 'note')
+  // The pitches as written, accidentals explicit: the model's summary names the notes actually written
+  // (a "la" said in C minor is Ab), not the names it sent.
+  const fifths = score.measures[index].key.fifths
+  const pitches = notes
+    .filter((event, i) => !(i > 0 && isTiedFrom(notes[i - 1], event)))
+    .map((event) => event.heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+'))
+  const shown = pitches.length > 16 ? `${pitches.slice(0, 16).join(' ')} …` : pitches.join(' ')
   return {
     changedIds: changedIdsOf(placed),
     warnings: rangeWarnings(staff, placed),
-    summary: `Wrote ${notes} note(s) on ${staff.id} "${staff.name}", measures ${index + 1}–${lastMeasure + 1}`,
+    summary:
+      `Wrote ${notes.length} note(s) on ${staff.id} "${staff.name}", measures ${index + 1}–${lastMeasure + 1}` +
+      (shown ? `: ${shown}` : ''),
   }
 }

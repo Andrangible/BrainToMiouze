@@ -8,7 +8,7 @@ import { EngineError } from '../engine/ops/errors'
 import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
-import { SYSTEM_PROMPT, userMessage } from './prompt'
+import { LANGUAGE_REMINDER, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
 import {
   addUsage,
   type AgentMessage,
@@ -197,8 +197,9 @@ async function ask(call: ToolCall, options: RunCommandOptions, questions: AskedQ
   const content =
     answer === undefined
       ? 'No answer: the user cannot answer now. Do not change the score further for this question; finish with a ' +
-        'short message that asks the question or presents your proposal explicitly as a proposal.'
-      : `The user answered: "${answer}"`
+        'short message that asks the question or presents your proposal explicitly as a proposal. ' +
+        LANGUAGE_REMINDER
+      : `The user answered: "${answer}". ${LANGUAGE_REMINDER}`
   return { callId: call.id, name: call.name, content, isError: false }
 }
 
@@ -287,6 +288,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   })
 
   let reported = 0
+  let reminded = false
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
     const sent = messages.slice(reported)
@@ -309,6 +311,13 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     if (response.toolCalls.length === 0) {
       if (response.stopReason === 'max_tokens')
         return failed('truncated', 'La réponse du modèle a été tronquée (limite de longueur).', turn)
+      // Haiku once described a trill it had not written: an answer without any tool call gets one
+      // reminder that nothing changed, then the model either calls the tools or answers again.
+      if (calls.length === 0 && !reminded && turn < maxTurns) {
+        reminded = true
+        messages.push({ role: 'user', text: NO_TOOL_NOTE })
+        continue
+      }
       return {
         status: 'done',
         score: draft,

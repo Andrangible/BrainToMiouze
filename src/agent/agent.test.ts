@@ -4,7 +4,7 @@ import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
 import { cleanSummary, runCommand } from './agent'
-import { commandOf, userMessage } from './prompt'
+import { commandOf, NO_TOOL_NOTE, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
 
@@ -185,7 +185,27 @@ describe('runCommand', () => {
     expect(asked).toEqual([['Quel style ?', 'Valse', 'Marche']])
     expect(outcome).toMatchObject({ status: 'done', questions: [{ question: 'Quel style ?', answer: 'Valse' }] })
     const toolMessage = provider.requests[1].messages.at(-1)
-    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toBe('The user answered: "Valse"')
+    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toMatch(
+      /^The user answered: "Valse"\. Write your final summary/,
+    )
+  })
+
+  it('reminds the model once when it answers without calling any tool', async () => {
+    // Haiku once said it had written a trill without calling any tool.
+    const provider = new ScriptedProvider([
+      { text: 'J’ai écrit la trille.' },
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'Trille écrite.' },
+    ])
+    const outcome = await runCommand({ score: scoreWithFlute(), command: 'Trille sur sol', provider })
+    expect(provider.requests[1].messages.at(-1)).toMatchObject({ role: 'user', text: NO_TOOL_NOTE })
+    expect(outcome).toMatchObject({ status: 'done', changed: true, summary: 'Trille écrite.' })
+
+    // A command that needs no tool: answered again, and the second answer ends it.
+    const quiet = new ScriptedProvider([{ text: 'Il y a un sol.' }, { text: 'La mesure 1 contient un sol.' }])
+    const answered = await runCommand({ score: scoreWithFlute(), command: 'Qu’y a-t-il mesure 1 ?', provider: quiet })
+    expect(quiet.requests).toHaveLength(2)
+    expect(answered).toMatchObject({ status: 'done', changed: false, summary: 'La mesure 1 contient un sol.' })
   })
 
   it('tells the model when nobody can answer, and checks the choices', async () => {
