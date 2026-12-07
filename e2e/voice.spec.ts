@@ -90,13 +90,19 @@ test('manual mode: dictated phrases add up in the bar until « Envoyer », and t
 
   const command = CORPUS[0].command
   const cut = command.indexOf(' ', command.length / 2)
+  // The dictation goes on through the silence that follows the phrase, until « Stop ».
+  const stop = page.getByRole('button', { name: 'Arrêter la dictée' })
   await say(page, command.slice(0, cut))
   await expect(input(page)).toHaveValue(command.slice(0, cut))
-  await expect(page.getByTestId('sending-soon')).toHaveCount(0)
   await page.waitForTimeout(2000)
+  await expect(stop).toBeVisible()
+  await stop.click()
+  await expect(mic(page)).toBeVisible()
+  await expect(page.getByTestId('sending-soon')).toHaveCount(0)
   await expect(items(page)).toHaveCount(0)
   await say(page, command.slice(cut + 1))
   await expect(input(page)).toHaveValue(command)
+  await stop.click()
   await page.waitForTimeout(2000)
   await expect(items(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Envoyer' }).click()

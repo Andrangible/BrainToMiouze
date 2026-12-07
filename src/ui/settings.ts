@@ -15,6 +15,10 @@ export interface StoredSettings {
   debug?: DebugSettings
 }
 
+/** Whisper en renfort: off, its model loading (downloaded the first time), ready, or failed. */
+export type WhisperState =
+  { phase: 'off' | 'ready' } | { phase: 'loading'; percent: number } | { phase: 'error'; message: string }
+
 /** Debug data for the export (settings → « Débogage »). */
 export interface DebugSettings {
   /** Record the sound of each dictated command, in parallel with the browser's recognition. */
@@ -86,6 +90,8 @@ export function recordingSettings(stored: StoredSettings): RecordingSettings {
 export interface VoiceSettings {
   /** Read the agent's summaries and questions aloud. */
   speakReplies: boolean
+  /** Whisper en renfort: Whisper also reads each dictated phrase, and the agent gets both readings. */
+  whisperBoost?: boolean
   /** Replaced by `sendMode` (false: manual); only read from older settings. */
   autoSend?: boolean
 }

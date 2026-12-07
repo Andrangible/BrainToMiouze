@@ -40,6 +40,12 @@ export function referenceProvider(
     const firstUser = [...request.messages].reverse().find((message) => message.role === 'user')
     const reference = firstUser?.role === 'user' ? lookup(commandOf(firstUser.text)) : undefined
     if (last.role === 'tool') return { text: reference?.summary ?? 'Fait.' }
+    // A note after the model's draft (Whisper's late reading, the no-tool reminder): the draft stands.
+    const current = request.messages.findLastIndex(
+      (message) => message.role === 'user' && message.text.startsWith('Current score:'),
+    )
+    if (request.messages.slice(current + 1).some((message) => message.role === 'assistant'))
+      return { text: reference?.summary ?? 'Je ne sais pas faire cela pour le moment.' }
     return reference ? { toolCalls: reference.toolCalls } : { text: 'Je ne sais pas faire cela pour le moment.' }
   })
 }

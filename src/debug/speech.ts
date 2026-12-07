@@ -52,59 +52,66 @@ export function debugSpeechInput(inner: SpeechInput, options: DebugSpeechOptions
       ? (constraints: MediaStreamConstraints) => navigator.mediaDevices.getUserMedia(constraints)
       : undefined)
   return {
-    start(handlers) {
+    start(handlers, startOptions) {
       const projectId = options.projectId()
       const started = performance.now()
       let interim = ''
       let interims = 0
+      /** The interim texts, in order (repeats skipped): shows words the recognizer dropped or rewrote. */
+      const trail: string[] = []
       let final: { text: string; alternatives: string[] } | undefined
       void logEvent('speech', { phase: 'start' }, projectId)
       const take = options.keepAudio() ? recordInParallel(getUserMedia) : undefined
-      inner.start({
-        onInterim: (text) => {
-          interim = text
-          interims++
-          handlers.onInterim(text)
+      inner.start(
+        {
+          onInterim: (text) => {
+            interim = text
+            interims++
+            if (trail.at(-1) !== text && trail.length < 80) trail.push(text)
+            handlers.onInterim(text)
+          },
+          onFinal: (text, alternatives, later) => {
+            final = { text, alternatives }
+            void logEvent(
+              'speech',
+              { phase: 'final', text, alternatives, whisper: !!later, ms: Math.round(performance.now() - started) },
+              projectId,
+            )
+            handlers.onFinal(text, alternatives, later)
+          },
+          onError: (message) => {
+            void logEvent('speech', { phase: 'error', message }, projectId)
+            handlers.onError(message)
+          },
+          onEnd: () => {
+            void logEvent(
+              'speech',
+              {
+                phase: 'end',
+                interims,
+                lastInterim: interim,
+                trail,
+                final: !!final,
+                ms: Math.round(performance.now() - started),
+              },
+              projectId,
+            )
+            handlers.onEnd()
+            void take?.then(async (recording) => {
+              const sound = await recording?.stop()
+              if (sound)
+                await saveDictation({
+                  at: new Date().toISOString(),
+                  projectId,
+                  text: final?.text ?? interim,
+                  alternatives: final?.alternatives ?? [],
+                  ...sound,
+                })
+            })
+          },
         },
-        onFinal: (text, alternatives) => {
-          final = { text, alternatives }
-          void logEvent(
-            'speech',
-            { phase: 'final', text, alternatives, ms: Math.round(performance.now() - started) },
-            projectId,
-          )
-          handlers.onFinal(text, alternatives)
-        },
-        onError: (message) => {
-          void logEvent('speech', { phase: 'error', message }, projectId)
-          handlers.onError(message)
-        },
-        onEnd: () => {
-          void logEvent(
-            'speech',
-            {
-              phase: 'end',
-              interims,
-              lastInterim: interim,
-              final: !!final,
-              ms: Math.round(performance.now() - started),
-            },
-            projectId,
-          )
-          handlers.onEnd()
-          void take?.then(async (recording) => {
-            const sound = await recording?.stop()
-            if (sound)
-              await saveDictation({
-                at: new Date().toISOString(),
-                projectId,
-                text: final?.text ?? interim,
-                alternatives: final?.alternatives ?? [],
-                ...sound,
-              })
-          })
-        },
-      })
+        startOptions,
+      )
     },
     stop() {
       inner.stop()

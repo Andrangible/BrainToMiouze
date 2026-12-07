@@ -10,6 +10,7 @@
     sendMode,
     settingsFor,
     type StoredSettings,
+    type WhisperState,
   } from './settings'
 
   interface Props {
@@ -23,6 +24,8 @@
     onSave: (stored: StoredSettings) => void
     onClose: () => void
     /** Builds and saves the debug .zip; resolves with a message for the person. */
+    /** Whisper en renfort: where its model is. */
+    whisperState?: WhisperState
     onExportDebug?: () => Promise<string>
     onClearDebug?: () => Promise<void>
   }
@@ -37,6 +40,7 @@
     onClose,
     onExportDebug,
     onClearDebug,
+    whisperState = { phase: 'off' },
   }: Props = $props()
   let debugNotice = $state<string | undefined>()
   let debugBusy = $state(false)
@@ -235,6 +239,26 @@
         <input type="checkbox" bind:checked={draft.voice.speakReplies} disabled={!speechOutput} />
         Lire à voix haute les réponses et les questions de l’agent
       </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.voice.whisperBoost} disabled={!speechInput} />
+        Whisper en renfort : relire chaque dictée avec Whisper, qui entend mieux les noms de notes
+      </label>
+      <p class="help">
+        La commande part tout de suite avec la dictée du navigateur ; Whisper la relit en même temps, dans ce navigateur
+        (rien n’est envoyé), et l’agent corrige avant d’appliquer si Whisper a entendu autre chose. Compter quelques
+        secondes de plus par commande : environ 4 s de relecture sur un ordinateur récent, bien plus sur une tablette.
+        Le modèle (environ 250 Mo) se télécharge une fois.
+        {#if whisperState.phase === 'loading'}
+          <span data-testid="whisper-state">Téléchargement du modèle : {whisperState.percent} %.</span>
+        {:else if whisperState.phase === 'ready'}
+          <span data-testid="whisper-state">Modèle prêt.</span>
+          {#if !globalThis.crossOriginIsolated}
+            <span>Whisper n’utilise qu’un cœur du processeur : rechargez la page pour qu’il aille plus vite.</span>
+          {/if}
+        {:else if whisperState.phase === 'error'}
+          <span class="error" data-testid="whisper-state">Whisper n’a pas pu se charger : {whisperState.message}</span>
+        {/if}
+      </p>
     {/if}
 
     <h3>Enregistrement de musique</h3>

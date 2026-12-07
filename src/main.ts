@@ -5,7 +5,14 @@ import { captureErrors, logEvent } from './debug/store'
 
 // Debug log (settings → Débogage): errors of the page, and each start of the app with its version.
 captureErrors()
-void logEvent('app', { ...__APP_BUILD__, url: location.href.split('?')[0], userAgent: navigator.userAgent })
+void logEvent('app', {
+  ...__APP_BUILD__,
+  url: location.href.split('?')[0],
+  userAgent: navigator.userAgent,
+  // Whisper en renfort runs on every core only in an isolated page (served by the service worker).
+  crossOriginIsolated: globalThis.crossOriginIsolated === true,
+  cores: navigator.hardwareConcurrency,
+})
 
 const app = mount(App, { target: document.getElementById('app')! })
 

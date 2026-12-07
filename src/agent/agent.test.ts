@@ -3,8 +3,8 @@ import { createEmptyScore } from '../engine/empty'
 import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
-import { cleanSummary, runCommand } from './agent'
-import { commandOf, userMessage } from './prompt'
+import { cleanSummary, readingKey, runCommand } from './agent'
+import { commandOf, lateReadingNote, NO_TOOL_NOTE, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
 
@@ -185,7 +185,70 @@ describe('runCommand', () => {
     expect(asked).toEqual([['Quel style ?', 'Valse', 'Marche']])
     expect(outcome).toMatchObject({ status: 'done', questions: [{ question: 'Quel style ?', answer: 'Valse' }] })
     const toolMessage = provider.requests[1].messages.at(-1)
-    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toBe('The user answered: "Valse"')
+    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toMatch(
+      /^The user answered: "Valse"\. Write your final summary/,
+    )
+  })
+
+  it('checks its draft against Whisper’s reading when it comes, before anything is applied', async () => {
+    // Whisper en renfort: the command left with Chrome's reading; Whisper heard the notes better.
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'J’ai écrit fa.' },
+      { toolCalls: [{ name: 'insert_notes', input: { ...wholeNote, notes: [{ pitch: 'En5', duration: 'whole' }] } }] },
+      { text: 'Compris : mi bécarre.' },
+    ])
+    const outcome = await runCommand({
+      score: scoreWithFlute(),
+      command: 'famille bécarre en ronde',
+      provider,
+      dictated: { alternatives: [], later: Promise.resolve('Mi bécarre en ronde.') },
+    })
+    expect(provider.requests).toHaveLength(4)
+    expect(provider.requests[2].messages.at(-1)).toMatchObject({
+      role: 'user',
+      text: lateReadingNote('Mi bécarre en ronde.'),
+    })
+    expect(outcome).toMatchObject({ status: 'done', summary: 'Compris : mi bécarre.' })
+    expect(outcome.calls).toHaveLength(2)
+
+    // Whisper heard the same words (punctuation and case aside), nothing, or failed: no extra request.
+    for (const later of [
+      Promise.resolve('Famille, bécarre en ronde !'),
+      Promise.resolve(undefined),
+      Promise.reject(new Error('x')),
+    ]) {
+      const same = new ScriptedProvider([
+        { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+        { text: 'Fait.' },
+      ])
+      const done = await runCommand({
+        score: scoreWithFlute(),
+        command: 'famille bécarre en ronde',
+        provider: same,
+        dictated: { alternatives: [], later },
+      })
+      expect(same.requests).toHaveLength(2)
+      expect(done).toMatchObject({ status: 'done', summary: 'Fait.' })
+    }
+  })
+
+  it('reminds the model once when it answers without calling any tool', async () => {
+    // Haiku once said it had written a trill without calling any tool.
+    const provider = new ScriptedProvider([
+      { text: 'J’ai écrit la trille.' },
+      { toolCalls: [{ name: 'insert_notes', input: wholeNote }] },
+      { text: 'Trille écrite.' },
+    ])
+    const outcome = await runCommand({ score: scoreWithFlute(), command: 'Trille sur sol', provider })
+    expect(provider.requests[1].messages.at(-1)).toMatchObject({ role: 'user', text: NO_TOOL_NOTE })
+    expect(outcome).toMatchObject({ status: 'done', changed: true, summary: 'Trille écrite.' })
+
+    // A command that needs no tool: answered again, and the second answer ends it.
+    const quiet = new ScriptedProvider([{ text: 'Il y a un sol.' }, { text: 'La mesure 1 contient un sol.' }])
+    const answered = await runCommand({ score: scoreWithFlute(), command: 'Qu’y a-t-il mesure 1 ?', provider: quiet })
+    expect(quiet.requests).toHaveLength(2)
+    expect(answered).toMatchObject({ status: 'done', changed: false, summary: 'La mesure 1 contient un sol.' })
   })
 
   it('tells the model when nobody can answer, and checks the choices', async () => {
@@ -328,5 +391,26 @@ describe('user message', () => {
     const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
     expect(plain).toContain('This command was dictated')
     expect(plain).not.toContain('Other readings')
+  })
+})
+
+describe('readingKey', () => {
+  const k = readingKey
+  it('ignores what recognizers change without changing the command', () => {
+    expect(k('Violoncelles, do, ré, mi, bémol, fa, sol, double croche, mesure 3.')).toBe(
+      k('violoncelle do ré mi bémol fa sol en double croche mesure 3'),
+    )
+    expect(k('Rébémol, mi bécarre, fa dièse, sol, en croche pointée.')).toBe(
+      k('ré bémol mi bécarre fa dièse sol en croche pointée'),
+    )
+    expect(k('trille de flûte sol fa dièse pendant 2 mesures')).toBe(
+      k('trille de flûte sol fa dièse pendant deux mesures'),
+    )
+    expect(k('une mesure')).toBe(k('1 mesure'))
+  })
+  it('keeps note names, even short ones', () => {
+    expect(k('fa mi bécarre ré')).not.toBe(k('famille Baker riz'))
+    expect(k('la do mi')).not.toBe(k('do mi'))
+    expect(k('si la sol')).not.toBe(k('la sol'))
   })
 })

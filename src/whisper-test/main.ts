@@ -3,18 +3,14 @@
  * dictate or open audio files, and compare with the browser's speech recognition. Not part of the
  * app: it measures whether Whisper is fast and accurate enough on the person's devices.
  */
-import { env } from '@huggingface/transformers'
-// ONNX Runtime's WebAssembly files come from the app itself, not from a CDN (fixed version, no third party).
-import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url'
-import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
+import { useModelsHost } from '../speech/browserWhisper'
+import { decodeSpeech, SAMPLE_RATE } from '../speech/decode'
 import { webSpeechInput } from '../speech/input'
 import { loadWhisper, WHISPER_MODELS, WHISPER_VOCABULARY, type Whisper, type WhisperDevice } from '../speech/whisper'
 
-env.allowLocalModels = false
-if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 // ?models=<url>: another host for the model files, laid out like Hugging Face (tests, mirrors).
 const modelsHost = new URLSearchParams(location.search).get('models')
-if (modelsHost) env.remoteHost = modelsHost.endsWith('/') ? modelsHost : `${modelsHost}/`
+if (modelsHost) useModelsHost(modelsHost)
 
 const PHRASES = [
   'fa mi bécarre ré en noires mesure 3',
@@ -31,7 +27,6 @@ const PHRASES = [
   'ré bémol mi bécarre fa dièse sol en croches pointées',
 ]
 const MAX_SECONDS = 30
-const SAMPLE_RATE = 16000
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const modelSelect = $<HTMLSelectElement>('model')
@@ -171,23 +166,6 @@ async function load(): Promise<void> {
   }
 }
 
-/** Mono 16 kHz samples from any audio the browser can decode (recording, m4a, wav…). */
-async function decode(data: ArrayBuffer): Promise<Float32Array> {
-  const context = new AudioContext()
-  try {
-    const buffer = await context.decodeAudioData(data)
-    const offline = new OfflineAudioContext(1, Math.ceil(buffer.duration * SAMPLE_RATE), SAMPLE_RATE)
-    const source = offline.createBufferSource()
-    source.buffer = buffer
-    source.connect(offline.destination)
-    source.start()
-    const rendered = await offline.startRendering()
-    return rendered.getChannelData(0).slice(0, MAX_SECONDS * SAMPLE_RATE)
-  } finally {
-    void context.close()
-  }
-}
-
 async function transcribe(source: string, audio: Float32Array, browser?: Promise<string | undefined>): Promise<void> {
   const row: Row = { source, seconds: audio.length / SAMPLE_RATE }
   rows.push(row)
@@ -271,7 +249,7 @@ async function record(): Promise<void> {
   await stopped
   updateButtons()
   try {
-    const audio = await decode(await new Blob(chunks, { type: recorder.mimeType }).arrayBuffer())
+    const audio = await decodeSpeech(await new Blob(chunks, { type: recorder.mimeType }).arrayBuffer())
     await transcribe(`Dictée ${rows.length + 1}`, audio, browser)
     setStatus('Prêt pour la phrase suivante.')
   } catch (error) {
@@ -288,7 +266,7 @@ async function transcribeFiles(): Promise<void> {
   busy = true
   updateButtons()
   try {
-    for (const file of files) await transcribe(file.name, await decode(await file.arrayBuffer()))
+    for (const file of files) await transcribe(file.name, await decodeSpeech(await file.arrayBuffer()))
     setStatus(`${files.length} fichier(s) transcrit(s).`)
   } catch (error) {
     setStatus(`Échec : ${error instanceof Error ? error.message : String(error)}`, true)

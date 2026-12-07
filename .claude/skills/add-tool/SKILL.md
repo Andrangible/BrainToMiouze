@@ -85,4 +85,4 @@ Run the Playwright tests touched by the change (`npx playwright test e2e/agent.s
 
 ## 7. Documentation
 
-Update CLAUDE.md (in French): the tool tables (« Outils du MVP » or the audio tools), the strict list, the arborescence if a file was added, and « Limites connues » if the tool lifts or adds a limit.
+Update CLAUDE.md (in French): the tool tables (« Outils du MVP » or the audio tools), the strict list, the arborescence if a file was added, and « Limites connues » if the tool lifts or adds a limit. Add an entry for the work to `docs/journal.md`.

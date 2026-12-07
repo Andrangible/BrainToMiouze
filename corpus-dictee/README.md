@@ -49,3 +49,31 @@ Les poids n'ont pas pu venir de Hugging Face (réseau du conteneur) : ils vienne
 indépendantes de Whisper small CTranslate2 int8, identiques octet pour octet (`model.bin` sha256 `ca732cb1…`).
 Reste à comparer avec ce que Chrome écrit pour ces mêmes commandes, et à mesurer Whisper dans le navigateur du
 téléphone (transformers.js, WebGPU ou WASM), dont la vitesse n'a rien à voir avec ce processeur.
+
+## Whisper dans le navigateur, sur les appareils d'André (5 déc. 2026)
+
+Page `whisper-test.html`, Whisper small avec le vocabulaire générique.
+
+| Appareil                         | Calcul               | Temps par phrase | Remarque                                                  |
+| -------------------------------- | -------------------- | ---------------- | --------------------------------------------------------- |
+| Surface Pro (Snapdragon), Chrome | WebAssembly, 8 cœurs | 3,7 à 4,4 s      | WebGPU « non disponible »                                 |
+| Surface Pro, Edge                | WebAssembly          | 4 à 8 s          | premier chargement 105 s (téléchargement)                 |
+| Galaxy Tab (Adreno 7xx), Chrome  | WebAssembly          | 8,5 à 9,9 s      | WebGPU : « Device is lost » au chargement                 |
+| Lenovo T15p (Intel), Chrome      | WebGPU               | 3,1 à 3,7 s      | nouvelles prises, comparées à la reconnaissance de Chrome |
+
+Mêmes transcriptions sur tous les appareils pour les mêmes fichiers. Le modèle du navigateur
+(`onnx-community/whisper-small`) écrit « v » pour « ré » dans la prise 02, que la version de faster-whisper lisait bien.
+
+**Chrome et Whisper ne se trompent pas sur les mêmes mots** (nouvelles prises, Lenovo) : Chrome rate les suites de notes
+(« famille Baker » pour fa mi bécarre, « réveille-moi à 8 h » pour ré bémol mi bécarre, « dosset » pour do 7) mais lit bien
+les mots ordinaires (« Do mineur », « mets ça en staccato », « triolet ») ; Whisper avec vocabulaire lit toutes les notes et
+altérations mais rate des mots ordinaires (« domineurs », « Messeur en staccato », « entre yolets »). Les deux écrivent
+« tri » ou « prix » pour trille.
+
+**Les deux lectures données ensemble au modèle** (Haiku 5.5, partition de test, 7 commandes avec des notes, un passage) :
+
+| Lectures données                                                                                                                                                         | Notes justes                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| Chrome et ses autres lectures                                                                                                                                            | 5 sur 7 (n° 1 et 12 ratés)        |
+| Chrome, plus Whisper mêlé aux autres lectures                                                                                                                            | 5 sur 7 : Whisper ignoré au n° 12 |
+| Chrome, plus Whisper présenté comme une seconde reconnaissance « plus fiable pour les noms de notes, les altérations et les valeurs ; la première pour les autres mots » | 7 sur 7                           |

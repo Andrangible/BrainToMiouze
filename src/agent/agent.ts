@@ -8,7 +8,7 @@ import { EngineError } from '../engine/ops/errors'
 import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
-import { SYSTEM_PROMPT, userMessage } from './prompt'
+import { type Dictation, LANGUAGE_REMINDER, lateReadingNote, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
 import {
   addUsage,
   type AgentMessage,
@@ -91,15 +91,82 @@ export interface RunCommandOptions {
   /** The app is already recording, because the command announced music (said to the model). */
   listening?: boolean | 'played'
   /** The command was dictated, with the recognizer's other readings (said to the model). */
-  dictated?: { alternatives: string[] }
+  dictated?: Dictation
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
   signal?: AbortSignal
   /** Called after each tool call, to show progress. */
   onToolCall?: (call: ToolCallLog) => void
+  /** Whisper's reading came after the command left and differs: the model is asked to check its draft. */
+  onLateReading?: (second: string) => void
   /** Called after each request to the model (debug log): what was sent since the previous one, and the answer. */
   onExchange?: (exchange: Exchange) => void
+}
+
+/** How long a finished command waits for Whisper's reading before it is applied without it. */
+const LATE_READING_TIMEOUT_MS = 20_000
+
+/** The value of a promise, or undefined when it fails or takes longer than `ms`. */
+function settle<T>(promise: Promise<T | undefined>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(undefined)
+      },
+    )
+  })
+}
+
+/** Little words recognizers add or drop without changing the command (never a note name: « la », « si »). */
+const FILLER = new Set(['en', 'de', 'des', 'du', 'd', 'l', 'le', 'les', 'un', 'une', 'au', 'aux', 'a', 'et', 'puis'])
+const NUMBERS: Record<string, string> = {
+  un: '1',
+  une: '1',
+  deux: '2',
+  trois: '3',
+  quatre: '4',
+  cinq: '5',
+  six: '6',
+  sept: '7',
+  huit: '8',
+  neuf: '9',
+  dix: '10',
+  onze: '11',
+  douze: '12',
+}
+
+/**
+ * What a reading says, for comparing two readings: case, accents, punctuation, spacing, plurals,
+ * numbers in words and little words do not count (« Violoncelles, do, ré » = « violoncelle do ré »).
+ */
+export function readingKey(text: string): string {
+  const words = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+  return words
+    .map((word, index) => {
+      // « un » and « une » are numbers before « mesure(s) » or a value, otherwise articles.
+      if (word in NUMBERS && !(FILLER.has(word) && !/^mesure/.test(words[index + 1] ?? ''))) return NUMBERS[word]
+      if (FILLER.has(word)) return ''
+      return word.length > 3 ? word.replace(/[sx]$/, '') : word
+    })
+    .join('')
+}
+
+/** Whisper read something the browser's readings do not already say. */
+function differs(second: string, readings: string[]): boolean {
+  const key = readingKey(second)
+  return key.length > 0 && !readings.some((reading) => readingKey(reading) === key)
 }
 
 /** One request to the model, for the debug log. The system prompt and the tools never change. */
@@ -197,8 +264,9 @@ async function ask(call: ToolCall, options: RunCommandOptions, questions: AskedQ
   const content =
     answer === undefined
       ? 'No answer: the user cannot answer now. Do not change the score further for this question; finish with a ' +
-        'short message that asks the question or presents your proposal explicitly as a proposal.'
-      : `The user answered: "${answer}"`
+        'short message that asks the question or presents your proposal explicitly as a proposal. ' +
+        LANGUAGE_REMINDER
+      : `The user answered: "${answer}". ${LANGUAGE_REMINDER}`
   return { callId: call.id, name: call.name, content, isError: false }
 }
 
@@ -287,6 +355,8 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   })
 
   let reported = 0
+  let reminded = false
+  let corrected = false
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
     const sent = messages.slice(reported)
@@ -309,6 +379,25 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     if (response.toolCalls.length === 0) {
       if (response.stopReason === 'max_tokens')
         return failed('truncated', 'La réponse du modèle a été tronquée (limite de longueur).', turn)
+      // Haiku once described a trill it had not written: an answer without any tool call gets one
+      // reminder that nothing changed, then the model either calls the tools or answers again.
+      if (calls.length === 0 && !reminded && turn < maxTurns) {
+        reminded = true
+        messages.push({ role: 'user', text: NO_TOOL_NOTE })
+        continue
+      }
+      // Whisper en renfort: the command left with the browser's reading; Whisper's comes now. Nothing is
+      // applied yet, so the model can still correct its draft, in the same command and undo step.
+      if (options.dictated?.later && !corrected && turn < maxTurns) {
+        corrected = true
+        const second = await settle(options.dictated.later, LATE_READING_TIMEOUT_MS)
+        if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
+        if (second && differs(second, [command, ...options.dictated.alternatives])) {
+          options.onLateReading?.(second)
+          messages.push({ role: 'user', text: lateReadingNote(second) })
+          continue
+        }
+      }
       return {
         status: 'done',
         score: draft,

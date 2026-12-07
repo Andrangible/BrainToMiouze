@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { relayedCommand } from '../audio/anticipate'
+  import type { Dictation } from '../agent/prompt'
   import type { SpeechInput } from '../speech/input'
   import type { RecordingView } from './pending'
 
@@ -25,8 +26,8 @@
     onAnswer?: (spoken: string) => boolean
     /** The microphone starts listening (to stop a reply being read aloud). */
     onListen?: () => void
-    /** `dictated`: the command is the dictated text, unchanged, with the recognizer's other readings. */
-    onSubmit: (command: string, dictated?: { alternatives: string[] }) => void
+    /** `dictated`: the command is the dictated text, unchanged, with the other readings (and Whisper's). */
+    onSubmit: (command: string, dictated?: Dictation) => void
     onStop: () => void
     onClearSelection: () => void
     /** The browser can record music: shows the record button. */
@@ -105,7 +106,20 @@
   }
 
   /** The text last filled in by the dictation, with its other readings; sent along if unchanged. */
-  let dictatedText: { text: string; alternatives: string[] } | undefined
+  let dictatedText: (Dictation & { text: string }) | undefined
+
+  /**
+   * Whisper's reading of the whole bar in manual mode: its reading of each phrase, or what the browser
+   * heard where Whisper gave nothing. Undefined when no phrase has one coming.
+   */
+  function joinLater(
+    before: Dictation & { text: string },
+    heard: string,
+    later: Promise<string | undefined> | undefined,
+  ): Promise<string | undefined> | undefined {
+    if (!before.later && !later) return undefined
+    return Promise.all([before.later, later]).then(([first, second]) => joined(first ?? before.text, second ?? heard))
+  }
 
   function send(): void {
     cancelAutoSend()
@@ -118,8 +132,13 @@
       dictation++
       speech?.stop()
     }
-    const dictated =
-      dictatedText && dictatedText.text === command ? { alternatives: dictatedText.alternatives } : undefined
+    const dictated: Dictation | undefined =
+      dictatedText && dictatedText.text === command
+        ? {
+            alternatives: dictatedText.alternatives,
+            ...(dictatedText.later ? { later: dictatedText.later } : {}),
+          }
+        : undefined
     dictatedText = undefined
     onSubmit(command, dictated)
     text = ''
@@ -134,6 +153,20 @@
   function submit(event: SubmitEvent): void {
     event.preventDefault()
     send()
+  }
+
+  /**
+   * « Arrêter » takes the place of « Envoyer »: a double click or tap on « Envoyer » would stop the
+   * command it has just sent (seen in André's sessions, aborted after 7 and 11 ms).
+   */
+  const STOP_GUARD_MS = 600
+  let busySince = 0
+  $effect(() => {
+    if (busy) busySince = Date.now()
+  })
+  function stop(): void {
+    if (Date.now() - busySince < STOP_GUARD_MS) return
+    onStop()
   }
 
   function cancelAutoSend(): void {
@@ -154,47 +187,54 @@
     listening = true
     const base = manual && !answering ? text.trim() : ''
     const id = ++dictation
-    speech.start({
-      onInterim: (heard) => {
-        if (answering || relayPhase || id !== dictation) return
-        text = joined(base, heard)
-        // A pause right after "transcris ceci": the music comes now.
-        clearTimeout(relayTimer)
-        if (relay?.triggers(heard)) relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
+    speech.start(
+      {
+        onInterim: (heard) => {
+          if (answering || relayPhase || id !== dictation) return
+          text = joined(base, heard)
+          // A pause right after "transcris ceci": the music comes now.
+          clearTimeout(relayTimer)
+          if (relay?.triggers(heard))
+            relayTimer = setTimeout(() => void startRelay(joined(base, heard)), RELAY_PAUSE_MS)
+        },
+        onFinal: (heard, alternatives, later) => {
+          clearTimeout(relayTimer)
+          if (relayPhase || id !== dictation) return
+          if (!answering && relay?.triggers(heard)) {
+            void startRelay(joined(base, heard))
+            return
+          }
+          if (answering) {
+            if (!onAnswer?.(heard))
+              voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
+            return
+          }
+          text = joined(base, heard)
+          // Manual mode: the readings of each phrase follow what is already in the bar.
+          const before: Dictation & { text: string } =
+            dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
+          const whisper = joinLater(before, heard, later)
+          dictatedText = {
+            text,
+            alternatives: [
+              ...before.alternatives.map((reading) => joined(reading, heard)),
+              ...alternatives.map((reading) => joined(base, reading)),
+            ],
+            ...(whisper ? { later: whisper } : {}),
+          }
+          if (!manual && !busy) {
+            sendingSoon = true
+            timer = setTimeout(send, autoSendDelay)
+          }
+        },
+        onEnd: () => (listening = false),
+        onError: (message) => {
+          voiceNotice = message
+          listening = false
+        },
       },
-      onFinal: (heard, alternatives) => {
-        clearTimeout(relayTimer)
-        if (relayPhase || id !== dictation) return
-        if (!answering && relay?.triggers(heard)) {
-          void startRelay(joined(base, heard))
-          return
-        }
-        if (answering) {
-          if (!onAnswer?.(heard))
-            voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
-          return
-        }
-        text = joined(base, heard)
-        // Manual mode: the readings of each phrase follow what is already in the bar.
-        const before = dictatedText && dictatedText.text === base ? dictatedText : { text: base, alternatives: [] }
-        dictatedText = {
-          text,
-          alternatives: [
-            ...before.alternatives.map((reading) => joined(reading, heard)),
-            ...alternatives.map((reading) => joined(base, reading)),
-          ],
-        }
-        if (!manual && !busy) {
-          sendingSoon = true
-          timer = setTimeout(send, autoSendDelay)
-        }
-      },
-      onEnd: () => (listening = false),
-      onError: (message) => {
-        voiceNotice = message
-        listening = false
-      },
-    })
+      { plain: answering, continuous: manual && !answering },
+    )
   }
 
   /** Hands the microphone to the music, then back to the dictation for the rest of the command. */
@@ -224,6 +264,7 @@
     relayPhase = 'continuing'
     let after = ''
     let afterAlternatives: string[] = []
+    let afterLater: Promise<string | undefined> | undefined
     let finished = false
     const finish = (sendNow: boolean) => {
       if (finished) return
@@ -237,6 +278,9 @@
       dictatedText = {
         text: text.trim(),
         alternatives: afterAlternatives.map((reading) => relayedCommand(before, reading).trim()),
+        ...(afterLater
+          ? { later: afterLater.then((reading) => (reading ? relayedCommand(before, reading).trim() : undefined)) }
+          : {}),
       }
       if (!manual && !busy) send()
     }
@@ -253,10 +297,11 @@
         after = heard
         text = relayedCommand(before, heard)
       },
-      onFinal: (heard, alternatives) => {
+      onFinal: (heard, alternatives, later) => {
         clearTimeout(silence)
         after = heard
         afterAlternatives = alternatives
+        afterLater = later
       },
       onEnd: () => finish(true),
       onError: () => finish(true),
@@ -339,10 +384,14 @@
         onclick={toggleMic}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
-          />
+          {#if listening}
+            <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+          {:else}
+            <path
+              fill="currentColor"
+              d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
+            />
+          {/if}
         </svg>
       </button>
     {/if}
@@ -394,7 +443,7 @@
       onkeydown={(event) => event.key !== 'Enter' && cancelAutoSend()}
     />
     {#if busy}
-      <button type="button" class="stop" onclick={onStop}>Arrêter</button>
+      <button type="button" class="stop" onclick={stop}>Arrêter</button>
     {:else}
       <button type="submit" disabled={!text.trim()}>Envoyer</button>
     {/if}

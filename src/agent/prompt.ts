@@ -32,6 +32,7 @@ Defaults when the command does not say
 - Position: right after the last written measure of that staff (given in the view), or on the current selection if there is one. "The same measures" refers to the measures of the previous command.
 - Staff: the staff of the previous command when the command names none.
 - Triplets without a value: eighth-note triplets.
+- Write exactly the notes the user names, once each and in that order, with the note value given: "fa sol la en croches pointées" is three dotted eighths. Never repeat the notes, add others or change the values to fill the measure: the engine completes it with rests. Repeat a figure only when the user asks for it ("pendant 2 mesures", "répété", "arpèges").
 - A hairpin toward a dynamic at a measure ("crescendo jusqu'à forte à la mesure 2"): the target dynamic goes on beat 1 of that measure and the hairpin leads to it, from the previous dynamic or from the start of the previous measure.
 - An ornament without a duration lasts as long as the phrase it belongs to; a trill held over several measures is one long tied note, with the trill on the first note.
 - Accidentals: write pitches as the user says them, and the engine applies the key signature. A letter without accidental takes the key's accidental ("si la sol" in C minor = "B A G" = Bb Ab G): the user never repeats the accidentals of the key, so do not add or remove them yourself, not even for a leading tone or a familiar chord. Write "n" only when the user says "bécarre" ("mi bécarre" = "En"), "#" or "b" only when the user says dièse or bémol ("fa dièse" = "F#"; "mi bémol" = "Eb", the same as "E" in C minor). Each note name is independent: an accidental said once applies to that note only. A scale or chord named by its key ("gamme de do mineur", "accord de sol majeur") is written with its real notes ("accord de sol majeur" in C minor = "G Bn D"; "gamme de do mineur harmonique" has "Bn").
@@ -67,8 +68,8 @@ export interface UserMessageParts {
    * "played": the user played it in the middle of the dictated command, where it says (musique jouée).
    */
   listening?: boolean | 'played'
-  /** The command was dictated: the other readings heard by the speech recognizer (may be empty). */
-  dictated?: { alternatives: string[] }
+  /** The command was dictated: the other readings of the recognizer, and Whisper's reading when asked. */
+  dictated?: Dictation
 }
 
 /**
@@ -80,6 +81,31 @@ export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
+/**
+ * Whisper's reading of a dictated command, given after the model's draft (Whisper en renfort): the
+ * command left with the browser's reading so as not to wait for Whisper. Whisper, given a music
+ * vocabulary, writes note names well and ordinary words less so; the browser's recognizer the other
+ * way round. Presented as a second recognizer more reliable for notes, Haiku combined them (7 of 7
+ * commands right); listed among the other readings, it ignored it (5 of 7, corpus-dictee/README.md).
+ */
+export function lateReadingNote(second: string): string {
+  return (
+    `A second recognizer (Whisper, given a music vocabulary) has now read the dictated command: "${second}". ` +
+    'It is more reliable for note names, accidentals and note values; the first one for other words. ' +
+    'Nothing is applied yet. If this changes how the command should be read, correct your draft now with the ' +
+    'tools (rewrite or delete what was wrong); otherwise do not call any tool. Then give your final summary, ' +
+    'saying how you understood the command. The user sees neither this message nor your draft: describe the ' +
+    'final result only (not what you replaced), and mention the second reading only if it changed what you ' +
+    `wrote. ${LANGUAGE_REMINDER}`
+  )
+}
+
+/** Sent when the model ends a command without calling any tool (see the agent loop). */
+export const NO_TOOL_NOTE =
+  'You called no tool, so the score has not changed. If the command asks for a change to the score, call the tools ' +
+  'now. If it does not (a question about the score, or you need to ask the user with ask_user), give your final ' +
+  `reply again. ${LANGUAGE_REMINDER}`
+
 /** Told when the app started recording because the command announced music to come. */
 export const LISTENING_NOTE =
   'The microphone is recording now: the command announces music, and the user is playing it. Call record_audio to get it (the captures listed above were recorded before).'
@@ -88,12 +114,25 @@ export const LISTENING_NOTE =
 export const PLAYED_NOTE =
   'The user played music in the middle of this command, where it says "(musique jouée)"; it was recorded. Call record_audio to get it (the captures listed above were recorded before).'
 
+/** A dictated command: what the browser's recognizer heard, and Whisper's reading of the same sound. */
+export interface Dictation {
+  /** Other readings of the browser's recognizer (may be empty). */
+  alternatives: string[]
+  /**
+   * Whisper's reading still on its way: the command leaves with the browser's reading, and the model
+   * checks its draft against Whisper's once it comes (`lateReadingNote`), before anything is applied.
+   */
+  later?: Promise<string | undefined>
+}
+
 /** Told when the command was dictated, with the recognizer's other readings of the same phrase. */
-export function dictationNote(alternatives: string[]): string {
-  const note =
-    'This command was dictated: speech recognition may have written note names as other words that sound alike.'
-  if (alternatives.length === 0) return note
-  return `${note} Other readings it heard:\n${alternatives.map((text) => `- ${text}`).join('\n')}`
+export function dictationNote(dictation: Dictation): string {
+  const parts = [
+    'This command was dictated: speech recognition may have written note names as other words that sound alike.',
+  ]
+  if (dictation.alternatives.length > 0)
+    parts.push(`Other readings it heard:\n${dictation.alternatives.map((text) => `- ${text}`).join('\n')}`)
+  return parts.join(' ')
 }
 
 export function userMessage({ view, captures, command, selection, listening, dictated }: UserMessageParts): string {
@@ -101,7 +140,7 @@ export function userMessage({ view, captures, command, selection, listening, dic
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
-  if (dictated) parts.push(dictationNote(dictated.alternatives))
+  if (dictated) parts.push(dictationNote(dictated))
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

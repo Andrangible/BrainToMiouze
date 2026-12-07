@@ -4,7 +4,8 @@ import { defineConfig, type Plugin, type Rollup } from 'vite'
 
 /**
  * Writes precache.json: the files the service worker (public/sw.js) keeps for offline use. Only what
- * the app (index.html) reaches: not the Whisper test page and its libraries.
+ * the app (index.html) reaches: not the Whisper test page, nor Whisper itself (its module and ONNX
+ * Runtime's 27 MB of WebAssembly), which the app loads only when « Whisper en renfort » is on.
  */
 function precacheList(): Plugin {
   return {
@@ -14,7 +15,7 @@ function precacheList(): Plugin {
       const reached = new Set<string>()
       const visit = (fileName: string) => {
         const item = bundle[fileName]
-        if (!item || reached.has(fileName)) return
+        if (!item || reached.has(fileName) || isOnDemand(item)) return
         reached.add(fileName)
         if (item.type !== 'chunk') return
         const meta = (item as { viteMetadata?: { importedAssets: Set<string>; importedCss: Set<string> } }).viteMetadata
@@ -41,7 +42,12 @@ function precacheList(): Plugin {
 
 type Bundle = Rollup.OutputBundle
 
-/** An asset that only chunks of the Whisper test page use. */
+/** Loaded only when a setting asks for it: kept out of the offline files. */
+// By chunk name: shared with the test page, the chunk has no single module behind it (facadeModuleId).
+const ON_DEMAND = new Set(['browserWhisper', 'whisperClient'])
+const isOnDemand = (item: Bundle[string]) => item.type === 'chunk' && ON_DEMAND.has(item.name)
+
+/** An asset that only chunks of the Whisper test page or of on-demand modules use. */
 function isTestPageAsset(fileName: string, bundle: Bundle): boolean {
   const users = Object.values(bundle).filter(
     (item) =>
@@ -63,7 +69,8 @@ function isAppChunk(fileName: string, bundle: Bundle): boolean {
     if (seen.has(next)) continue
     seen.add(next)
     const item = bundle[next]
-    if (item?.type === 'chunk') stack.push(...item.imports, ...item.dynamicImports)
+    if (item?.type === 'chunk')
+      stack.push(...[...item.imports, ...item.dynamicImports].filter((child) => !isOnDemand(bundle[child])))
   }
   return false
 }
@@ -73,6 +80,8 @@ export default defineConfig({
   // GitHub Pages serves the app under /BrainToMiouze/ (see .github/workflows/pages.yml); elsewhere, at the root.
   base: process.env.BASE_PATH ?? '/',
   plugins: [svelte(), precacheList()],
+  // Whisper en renfort's worker imports modules (transformers.js, ONNX Runtime): an ES module worker.
+  worker: { format: 'es' },
   define: {
     // For the debug export: which version of the app produced the data.
     __APP_BUILD__: JSON.stringify({
