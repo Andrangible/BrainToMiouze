@@ -56,10 +56,12 @@ export function sendMode(stored: StoredSettings): SendMode {
 
 /** Recording music into the microphone (audio captures). */
 export interface RecordingSettings {
-  /** One measure of clicks at quarter = 90 before playing: the tempo and the first beat are then known. */
+  /** One measure of clicks before playing: the tempo and the first beat are then known. */
   countIn: boolean
   /** Clicks go on while playing (with headphones only: the microphone would hear them). */
   metronome: boolean
+  /** Tempo of the count-in and the metronome, in quarter notes per minute. */
+  tempo: number
   /** Seconds of silence after the last note that end the recording. */
   endSilence: number
   /** Start recording as soon as a command announces music to come, without waiting for the agent. */
@@ -76,14 +78,26 @@ export interface RecordingSettings {
 export const DEFAULT_RECORDING: RecordingSettings = {
   countIn: false,
   metronome: false,
+  tempo: 90,
   endSilence: 2,
   anticipate: true,
   relay: true,
   relaySilence: 1.2,
 }
 
+/** Tempos offered for the count-in (quarter notes per minute). */
+export const MIN_TEMPO = 40
+export const MAX_TEMPO = 208
+
+/** A tempo within the offered range, in whole beats per minute (default when not a number). */
+export function clampTempo(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_RECORDING.tempo
+  return Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, Math.round(value)))
+}
+
 export function recordingSettings(stored: StoredSettings): RecordingSettings {
-  return { ...DEFAULT_RECORDING, ...stored.recording }
+  const settings = { ...DEFAULT_RECORDING, ...stored.recording }
+  return { ...settings, tempo: clampTempo(settings.tempo) }
 }
 
 /** Voice commands and spoken replies. */

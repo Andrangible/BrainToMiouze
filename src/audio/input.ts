@@ -12,12 +12,25 @@ export interface RecordingProgress extends MonitorStatus {
   phase: 'count-in' | 'recording'
 }
 
+/**
+ * When the clicks of a count-in are heard, on the page's clock: the first click at `start`
+ * (`performance.now()` milliseconds), then one beat every `beatMs`, `beats` to a measure. The visual
+ * beat marker follows it during the count-in and the recording, with or without audible clicks.
+ */
+export interface BeatClock {
+  start: number
+  beatMs: number
+  beats: number
+}
+
 export interface RecordOptions {
   /** Clicks before the recording: one measure at this tempo (quarter notes per minute). */
   countIn?: { qpm: number; beats: number }
   /** Clicks go on during the recording (with headphones: the microphone would hear them). */
   metronome?: boolean
   monitor?: Partial<MonitorOptions>
+  /** Called once the count-in is scheduled. */
+  onBeatClock?: (clock: BeatClock) => void
   onProgress?: (progress: RecordingProgress) => void
 }
 
@@ -139,6 +152,13 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           if (options.countIn) {
             const clicks = options.metronome ? options.countIn.beats + 120 : options.countIn.beats
             for (let k = 0; k < clicks; k++) click(context, clickStart + k * beat, k % options.countIn.beats === 0)
+            // The audio clock mapped to the page's clock, plus the output latency: the marker flashes when the click is heard.
+            const heardAt = (clickStart - context.currentTime + (context.outputLatency || 0)) * 1000
+            options.onBeatClock?.({
+              start: performance.now() + heardAt,
+              beatMs: beat * 1000,
+              beats: options.countIn.beats,
+            })
           }
           const keepFrom = options.countIn ? Math.round((downbeat - PRE_ROLL) * rate) : 0
           // The count-in as the microphone heard it, to measure the real latency on its clicks.

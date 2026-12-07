@@ -36,7 +36,7 @@
     type UISelection,
     undo,
   } from './session/session'
-  import { DEFAULT_TEMPO, playbackNotes } from './playback/events'
+  import { playbackNotes } from './playback/events'
   import { fakePlayer, type Player, soundfontPlayer } from './playback/player'
   import { matchChoice } from './speech/choice'
   import { webSpeechInput } from './speech/input'
@@ -506,9 +506,12 @@
     const prefs = recordingPrefs
     recording = { phase: 'starting', seconds: 0, onsets: 0, level: 0, forAgent }
     const handle = audioInput.start({
-      countIn: prefs.countIn ? { qpm: DEFAULT_TEMPO, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
+      countIn: prefs.countIn ? { qpm: prefs.tempo, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
       metronome: prefs.countIn && prefs.metronome,
       monitor: manual ? MANUAL_MONITOR : { endSilence: endSilence ?? prefs.endSilence },
+      onBeatClock: (clock) => {
+        if (recording && recorder === handle) recording.beat = clock
+      },
       onProgress: (progress) => {
         if (!recording || recorder !== handle) return
         recording.phase = progress.phase
@@ -879,6 +882,8 @@
     onRecord={recordFirst}
     onFinishRecording={() => recorder?.finish()}
     onCancelRecording={() => recorder?.cancel()}
+    countIn={recordingPrefs}
+    onCountIn={(patch) => saveSettings((stored = { ...stored, recording: { ...recordingPrefs, ...patch } }))}
     relay={audioInput && speechInput && recordingPrefs.relay
       ? {
           triggers: (phrase) =>

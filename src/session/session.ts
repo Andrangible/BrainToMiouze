@@ -270,8 +270,8 @@ export function frenchPitch(pitch: Pitch): string {
 export function captureSummary(score: Score, capture: Capture): string {
   const seconds = capture.duration.toFixed(1).replace('.', ',')
   const key = score.measures[score.measures.length - 1].key
+  const tempo = capture.click ? `, décompte à ${Math.round(capture.click.qpm)}` : ''
   if (capture.kind === 'rhythm') {
-    const tempo = capture.click ? `, décompte à ${Math.round(capture.click.qpm)}` : ''
     return `${capture.id} : rythme de ${capture.notes.length} frappes en ${seconds} s${tempo}`
   }
   const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, key)))
@@ -279,7 +279,7 @@ export function captureSummary(score: Score, capture: Capture): string {
   const ignored = capture.ignored
     ? ` · ${capture.ignored} son${capture.ignored > 1 ? 's' : ''} écarté${capture.ignored > 1 ? 's' : ''} comme bruit`
     : ''
-  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s (${names.join(' ')}${more})${ignored}`
+  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s${tempo} (${names.join(' ')}${more})${ignored}`
 }
 
 /**

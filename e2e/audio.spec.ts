@@ -156,3 +156,53 @@ test.describe('on an Android phone', () => {
     await expect(page.getByTestId('export-notice')).toContainText('enregistrement-c1.wav est dans les Téléchargements')
   })
 })
+
+test('the count-in button: toggled by a click, its tempo changed by a right click or a long press', async ({
+  page,
+}) => {
+  await page.goto('/?provider=scripted')
+  await openTestScore(page)
+  const countIn = page.getByRole('button', { name: 'Décompte', exact: true })
+  await expect(countIn).toHaveAttribute('aria-pressed', 'false')
+  await expect(countIn).toContainText('90')
+  await countIn.click()
+  await expect(countIn).toHaveAttribute('aria-pressed', 'true')
+
+  // Right click: the tempo panel, without toggling.
+  await countIn.click({ button: 'right' })
+  const panel = page.getByTestId('tempo-panel')
+  await expect(panel).toBeVisible()
+  await expect(countIn).toHaveAttribute('aria-pressed', 'true')
+  await panel.getByRole('spinbutton', { name: 'Tempo' }).fill('118')
+  await panel.getByRole('spinbutton', { name: 'Tempo' }).press('Enter')
+  await panel.getByRole('button', { name: 'Plus vite' }).click()
+  await panel.getByRole('button', { name: 'Plus vite' }).click()
+  await expect(countIn).toContainText('120')
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+
+  // A long press opens it too, and does not toggle the count-in when released.
+  const box = (await countIn.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect(panel).toBeVisible()
+  await page.mouse.up()
+  await expect(countIn).toHaveAttribute('aria-pressed', 'true')
+  await panel.getByRole('button', { name: 'Fermer' }).click()
+
+  // Kept after a reload.
+  await page.reload()
+  await expect(countIn).toHaveAttribute('aria-pressed', 'true')
+  await expect(countIn).toContainText('120')
+
+  // The count-in at 120: the beats light up during the count-in, then during the take.
+  await page.getByRole('button', { name: 'Enregistrer de la musique' }).click()
+  const marker = page.getByTestId('beat-marker')
+  await expect(page.getByTestId('recording')).toHaveAttribute('data-phase', 'count-in')
+  await expect(marker).toHaveAttribute('data-count-in', 'true')
+  await expect(marker).toHaveAttribute('data-beat', '3')
+  await expect(page.getByTestId('recording')).toHaveAttribute('data-phase', 'recording')
+  await expect(marker).toHaveAttribute('data-count-in', 'false')
+  await expect(countIn).toBeDisabled()
+  await expect(items(page).last()).toContainText(/c1 : \d+ notes en [\d,]+ s, décompte à 120/, { timeout: 60_000 })
+})

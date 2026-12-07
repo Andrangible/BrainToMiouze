@@ -1,4 +1,5 @@
 import type { ToolCallLog } from '../agent/agent'
+import type { BeatClock } from '../audio/input'
 
 /** A question asked by the agent (ask_user), waiting for the user's choice. */
 export interface PendingQuestion {
@@ -27,4 +28,6 @@ export interface RecordingView {
   level: number
   /** Part of a command (record_audio or anticipated), or started with the record button. */
   forAgent: boolean
+  /** After a count-in: the beats, for the visual marker. */
+  beat?: BeatClock
 }

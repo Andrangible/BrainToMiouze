@@ -6,6 +6,9 @@
   import {
     DEFAULT_DEBUG,
     DEFAULT_RECORDING,
+    clampTempo,
+    MAX_TEMPO,
+    MIN_TEMPO,
     DEFAULT_VOICE,
     sendMode,
     settingsFor,
@@ -269,7 +272,17 @@
       </label>
       <label class="check">
         <input type="checkbox" bind:checked={draft.recording.countIn} />
-        Décompte d’une mesure à ♩ = 90 avant de jouer
+        Décompte d’une mesure avant de jouer (aussi par le bouton ♩ à côté de ⏺)
+      </label>
+      <label class="field">
+        Tempo du décompte et du métronome (♩ par minute ; clic droit ou appui long sur le bouton ♩)
+        <input
+          type="number"
+          min={MIN_TEMPO}
+          max={MAX_TEMPO}
+          value={draft.recording.tempo}
+          onchange={(event) => (draft.recording!.tempo = clampTempo(Number(event.currentTarget.value)))}
+        />
       </label>
       <label class="check">
         <input type="checkbox" bind:checked={draft.recording.metronome} disabled={!draft.recording.countIn} />

@@ -3,7 +3,10 @@
   import { relayedCommand } from '../audio/anticipate'
   import type { Dictation } from '../agent/prompt'
   import type { SpeechInput } from '../speech/input'
+  import BeatMarker from './BeatMarker.svelte'
+  import CountInButton from './CountInButton.svelte'
   import type { RecordingView } from './pending'
+  import type { RecordingSettings } from './settings'
 
   interface Props {
     busy: boolean
@@ -39,6 +42,9 @@
     onRecord?: () => void
     onFinishRecording?: () => void
     onCancelRecording?: () => void
+    /** The count-in next to the record button (a right click or a long press changes the tempo). */
+    countIn?: Pick<RecordingSettings, 'countIn' | 'tempo' | 'metronome'>
+    onCountIn?: (patch: Partial<Pick<RecordingSettings, 'countIn' | 'tempo' | 'metronome'>>) => void
     /**
      * Relay: a dictated phrase that ends with an announcement of music ("transcris ceci") hands the
      * microphone to the music, then the dictation goes on with the rest of the command.
@@ -75,6 +81,8 @@
     onRecord,
     onFinishRecording,
     onCancelRecording,
+    countIn,
+    onCountIn,
     relay,
   }: Props = $props()
   let text = $state('')
@@ -394,6 +402,9 @@
         <span class="meta">
           {seconds(recording.seconds)} s · {recording.onsets} attaque{recording.onsets > 1 ? 's' : ''}
         </span>
+        {#if recording.beat}
+          <BeatMarker clock={recording.beat} />
+        {/if}
         <span class="level" aria-hidden="true"><span style:width="{Math.round(recording.level * 100)}%"></span></span>
         <span class="actions">
           <button type="button" class="small" onclick={onFinishRecording}>Terminer</button>
@@ -471,6 +482,15 @@
           />
         </svg>
       </button>
+      {#if countIn && onCountIn}
+        <CountInButton
+          countIn={countIn.countIn}
+          tempo={countIn.tempo}
+          metronome={countIn.metronome}
+          disabled={!!recording}
+          onChange={onCountIn}
+        />
+      {/if}
     {/if}
     {#if onToggleMode}
       <button

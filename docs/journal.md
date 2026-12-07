@@ -189,6 +189,12 @@ Les deux fichiers s'ouvrent et se jouent dans MuseScore Studio : accolade et deu
 
 Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucune confirmation trouvée pour le FP-7 (à essayer, `TODO.md`).
 
+- **Bouton du décompte, témoin des temps et tempo réglable** (7 déc. 2026), demandés par André (trois idées de `TODO.md`) :
+  - bouton ♩ à côté de ⏺ (`CountInButton.svelte`) : un clic allume ou éteint le décompte (même réglage que dans « Réglages », gardé aussitôt) ; un clic droit ou un appui long (500 ms, pour Safari sous iOS qui n'a pas de menu contextuel au doigt ; le clic qui termine l'appui ne bascule pas le décompte) ouvre un panneau : tempo (−/+, champ, curseur, « Taper le tempo » sur les quatre derniers intervalles), décompte et métronome. Le bouton est désactivé pendant une prise ;
+  - tempo du décompte et du métronome réglable de 40 à 208 (`recording.tempo`, 90 par défaut, `clampTempo`) ; la quantification le reçoit déjà par `click.qpm`. Le résumé d'une capture faite après un décompte donne son tempo, pour des notes comme pour un rythme (« c1 : 6 notes en 4,1 s, décompte à 120 (…) ») ;
+  - témoin des temps (`BeatMarker.svelte`) dans la bande de la prise : un point par temps, le premier plus gros et rouge à l'éclair, et le numéro du temps pendant le décompte. Il suit l'horloge du décompte (`onBeatClock` d'`AudioInput` : heure du premier clic sur l'horloge de la page, latence de sortie comprise) pendant le décompte puis toute la prise : sans écouteurs, il remplace le métronome que le micro entendrait. Calcul pur dans `src/audio/beat.ts` (`beatAt`, `tappedTempo`), testé par Vitest ; bouton, panneau, appui long et témoin testés par Playwright (projet `audio`, faux micro).
+  - À essayer par André : le témoin suffit-il pour jouer en mesure sans clic (sinon un éclair plus grand, ou la partition qui clignote) ; l'appui long sur son téléphone.
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

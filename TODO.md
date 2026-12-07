@@ -23,6 +23,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
   - noter ce qui rate (notes manquées ou en trop, tempo, octave, fin trop tôt ou trop tard, relais qui ne se déclenche pas) et envoyer les prises concernées par « ⋯ → Dernier enregistrement (WAV) » ou l'export de débogage, pour régler les seuils sur du vrai son.
 - **Prises du corpus audio** : les enregistrer (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio`. Si tout passe avec de vraies prises, le J5 est validé.
 - **Piano MIDI (J6)** : le Roland FP-7 a-t-il une sortie USB (ou seulement des prises MIDI, avec une interface USB) ? Branché à la Surface puis à la Galaxy Tab, est-il vu par Chrome ou Edge (Web MIDI) ? Enregistrer quelques fichiers `.mid` de jeu typique (classique avec rubato, jazz swingué, accords) pour le futur corpus MIDI.
+- **Décompte et témoin des temps** : le bouton ♩ à côté de ⏺ (clic : décompte ; appui long : tempo), puis jouer en suivant les points qui s'allument, sans métronome. Le témoin suffit-il pour rester en mesure ? L'appui long ouvre-t-il bien le tempo sur le téléphone ?
 - **Voix sur téléphone**, maintenant que la dictée et l'enregistrement s'enchaînent sur le même micro.
 - **Import de vrais fichiers de MuseScore Studio** (`.mxl` et `.musicxml` : une partition à lui, ou le MusicXML du corpus rouvert puis réexporté par MuseScore). Ensuite, ajouter ces fichiers aux fixtures de `src/engine/import/fixtures/` avec leur résultat attendu.
 - **« Enregistrer le projet » sur le téléphone** : Web Share accepte-t-il le `.btm` (`application/json`) ? Le rouvrir ensuite sur l'ordinateur.
@@ -94,9 +95,6 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 - Partager une prise de piano entre les deux mains.
 - Traits rapides : notes de moins de 0,13 s ignorées par Basic Pitch ; grille `auto` limitée aux doubles croches et aux triolets de croches.
-- Interrupteur du décompte dans l'interface principale (près du bouton ⏺), plutôt que dans les réglages.
-- Marqueur visuel de tempo : un témoin qui clignote à chaque temps (temps fort marqué) pendant le décompte et la prise. Sans écouteurs, il remplace le métronome sonore, que le micro entendrait.
-- Décompte et métronome à un autre tempo que ♩ = 90.
 - Garder les sons des prises dans le `.btm`, en option (le fichier grossit).
 - Vérifier l'enregistrement dans Firefox.
 
