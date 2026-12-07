@@ -38,9 +38,8 @@
       class:flash={position?.beat === beat && position.flash}
     ></span>
   {/each}
-  {#if position?.countIn}
-    <span class="count" aria-hidden="true">{position.beat}</span>
-  {/if}
+  <!-- Its place stays reserved after the count-in, so that the dots do not move. -->
+  <span class="count" aria-hidden="true">{position?.countIn ? position.beat : ''}</span>
 </span>
 
 <style>
@@ -77,7 +76,11 @@
   }
 
   .count {
+    display: inline-block;
     min-width: 1.2em;
+    height: 1.2em;
+    line-height: 1.2em;
+    text-align: center;
     font-size: 1.2rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;

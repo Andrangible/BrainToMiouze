@@ -201,8 +201,12 @@ test('the count-in button: toggled by a click, its tempo changed by a right clic
   await expect(page.getByTestId('recording')).toHaveAttribute('data-phase', 'count-in')
   await expect(marker).toHaveAttribute('data-count-in', 'true')
   await expect(marker).toHaveAttribute('data-beat', '3')
+  const during = (await marker.boundingBox())!
   await expect(page.getByTestId('recording')).toHaveAttribute('data-phase', 'recording')
   await expect(marker).toHaveAttribute('data-count-in', 'false')
+  // The marker stays where it was during the count-in, whatever the texts around it.
+  await page.waitForTimeout(1500)
+  expect(await marker.boundingBox()).toEqual(during)
   await expect(countIn).toBeDisabled()
   await expect(items(page).last()).toContainText(/c1 : \d+ notes en [\d,]+ s, décompte à 120/, { timeout: 60_000 })
 })

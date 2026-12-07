@@ -396,15 +396,16 @@
         <span>{recordingText[recording.phase]}</span>
       {:else}
         <span class="dot" aria-hidden="true"></span>
+        <!-- First, after the dot: the texts that follow change width, the marker must not move. -->
+        {#if recording.beat}
+          <BeatMarker clock={recording.beat} />
+        {/if}
         <strong>
           {recordingText[recording.phase]}{manual && recording.phase === 'recording' ? ', puis « Terminer »' : ''}
         </strong>
         <span class="meta">
           {seconds(recording.seconds)} s · {recording.onsets} attaque{recording.onsets > 1 ? 's' : ''}
         </span>
-        {#if recording.beat}
-          <BeatMarker clock={recording.beat} />
-        {/if}
         <span class="level" aria-hidden="true"><span style:width="{Math.round(recording.level * 100)}%"></span></span>
         <span class="actions">
           <button type="button" class="small" onclick={onFinishRecording}>Terminer</button>
