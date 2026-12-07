@@ -10,7 +10,7 @@ import { findStaff } from './staves'
 import { staffEvents, writeEvents } from './timeline'
 
 export interface NoteInput {
-  /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the instrument's center is used. */
+  /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the previous note (the first: to the instrument's center). */
   pitch?: string
   /**
    * Several pitches for a chord. Not named "pitches": with strict tool use, a key that extends another
@@ -91,7 +91,9 @@ function tupletRefs(score: Score, notes: NoteInput[], where: string): (TupletRef
 export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], where: string): Event[] {
   if (notes.length === 0) throw new EngineError('No notes given')
   const refs = tupletRefs(score, notes, where)
-  const reference = centerMidi(staff)
+  // Pitches without octave follow the melody: the first near the central register, each next one
+  // in the octave closest to the note before it (« sol fa mib ré » goes down by step).
+  let reference = centerMidi(staff)
   return notes.map((input, index): Event => {
     const dots = input.dots ?? 0
     if (!Number.isInteger(dots) || dots < 0 || dots > 2)
@@ -105,6 +107,7 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
     // A chord without octaves is stacked up from its first note, placed near the central register.
     const first = resolvePitch(names[0], reference)
     const chord = [first, ...resolveAscending(names.slice(1), midiNumber(first) + 1)]
+    reference = midiNumber(first)
     const event: NoteEvent = {
       kind: 'note',
       ...base,

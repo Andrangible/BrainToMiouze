@@ -19,8 +19,9 @@ test('a dictated command leaves at once, and the model checks its draft against 
 }) => {
   await fakeSpeech(page)
   await page.addInitScript(() => {
-    // Not the browser's words (« violoncelle » without s): the model is asked to check its draft.
-    ;(window as unknown as BoostWindow).__whisperText = 'Partition pour flûte et violoncelles, do mineur, 4/4.'
+    // Not what the browser heard (3/4, not 4/4): the model is asked to check its draft. A plural or a
+    // comma alone would not count (readingKey).
+    ;(window as unknown as BoostWindow).__whisperText = 'Partition pour flûte et violoncelles, do mineur, 3/4.'
     if (!localStorage.getItem('braintomiouze.settings'))
       localStorage.setItem(
         'braintomiouze.settings',
@@ -48,7 +49,7 @@ test('a dictated command leaves at once, and the model checks its draft against 
   expect(messages[0]).toContain(`Command: ${command}`)
   expect(messages[0]).not.toContain('Whisper')
   expect(messages.at(-1)).toContain(
-    'A second recognizer (Whisper, given a music vocabulary) has now read the dictated command: "Partition pour flûte et violoncelles, do mineur, 4/4."',
+    'A second recognizer (Whisper, given a music vocabulary) has now read the dictated command: "Partition pour flûte et violoncelles, do mineur, 3/4."',
   )
 })
 

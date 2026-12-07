@@ -196,7 +196,7 @@ describe('insertNotes', () => {
     ).toThrow(/crosses the barline/)
   })
 
-  it('places pitches without octave near the instrument center', () => {
+  it('places pitches without octave near the instrument center, then near the previous note', () => {
     const score = setup()
     insertNotes(score, {
       staff: 'cello',
@@ -206,7 +206,15 @@ describe('insertNotes', () => {
         { pitch: 'Eb', duration: 'half' },
       ],
     })
-    expect(show(score, 1, 1)).toBe('G2/half Eb3/half')
+    // G2 is the G closest to C3; Eb then goes down by a third, not up by a sixth.
+    expect(show(score, 1, 1)).toBe('G2/half Eb2/half')
+    // « sol fa mib ré » goes down by step from the G closest to the center.
+    insertNotes(score, {
+      staff: 'cello',
+      measure: 2,
+      notes: ['G', 'F', 'Eb', 'D'].map((pitch) => ({ pitch, duration: 'quarter' as const })),
+    })
+    expect(show(score, 1, 2)).toBe('G2/quarter F2/quarter Eb2/quarter D2/quarter')
     insertNotes(score, {
       staff: 'flute',
       measure: 1,

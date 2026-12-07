@@ -94,7 +94,8 @@ export function lateReadingNote(second: string): string {
     'It is more reliable for note names, accidentals and note values; the first one for other words. ' +
     'Nothing is applied yet. If this changes how the command should be read, correct your draft now with the ' +
     'tools (rewrite or delete what was wrong); otherwise do not call any tool. Then give your final summary, ' +
-    `saying how you understood the command. ${LANGUAGE_REMINDER}`
+    'saying how you understood the command. The user does not see this message: mention the second reading ' +
+    `only if it changed what you wrote. ${LANGUAGE_REMINDER}`
   )
 }
 

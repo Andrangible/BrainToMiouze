@@ -3,7 +3,7 @@ import { createEmptyScore } from '../engine/empty'
 import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
-import { cleanSummary, runCommand } from './agent'
+import { cleanSummary, readingKey, runCommand } from './agent'
 import { commandOf, lateReadingNote, NO_TOOL_NOTE, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
@@ -391,5 +391,26 @@ describe('user message', () => {
     const plain = userMessage({ view: 'VIEW', command: 'annule', dictated: { alternatives: [] } })
     expect(plain).toContain('This command was dictated')
     expect(plain).not.toContain('Other readings')
+  })
+})
+
+describe('readingKey', () => {
+  const k = readingKey
+  it('ignores what recognizers change without changing the command', () => {
+    expect(k('Violoncelles, do, ré, mi, bémol, fa, sol, double croche, mesure 3.')).toBe(
+      k('violoncelle do ré mi bémol fa sol en double croche mesure 3'),
+    )
+    expect(k('Rébémol, mi bécarre, fa dièse, sol, en croche pointée.')).toBe(
+      k('ré bémol mi bécarre fa dièse sol en croche pointée'),
+    )
+    expect(k('trille de flûte sol fa dièse pendant 2 mesures')).toBe(
+      k('trille de flûte sol fa dièse pendant deux mesures'),
+    )
+    expect(k('une mesure')).toBe(k('1 mesure'))
+  })
+  it('keeps note names, even short ones', () => {
+    expect(k('fa mi bécarre ré')).not.toBe(k('famille Baker riz'))
+    expect(k('la do mi')).not.toBe(k('do mi'))
+    expect(k('si la sol')).not.toBe(k('la sol'))
   })
 })

@@ -124,18 +124,49 @@ function settle<T>(promise: Promise<T | undefined>, ms: number): Promise<T | und
   })
 }
 
-/** Lowercase letters and digits only: punctuation, accents, case and spacing do not count. */
-const normalized = (text: string) =>
-  text
+/** Little words recognizers add or drop without changing the command (never a note name: « la », « si »). */
+const FILLER = new Set(['en', 'de', 'des', 'du', 'd', 'l', 'le', 'les', 'un', 'une', 'au', 'aux', 'a', 'et', 'puis'])
+const NUMBERS: Record<string, string> = {
+  un: '1',
+  une: '1',
+  deux: '2',
+  trois: '3',
+  quatre: '4',
+  cinq: '5',
+  six: '6',
+  sept: '7',
+  huit: '8',
+  neuf: '9',
+  dix: '10',
+  onze: '11',
+  douze: '12',
+}
+
+/**
+ * What a reading says, for comparing two readings: case, accents, punctuation, spacing, plurals,
+ * numbers in words and little words do not count (« Violoncelles, do, ré » = « violoncelle do ré »).
+ */
+export function readingKey(text: string): string {
+  const words = text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+  return words
+    .map((word, index) => {
+      // « un » and « une » are numbers before « mesure(s) » or a value, otherwise articles.
+      if (word in NUMBERS && !(FILLER.has(word) && !/^mesure/.test(words[index + 1] ?? ''))) return NUMBERS[word]
+      if (FILLER.has(word)) return ''
+      return word.length > 3 ? word.replace(/[sx]$/, '') : word
+    })
+    .join('')
+}
 
 /** Whisper read something the browser's readings do not already say. */
 function differs(second: string, readings: string[]): boolean {
-  const key = normalized(second)
-  return key.length > 0 && !readings.some((reading) => normalized(reading) === key)
+  const key = readingKey(second)
+  return key.length > 0 && !readings.some((reading) => readingKey(reading) === key)
 }
 
 /** One request to the model, for the debug log. The system prompt and the tools never change. */

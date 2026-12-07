@@ -155,6 +155,20 @@
     send()
   }
 
+  /**
+   * « Arrêter » takes the place of « Envoyer »: a double click or tap on « Envoyer » would stop the
+   * command it has just sent (seen in André's sessions, aborted after 7 and 11 ms).
+   */
+  const STOP_GUARD_MS = 600
+  let busySince = 0
+  $effect(() => {
+    if (busy) busySince = Date.now()
+  })
+  function stop(): void {
+    if (Date.now() - busySince < STOP_GUARD_MS) return
+    onStop()
+  }
+
   function cancelAutoSend(): void {
     clearTimeout(timer)
     timer = undefined
@@ -429,7 +443,7 @@
       onkeydown={(event) => event.key !== 'Enter' && cancelAutoSend()}
     />
     {#if busy}
-      <button type="button" class="stop" onclick={onStop}>Arrêter</button>
+      <button type="button" class="stop" onclick={stop}>Arrêter</button>
     {:else}
       <button type="submit" disabled={!text.trim()}>Envoyer</button>
     {/if}
