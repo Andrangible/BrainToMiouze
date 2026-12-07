@@ -6,6 +6,11 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 - Les limites actuelles sont décrites dans `CLAUDE.md` (« Limites connues ») ; on ne note ici que ce qu'on veut vraiment faire.
 - **(André)** : essai à faire par André sur ses appareils (téléphone Android, Surface Pro, Galaxy Tab).
 
+## Bugs
+
+- Fenêtre des réglages : faire défiler son contenu fait aussi défiler la partition derrière (bloquer le défilement de la page tant que la fenêtre est ouverte, ou `overscroll-behavior: contain` sur son contenu).
+- Fenêtre des réglages : les cases à cocher n'ont pas toutes la même taille.
+
 ## À essayer (André)
 
 - **J5 avec un vrai micro, au téléphone** (ce qui reste avant de valider le jalon) :
@@ -88,6 +93,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 - Partager une prise de piano entre les deux mains.
 - Traits rapides : notes de moins de 0,13 s ignorées par Basic Pitch ; grille `auto` limitée aux doubles croches et aux triolets de croches.
+- Interrupteur du décompte dans l'interface principale (près du bouton ⏺), plutôt que dans les réglages.
 - Décompte et métronome à un autre tempo que ♩ = 90.
 - Garder les sons des prises dans le `.btm`, en option (le fichier grossit).
 - Vérifier l'enregistrement dans Firefox.
