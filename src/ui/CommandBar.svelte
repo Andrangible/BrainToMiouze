@@ -48,6 +48,10 @@
       triggers: (phrase: string) => boolean
       /** Records the music; resolves when it has ended, with true when something was played. */
       play: () => Promise<boolean>
+      /** The recognizer's last words go on after the announcement: handed over too early. */
+      overrun: (before: string, final: string) => boolean
+      /** Drops the music being recorded (the person was still speaking). */
+      cancel: () => void
     }
   }
 
@@ -83,8 +87,24 @@
   let relayTimer: ReturnType<typeof setTimeout> | undefined
   /** The command was sent during the relay: it stops without sending it again. */
   let relayStop: (() => void) | undefined
-  /** An announcement at the end of the phrase hands over once the words have not changed for this long. */
-  const RELAY_PAUSE_MS = 400
+  /** The relay handed over too early: the whole phrase heard, to go on with the dictation. */
+  let relayOverrun: Head | undefined
+  /** What was dictated before the relay handed over. */
+  let relayBefore = ''
+  /** The music of the relay is being recorded. */
+  let relayPlaying = false
+  /** Words dictated before the rest of the command, with their other readings and Whisper's. */
+  interface Head {
+    text: string
+    alternatives: string[]
+    later?: Promise<string | undefined>
+  }
+  /**
+   * An announcement at the end of the phrase hands over once the words have not changed for this long,
+   * if the browser has not ended the phrase before (its end of phrase hears hesitations, the words do
+   * not). 400 ms cut André's "transcrit ceci à partir de la mesure 3" after "ceci".
+   */
+  const RELAY_PAUSE_MS = 1500
   /** After the music, the command is complete if nothing more is said within this time. */
   const RELAY_CONTINUE_MS = 3000
 
@@ -199,7 +219,18 @@
         },
         onFinal: (heard, alternatives, later) => {
           clearTimeout(relayTimer)
-          if (relayPhase || id !== dictation) return
+          if (id !== dictation) return
+          // The last words, given when the relay stopped the dictation, go on after the announcement:
+          // the person was still speaking. The music is dropped and the dictation goes on.
+          const phrase = joined(base, heard)
+          if (relayPhase === 'music' && !relayOverrun && relay?.overrun(relayBefore, phrase)) {
+            relayOverrun = { text: phrase, alternatives: alternatives.map((reading) => joined(base, reading)), later }
+            text = phrase
+            // Given at once when the dictation stops (before the music starts), or a little later.
+            if (relayPlaying) relay.cancel()
+            return
+          }
+          if (relayPhase) return
           if (!answering && relay?.triggers(heard)) {
             void startRelay(joined(base, heard))
             return
@@ -243,17 +274,31 @@
     clearTimeout(relayTimer)
     cancelAutoSend()
     relayPhase = 'music'
-    text = relayedCommand(before, '')
+    relayOverrun = undefined
+    relayBefore = before
     speech.stop()
+    text = relayedCommand(before, '')
     let sent = false
     relayStop = () => {
       sent = true
       onFinishRecording?.()
     }
-    const played = await relay.play()
+    const playing = relay.play()
+    relayPlaying = true
+    if (relayOverrun) relay.cancel()
+    const played = await playing
+    relayPlaying = false
     relayStop = undefined
+    const overrun = relayOverrun
+    relayOverrun = undefined
     if (sent) {
       relayPhase = undefined
+      return
+    }
+    if (overrun) {
+      // No music in the middle: the phrase goes on, and the command, sent whole, records afterwards
+      // (anticipation) since it still announces music.
+      continueDictation(overrun, joined)
       return
     }
     if (!played) {
@@ -261,7 +306,14 @@
       text = before
       return
     }
+    continueDictation({ text: before, alternatives: [] }, relayedCommand)
+  }
+
+  /** After the music (or a relay started too early), the dictation goes on with the rest of the command. */
+  function continueDictation(head: Head, compose: (head: string, after: string) => string): void {
+    if (!speech) return
     relayPhase = 'continuing'
+    text = compose(head.text, '')
     let after = ''
     let afterAlternatives: string[] = []
     let afterLater: Promise<string | undefined> | undefined
@@ -274,13 +326,20 @@
       relayPhase = undefined
       listening = false
       if (!sendNow) return
-      text = relayedCommand(before, after)
+      text = compose(head.text, after)
+      const later =
+        head.later || afterLater
+          ? Promise.all([head.later, afterLater]).then(([first, second]) =>
+              first || second ? compose(first ?? head.text, second ?? after).trim() : undefined,
+            )
+          : undefined
       dictatedText = {
         text: text.trim(),
-        alternatives: afterAlternatives.map((reading) => relayedCommand(before, reading).trim()),
-        ...(afterLater
-          ? { later: afterLater.then((reading) => (reading ? relayedCommand(before, reading).trim() : undefined)) }
-          : {}),
+        alternatives: [
+          ...afterAlternatives.map((reading) => compose(head.text, reading).trim()),
+          ...head.alternatives.map((reading) => compose(reading, after).trim()),
+        ],
+        ...(later ? { later } : {}),
       }
       if (!manual && !busy) send()
     }
@@ -295,7 +354,7 @@
       onInterim: (heard) => {
         clearTimeout(silence)
         after = heard
-        text = relayedCommand(before, heard)
+        text = compose(head.text, heard)
       },
       onFinal: (heard, alternatives, later) => {
         clearTimeout(silence)

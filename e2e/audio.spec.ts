@@ -117,6 +117,18 @@ test('manual mode: recordings wait for « Terminer » or « Envoyer », the comm
   await page.getByRole('button', { name: 'Envoyer' }).click()
   await expect(items(page)).toHaveCount(count + 1, { timeout: 60_000 })
   await expect(items(page).last()).toContainText(command)
+
+  // Handed over too early: a pause after "transcris ceci", but the phrase went on (Chrome's last words
+  // say so when the dictation stops). The music is dropped and the dictation goes on.
+  await page.evaluate(
+    (phrases) => (window as unknown as VoiceWindow).__phrases.push(...phrases),
+    ['transcris ceci>transcris ceci à partir de', 'la mesure 9'],
+  )
+  await page.getByRole('button', { name: 'Dicter une commande' }).click()
+  const bar = page.getByRole('textbox', { name: 'Commande' })
+  await expect(bar).toHaveValue('transcris ceci à partir de la mesure 9', { timeout: 15_000 })
+  await expect(recording).toHaveCount(0)
+  await expect(page.getByText('Enregistrement annulé.')).toHaveCount(0)
 })
 
 const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']

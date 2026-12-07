@@ -85,13 +85,26 @@ export function expectsRecording(command: string, context: AnticipationContext):
   return TRIGGERS.some((trigger) => !trigger.endOnly && trigger.pattern.test(text) && announces(trigger, text, context))
 }
 
+/** Hesitations, when the recognizer writes them: "transcris ceci euh" still ends with "ceci". */
+const FILLERS = /(?:\s+(?:euh+|heu+|hum+|hm+|bah|ben|eh|hein|um+|uh+))+$/
+
 /** A dictated phrase ends with an announcement of music: the relay hands the microphone to the music. */
 export function endsWithTrigger(phrase: string, context: AnticipationContext): boolean {
-  const text = normalize(phrase)
+  const text = ` ${normalize(phrase)}`.replace(FILLERS, '').trim()
   return TRIGGERS.some((trigger) => {
     const atEnd = new RegExp(`(?:${trigger.pattern.source})$`)
     return atEnd.test(text) && announces(trigger, text, context)
   })
+}
+
+/**
+ * The relay started too early: the recognizer's last words (`final`, given when the dictation was
+ * stopped to hand over) go on after the announcement ("transcris ceci" → "transcris ceci à partir
+ * de"). The person was still speaking: the music has not started yet.
+ */
+export function relayOverrun(before: string, final: string, context: AnticipationContext): boolean {
+  const words = (text: string) => ` ${normalize(text)}`.replace(FILLERS, '').trim().split(' ').filter(Boolean)
+  return words(final).length > words(before).length && !endsWithTrigger(final, context)
 }
 
 /** Where the music was played in a relayed command, as the model and the history read it. */

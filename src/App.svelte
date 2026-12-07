@@ -6,7 +6,7 @@
   import type { RecordRequest } from './agent/agent'
   import type { Dictation } from './agent/prompt'
   import type { CaptureKind } from './audio/analyze'
-  import { endsWithTrigger, expectsRecording, PLAYED_MARK } from './audio/anticipate'
+  import { endsWithTrigger, expectsRecording, PLAYED_MARK, relayOverrun } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { MANUAL_MONITOR } from './audio/monitor'
@@ -569,7 +569,8 @@
     if (await handle.done) return true
     if (relayed === take) relayed = undefined
     const { reason } = await take
-    if (reason) recordNotice = reason
+    // Cancelled: by the person, or because they were still speaking (the dictation goes on).
+    if (reason && handle.reason !== 'cancelled') recordNotice = reason
     return false
   }
 
@@ -860,6 +861,15 @@
               justRecorded: session.entries.at(-1)?.kind === 'capture',
             }),
           play: playForRelay,
+          overrun: (before, final) =>
+            relayOverrun(before, final, {
+              hasSelection: !!selection,
+              justRecorded: session.entries.at(-1)?.kind === 'capture',
+            }),
+          cancel: () => {
+            void logEvent('speech', { phase: 'relay-overrun' }, projectId)
+            recorder?.cancel()
+          },
         }
       : undefined}
   />

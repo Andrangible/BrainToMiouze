@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { performance } from '../engine/capture/performance'
-import { endsWithTrigger, expectsRecording, relayedCommand, TRIGGERS } from './anticipate'
+import { endsWithTrigger, expectsRecording, relayedCommand, relayOverrun, TRIGGERS } from './anticipate'
 import { MANUAL_MONITOR, RecordingMonitor } from './monitor'
 import { synthesize } from './synth'
 
@@ -90,9 +90,21 @@ describe('endsWithTrigger (relay)', () => {
     ['écoute', none, true],
     ['je vais te jouer', none, true],
     ['transcris ceci à la main gauche mesure 18', none, false],
+    ['transcris ceci euh', none, true],
+    ['transcris ceci euh hum', none, true],
+    ['transcris ceci euh à', none, false],
+    ['transcrit ces notes au piano mesure 12', none, false],
     ['double ça aux altos', none, false],
     ['ajoute un piano', none, false],
   ])('%s', (phrase, context, expected) => expect(endsWithTrigger(phrase, context)).toBe(expected))
+
+  it('sees that the person was still speaking when the relay handed over', () => {
+    // André's session of 7 Dec: "transcrit ceci à partir de [la mesure 3]", handed over after "ceci".
+    expect(relayOverrun('transcrit ceci', 'transcrit ceci à partir de', none)).toBe(true)
+    expect(relayOverrun('transcrit ceci', 'transcrit ceci', none)).toBe(false)
+    expect(relayOverrun('transcrit ceci', 'transcris ceci euh', none)).toBe(false)
+    expect(relayOverrun('insère', 'insère ce motif', none)).toBe(false)
+  })
 
   it('keeps "ça" for the end of a dictated phrase only', () => {
     expect(expectsRecording('mets ça à la flûte', none)).toBe(false)

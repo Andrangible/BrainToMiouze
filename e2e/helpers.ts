@@ -11,7 +11,8 @@ export type VoiceWindow = Window & { __phrases: string[]; __spoken: string[] }
 /**
  * Replaces the browser's speech recognition and synthesis: each time the microphone listens, it
  * hears the next phrase of `window.__phrases` (half of it first, as an interim result; other readings
- * of the final phrase after "|", as the recognizer's alternatives); what is read
+ * of the final phrase after "|", as the recognizer's alternatives; "shown>final": only `shown` as an
+ * interim result, then `final` when the microphone is stopped, as Chrome gives its last words); what is read
  * aloud goes to `window.__spoken`. `recognition: false` removes speech recognition (as in Firefox).
  */
 export async function fakeSpeech(page: Page, options: { recognition?: boolean; speakReplies?: boolean } = {}) {
@@ -28,12 +29,19 @@ export async function fakeSpeech(page: Page, options: { recognition?: boolean; s
         onresult: ((event: unknown) => void) | null = null
         onerror: ((event: unknown) => void) | null = null
         onend: (() => void) | null = null
+        onStop: (() => void) | undefined
         start() {
           const [phrase, ...others] = (w.__phrases.shift() ?? '').split('|')
           const emit = (text: string, isFinal: boolean) => {
             const readings = isFinal ? [text, ...others] : [text]
             const result = readings.slice(0, this.maxAlternatives).map((transcript) => ({ transcript }))
             this.onresult?.({ results: [Object.assign(result, { isFinal })] })
+          }
+          const [shown, last] = phrase.split('>')
+          if (last !== undefined) {
+            setTimeout(() => emit(shown, false), 50)
+            this.onStop = () => emit(last, true)
+            return
           }
           const words = phrase.split(' ')
           setTimeout(() => emit(words.slice(0, Math.ceil(words.length / 2)).join(' '), false), 50)
@@ -44,6 +52,8 @@ export async function fakeSpeech(page: Page, options: { recognition?: boolean; s
           }, 150)
         }
         stop() {
+          this.onStop?.()
+          this.onStop = undefined
           this.onend?.()
         }
         abort() {}
