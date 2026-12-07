@@ -41,6 +41,7 @@ Aujourd'hui (`src/ui/ScoreView.svelte`) : un clic ou un toucher sur une note la 
 
 ## Voix et dictée
 
+- Chrome perd parfois le début de la phrase en dictée continue (séance du 7 déc. : seul « en noir mesure 3 piano main droite » gardé). Regarder `trail` (textes intermédiaires de l'événement `end`) dans le journal de la prochaine séance.
 - Mode mains libres : le micro se rouvre après une question lue à voix haute.
 - Délai d'envoi réglable en mode automatique (1,5 s fixe aujourd'hui).
 - Whisper comme reconnaissance principale derrière `SpeechInput` (privée, hors ligne, et la dictée dans Firefox) sur les appareils assez rapides : 3 à 4 s par phrase sur la Surface et le Lenovo, 9 s sur la Galaxy Tab.
