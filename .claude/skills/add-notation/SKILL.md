@@ -68,4 +68,4 @@ npm run format
 
 Then the Playwright tests that touch the display or the import (`npx playwright test e2e/import.spec.ts e2e/smoke.spec.ts --trace off`).
 
-Update CLAUDE.md (in French): « Règles » if a new modelling rule appears, « Limites connues » for what is not exported, imported, displayed or played, and the « État » entry of the current work.
+Update CLAUDE.md (in French): « Règles » if a new modelling rule appears, « Limites connues » for what is not exported, imported, displayed or played. Add an entry for the work to `docs/journal.md`.

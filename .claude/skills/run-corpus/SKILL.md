@@ -68,5 +68,5 @@ xmllint --noout --nonet --schema tools/musicxml-xsd/musicxml.xsd corpus-runs/<di
 
 1. Copy `transcript.json` and `score.musicxml` (not `progress.json`) to `docs/corpus-runs/<YYYY-MM-DD>-<milestone>-<short-name>/`, for example `2026-11-30-j5-haiku-real-takes`.
 2. Add a row to the table of `docs/corpus-runs/README.md`: folder, milestone, models (and what changed: prompt, effort, takes), result and cost.
-3. Add the run to the matching table of CLAUDE.md, section « Développement » (in French): passage, résultat, requêtes, coût, remarques. If the run settles an open question (« Questions ouvertes ») or validates a milestone, update that too.
+3. Add the run to the matching entry of `docs/journal.md` (in French): passage, résultat, requêtes, coût, remarques. If the run validates a milestone, update the short « État » of CLAUDE.md; if it settles an open question, update « Questions ouvertes » of CLAUDE.md and remove it from `TODO.md`.
 4. `npm run format`, then commit with a message in English.

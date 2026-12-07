@@ -1,6 +1,6 @@
 # Passages du corpus avec de vrais modèles
 
-Traces des passages cités dans `CLAUDE.md` (section « Développement ») : `transcript.json` (commande, résultat attendu, vérification, résumé de l'agent, appels d'outils, avertissements, questions) et `score.musicxml` (partition finale). Les passages en cours s'écrivent dans `corpus-runs/`, ignoré par git ; on recopie ici ceux qui servent de référence. Les passages du corpus audio (`--corpus audio`) gardent aussi les captures transcrites (`captures` dans `transcript.json`).
+Traces des passages cités dans `docs/journal.md` : `transcript.json` (commande, résultat attendu, vérification, résumé de l'agent, appels d'outils, avertissements, questions) et `score.musicxml` (partition finale). Les passages en cours s'écrivent dans `corpus-runs/`, ignoré par git ; on recopie ici ceux qui servent de référence. Les passages du corpus audio (`--corpus audio`) gardent aussi les captures transcrites (`captures` dans `transcript.json`).
 
 | Dossier                                | Jalon | Modèles                                                                                                                           | Résultat                                                                                             |
 | -------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
