@@ -72,6 +72,13 @@ describe('expectsRecording', () => {
     ['transcris ces notes en croches', { hasSelection: false, justRecorded: true }, false],
     ['écoute je vais jouer un autre motif', { hasSelection: false, justRecorded: true }, true],
     ['violoncelles arpèges do mi bémol sol en triolets', none, false],
+    ['ajoute ça après les croches de la mesure 6', none, true],
+    ['transcrit ça à la flûte', none, true],
+    ['transcris-moi ça au piano', none, true],
+    ['ajoute ça après les croches de la mesure 6', { hasSelection: true, justRecorded: false }, false],
+    ['ajoute ça aux altos', { hasSelection: false, justRecorded: true }, false],
+    ['double ça aux altos', none, false],
+    ['mets ça staccato', none, false],
     ['ajoute un piano', none, false],
   ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
 })

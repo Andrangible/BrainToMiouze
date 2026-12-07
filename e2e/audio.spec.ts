@@ -52,10 +52,10 @@ test('records music before, during and in the middle of commands, then undoes (a
     await expect(items(page).last()).toContainText(entry.reference!.summary)
     await expect(items(page).last()).not.toContainText('✗')
   }
-  expect(captures).toBe(7)
-  // The last command recorded c7 in the middle of the dictation, as one step of the history.
+  expect(captures).toBe(AUDIO_CORPUS.length)
+  // The last command (« ajoute ça… », no selection) recorded c8 as soon as it was sent, as one step of the history.
   const last = items(page).last()
-  await expect(last.getByTestId('capture')).toContainText('c7')
+  await expect(last.getByTestId('capture')).toContainText('c8')
   // The detected notes can be played, the sound downloaded.
   await last.getByRole('button', { name: 'Écouter les notes' }).click()
   await expect
@@ -63,7 +63,7 @@ test('records music before, during and in the middle of commands, then undoes (a
     .toBeGreaterThanOrEqual(6)
   const download = page.waitForEvent('download')
   await last.getByRole('link', { name: 'Son (WAV)' }).click()
-  expect((await download).suggestedFilename()).toBe('enregistrement-c7.wav')
+  expect((await download).suggestedFilename()).toBe('enregistrement-c8.wav')
   // Undo removes the notes and the capture together.
   await page.getByRole('button', { name: 'Annuler', exact: true }).click()
   await expect(items(page).nth(-2).getByRole('button', { name: 'Écouter les notes' })).toHaveCount(0)

@@ -43,6 +43,14 @@ export const TRIGGERS: readonly Trigger[] = [
     endOnly: true,
   },
   {
+    // "ça" inside a command is too common ("double ça aux altos", "mets ça staccato"), but after a verb
+    // that writes music, without a selection or a recording just made, it can only be music to come.
+    label: '« transcris ça », « ajoute ça », « insère ça », « écris ça »… (sans sélection)',
+    pattern:
+      /\b(transcri[st]?|transcrire|transcrivez|note|notez|noter|ecris|ecrit|ecrire|ecrivez|ajoute|ajoutez|ajouter|insere|inserez|inserer|place|placez|placer)\s+(moi\s+)?(ca|cela)\b/,
+    kind: 'deictic',
+  },
+  {
     label: '« ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »…',
     pattern:
       /\b(ce|cet|cette|ces|this|these)\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\b/,

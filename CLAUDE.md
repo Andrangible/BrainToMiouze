@@ -248,7 +248,7 @@ Micro (getUserMedia sans traitement de la voix + AudioWorklet), fin automatique 
 - L'outil `record_audio` (`kind: notes | rhythm`) est répondu par la personne, comme `ask_user` : l'application enregistre jusqu'à la fin du jeu, transcrit, ajoute la capture au brouillon de la commande et renvoie sa vue. Le LLM l'écrit ensuite avec `insert_capture`. La commande, l'enregistrement compris, reste une transaction annulable d'un coup.
 - **Anticipation** : si la commande annonce de la musique (« ce motif », « ces notes », « écoute », « je vais jouer »… sans sélection et sans enregistrement juste avant), l'application écoute dès l'envoi, sans attendre la première réponse du modèle (2 s avec Haiku, parfois bien plus en ligne). Le message dit alors au modèle que le micro enregistre ; s'il n'appelle pas `record_audio`, la prise est abandonnée.
 - **Relais dictée ↔ musique** (réglage, activé par défaut) : quand la phrase dictée se termine par une tournure déclencheuse (les hésitations « euh », « hum »… en fin de phrase ne comptent pas) et que le navigateur termine la phrase, ou que les mots ne bougent plus pendant 1,5 s, la dictée passe le micro à la musique (« À vous : jouez ») ; la musique s'arrête après un court silence (1,2 s, réglable), puis la dictée reprend pour la suite de la commande (« Continuez la commande… » ; rien en 3 s : la commande part telle quelle). La commande part sous la forme « transcris ceci (musique jouée) à la main gauche mesure 18 », avec la prise déjà transcrite, et le modèle apprend que la musique a été jouée au milieu.
-- **Tournures déclencheuses** (une seule liste, `TRIGGERS` de `src/audio/anticipate.ts`, affichée dans les réglages) : « ceci » ; « ça », « cela » (en fin de phrase seulement, sans sélection) ; « ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »… ; « écoute », « écoutez », « enregistre » ; « je vais jouer / chanter / taper / fredonner » ; « ce que je joue / chante… ». En fin de phrase dictée, elles déclenchent le relais ; au milieu d'une commande envoyée, l'anticipation.
+- **Tournures déclencheuses** (une seule liste, `TRIGGERS` de `src/audio/anticipate.ts`, affichée dans les réglages) : « ceci » ; « ça », « cela » (en fin de phrase, sans sélection) ; « transcris ça », « ajoute ça », « insère ça », « écris ça »… (n'importe où, sans sélection ni prise juste avant : « double ça aux altos » ou « mets ça staccato » n'enregistrent pas) ; « ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »… ; « écoute », « écoutez », « enregistre » ; « je vais jouer / chanter / taper / fredonner » ; « ce que je joue / chante… ». En fin de phrase dictée, elles déclenchent le relais ; au milieu d'une commande envoyée, l'anticipation.
 - Fin de l'enregistrement : bouton « Terminer », ou automatiquement 2 s (réglable) après la dernière attaque quand le niveau est retombé, 30 s au plus ; rien entendu en 12 s → « Rien entendu ».
 - Tempo : pas de métronome par défaut (on joue librement, le moteur estime le tempo) ; en option, un décompte d'une mesure à ♩ = 90, et un métronome pendant la prise avec des écouteurs.
 
@@ -288,7 +288,7 @@ Le cerveau reste le même fournisseur que pour les autres commandes : il ne reç
 
 **Corpus audio**
 
-Sept entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chacune avec son enregistrement, fait avant la commande (bouton ⏺), pendant (`record_audio`) ou au milieu (relais) :
+Huit entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, chacune avec son enregistrement, fait avant la commande (bouton ⏺), pendant (`record_audio`) ou au milieu (relais) :
 
 | # | Enregistrement | Commande | Résultat attendu |
 | --- | --- | --- | --- |
@@ -299,6 +299,7 @@ Sept entrées (`src/corpus/audio.ts`) enchaînées sur la partition de test, cha
 | A5 | Motif au piano, pendant | « insère ce motif à la mesure 7 à la flûte » | Enregistrement puis motif en croches et noires à la flûte |
 | A6 | Accords au piano, pendant | « écoute ces accords et mets-les à la main gauche du piano mesures 5 et 6 » | Do mineur, fa mineur en blanches, sol majeur en ronde |
 | A7 | Motif au piano, au milieu (relais) | « transcris ceci » [musique] « à la main gauche du piano mesure 7 » | Le motif à la main gauche, m. 7 |
+| A8 | Motif au piano, pendant | « ajoute ça après les croches de la mesure 5 à la flûte » | Enregistrement (« ça » sans sélection), puis le motif à la flûte au 4ᵉ temps de la m. 5 |
 
 Les enregistrements sont pour l'instant synthétiques ; les vraies prises se déposent dans `corpus-audio/` (mode d'emploi dans son README) et remplacent alors les fichiers synthétiques.
 
@@ -488,7 +489,7 @@ src/storage/db.ts      projets dans IndexedDB (v3 : store projects, projet coura
 src/project/           format.ts (fichier .btm, zod), open.ts (reconnaître et ouvrir un fichier), import.ts (import → session),
                        shared.ts (fichier partagé à l'application, relayé par le service worker)
 src/corpus/            les 21 commandes de test (22 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable ;
-                       audio.ts (corpus audio du J5 : 6 entrées, enregistrements écrits en musique), audioFixtures.ts
+                       audio.ts (corpus audio du J5 : 8 entrées, enregistrements écrits en musique), audioFixtures.ts
                        (enregistrements sous Node : vraies prises de corpus-audio/ ou synthèse, puis transcription)
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
 src/ui/                composants Svelte 5 (runes) : barre de commande, micro et bouton ⏺, historique (captures écoutables, WAV), réglages (agent, voix, enregistrement), sélection et surlignage, zoom (zoom.ts : échelle, paliers, mémoire)
