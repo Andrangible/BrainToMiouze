@@ -73,6 +73,7 @@
     voiceSettings,
   } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
+  import { scoreDiff } from './debug/scoreDiff'
   import { debugSpeechInput } from './debug/speech'
   import { whisperBoost, type BoostTranscriber } from './speech/boost'
   import type { WhisperState } from './ui/settings'
@@ -250,9 +251,31 @@
   }
 
   function update(next: SessionState): void {
+    logUndo(session, next)
     session = next
     void persist(projectId, next)
     if (!selectionLabel) selection = undefined
+  }
+
+  /**
+   * Undo and redo in the debug log, with what the score had and has over the measures that changed:
+   * the snapshot of an undone command is dropped at the next command, and with it what it wrote.
+   */
+  function logUndo(previous: SessionState, next: SessionState): void {
+    const last = next.entries.at(-1)
+    if (next.entries.length <= previous.entries.length || !last || last.status !== 'done') return
+    if (last.kind !== 'undo' && last.kind !== 'redo') return
+    const target = (last.kind === 'undo' ? next.redoStack : next.undoStack).at(-1)?.entryId
+    void logEvent(
+      'undo',
+      {
+        kind: last.kind,
+        entryId: target,
+        command: next.entries.find((entry) => entry.id === target)?.command,
+        diff: scoreDiff(previous.score, next.score),
+      },
+      projectId,
+    )
   }
 
   /** Shows another session; the previous project stays in « Mes partitions ». */
@@ -452,6 +475,8 @@
       },
     })
     // A recording the agent did not ask for is dropped.
+    if (anticipated)
+      void logEvent('recording', { kind: 'auto', result: 'dropped', reason: 'not asked by the agent' }, commandProject)
     anticipated?.cancel()
     anticipated = undefined
     if (recorder) recorder.cancel()

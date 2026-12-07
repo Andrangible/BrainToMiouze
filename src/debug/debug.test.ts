@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Exchange } from '../agent/agent'
 import { referenceProvider } from '../agent/providers/scripted'
 import { CORPUS } from '../corpus/commands'
-import { runSessionCommand, newSession } from '../session/session'
+import { runSessionCommand, newSession, undo } from '../session/session'
 import { settingsWithoutKeys, type StoredSettings } from '../ui/settings'
 import { buildDebugZip } from './export'
+import { scoreDiff } from './scoreDiff'
 import { clearDebugData, listDictations, listEvents, logEvent, saveDictation, useDebugFactory } from './store'
 
 beforeEach(() => useDebugFactory(new IDBFactory()))
@@ -112,5 +113,19 @@ describe('debug export', () => {
       file: '001.webm',
       text: "family d'écart",
     })
+  })
+})
+
+describe('scoreDiff', () => {
+  it('keeps what an undone command had written, over the measures it changed', async () => {
+    let state = newSession()
+    for (const entry of CORPUS.slice(0, 2)) state = await runSessionCommand(state, entry.command, { provider: reference })
+    const undone = undo(state)
+    const diff = scoreDiff(state.score, undone.score)!
+    // Command 2 wrote the cello arpeggios in measures 1–2; undoing it leaves rests.
+    expect(diff).toMatchObject({ from: 1, to: 2 })
+    expect(diff.before.find((line) => line.startsWith('p') && line.includes('3['))).toBeDefined()
+    expect(diff.after.every((line) => !line.includes('3['))).toBe(true)
+    expect(scoreDiff(state.score, state.score)).toBeUndefined()
   })
 })
