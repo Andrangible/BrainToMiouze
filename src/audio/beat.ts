@@ -42,3 +42,28 @@ export function tappedTempo(taps: readonly number[]): number | undefined {
   if (used.length < 2 || used.at(-1)! - used[0] <= 0) return undefined
   return (60_000 * (used.length - 1)) / (used.at(-1)! - used[0])
 }
+
+/** A reading of `AudioContext.getOutputTimestamp()`: `contextTime` (s) leaves the speakers at `performanceTime` (ms). */
+export interface OutputStamp {
+  contextTime?: number
+  performanceTime?: number
+}
+
+/** The output is really playing: before it starts, both times stay at 0. */
+export function outputRunning(stamp: OutputStamp | undefined): stamp is Required<OutputStamp> {
+  return !!stamp && (stamp.contextTime ?? 0) > 0 && (stamp.performanceTime ?? 0) > 0
+}
+
+/**
+ * When a sound scheduled at `at` on the audio clock is heard, on the page's clock (ms). From the output
+ * timestamp when the output plays; otherwise from the context's clock and its declared output latency,
+ * which a sound card just woken up (the first take) makes late.
+ */
+export function heardTime(
+  at: number,
+  stamp: OutputStamp | undefined,
+  fallback: { currentTime: number; now: number; outputLatency: number },
+): number {
+  if (outputRunning(stamp)) return stamp.performanceTime + (at - stamp.contextTime) * 1000
+  return fallback.now + (at - fallback.currentTime + fallback.outputLatency) * 1000
+}

@@ -18,7 +18,13 @@ export interface Recording {
    * Latency included in the downbeat (debug log): measured on the count-in clicks heard by the
    * microphone, or as reported by the browser (headphones, clicks not heard).
    */
-  latency?: { seconds: number; source: 'clicks' | 'reported'; reported: number }
+  latency?: {
+    seconds: number
+    source: 'clicks' | 'reported'
+    reported: number
+    /** Count-in: time the sound card took to play, and how far the beat marker was moved once it did. */
+    output?: { waitedMs: number; correctionMs: number }
+  }
   /** How the recording ended (debug log): by the monitor or « Terminer », and the room's level in dBFS. */
   end?: { by: 'silence' | 'held' | 'max' | 'button'; floor?: number }
 }

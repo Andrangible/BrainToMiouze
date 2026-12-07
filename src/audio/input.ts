@@ -5,6 +5,7 @@
  * The rest of the app only sees recordings.
  */
 import type { Recording } from './analyze'
+import { heardTime, type OutputStamp, outputRunning } from './beat'
 import { measureClickLatency } from './latency'
 import { DEFAULT_MONITOR, type MonitorOptions, type MonitorStatus, RecordingMonitor } from './monitor'
 
@@ -120,6 +121,9 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
       handle.done = (async (): Promise<Recording | undefined> => {
         let stream: MediaStream | undefined
         let context: AudioContext | undefined
+        let resync: ReturnType<typeof setInterval> | undefined
+        let clockStart: number | undefined
+        let lastStart: number | undefined
         try {
           stream = await mediaDevices.getUserMedia!({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
@@ -135,6 +139,11 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           const silent = context.createGain()
           silent.gain.value = 0
           source.connect(node).connect(silent).connect(context.destination)
+
+          // A sound card just woken up plays nothing for a while although the context's clock runs: clicks
+          // scheduled then were heard late, after the beat marker (André, first take after a while).
+          const outputWait = options.countIn ? await waitForOutput(context) : 0
+          if (cancelled()) return undefined
 
           // Count-in: clicks scheduled on the audio clock; the recording keeps a little before the downbeat.
           const rate = context.sampleRate
@@ -152,13 +161,23 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           if (options.countIn) {
             const clicks = options.metronome ? options.countIn.beats + 120 : options.countIn.beats
             for (let k = 0; k < clicks; k++) click(context, clickStart + k * beat, k % options.countIn.beats === 0)
-            // The audio clock mapped to the page's clock, plus the output latency: the marker flashes when the click is heard.
-            const heardAt = (clickStart - context.currentTime + (context.outputLatency || 0)) * 1000
-            options.onBeatClock?.({
-              start: performance.now() + heardAt,
-              beatMs: beat * 1000,
-              beats: options.countIn.beats,
-            })
+            // The marker flashes when a click is heard: the first click on the page's clock, read again while
+            // recording, as the output timestamp becomes known or the sound card drifts.
+            const beats = options.countIn.beats
+            const audio = context
+            const sync = () => {
+              const start = heardTime(clickStart, outputStamp(audio), {
+                currentTime: audio.currentTime,
+                now: performance.now(),
+                outputLatency: audio.outputLatency || 0,
+              })
+              clockStart ??= start
+              if (lastStart !== undefined && Math.abs(start - lastStart) < 4) return
+              lastStart = start
+              options.onBeatClock?.({ start, beatMs: beat * 1000, beats })
+            }
+            sync()
+            resync = setInterval(sync, 250)
           }
           const keepFrom = options.countIn ? Math.round((downbeat - PRE_ROLL) * rate) : 0
           // The count-in as the microphone heard it, to measure the real latency on its clicks.
@@ -202,6 +221,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             if (status.value !== 'running') resolve()
           })
           node.port.onmessage = null
+          clearInterval(resync)
           if (cancelled() || kept === 0) return undefined
           const samples = concat(chunks, kept)
           const end: Recording['end'] = { by: monitor.end ?? 'button', floor: monitor.floorDb }
@@ -213,7 +233,16 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             samples,
             sampleRate: rate,
             click: { qpm: options.countIn.qpm, downbeat: PRE_ROLL + latency },
-            latency: { seconds: latency, source: measured === undefined ? 'reported' : 'clicks', reported },
+            latency: {
+              seconds: latency,
+              source: measured === undefined ? 'reported' : 'clicks',
+              reported,
+              // How long the sound card took to play, and how far the marker moved once it did.
+              output: {
+                waitedMs: Math.round(outputWait),
+                correctionMs: Math.round((lastStart ?? 0) - (clockStart ?? 0)),
+              },
+            },
             end,
           }
         } catch (error) {
@@ -222,6 +251,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             ERRORS[name] ?? `Enregistrement impossible : ${error instanceof Error ? error.message : String(error)}`
           return undefined
         } finally {
+          clearInterval(resync)
           stream?.getTracks().forEach((track) => track.stop())
           void context?.close()
         }
@@ -229,6 +259,23 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
       return handle
     },
   }
+}
+
+function outputStamp(context: AudioContext): OutputStamp | undefined {
+  return typeof context.getOutputTimestamp === 'function' ? context.getOutputTimestamp() : undefined
+}
+
+/**
+ * Waits until the sound card really plays (output timestamp past 0), at most `maxMs`; returns the
+ * milliseconds waited. Without the output timestamp (older browsers), returns at once.
+ */
+async function waitForOutput(context: AudioContext, maxMs = 1500): Promise<number> {
+  const started = performance.now()
+  if (typeof context.getOutputTimestamp !== 'function') return 0
+  while (!outputRunning(context.getOutputTimestamp()) && performance.now() - started < maxMs) {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  return performance.now() - started
 }
 
 function concat(chunks: Float32Array[], length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)): Float32Array {

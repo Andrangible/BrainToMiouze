@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beatAt, tappedTempo } from './beat'
+import { beatAt, heardTime, tappedTempo } from './beat'
 
 describe('beatAt', () => {
   const clock = { start: 1000, beatMs: 500, beats: 4 }
@@ -40,5 +40,19 @@ describe('tappedTempo', () => {
   it('starts over after a pause', () => {
     expect(tappedTempo([0, 500, 4000, 4750])).toBe(80)
     expect(tappedTempo([0, 500, 4000])).toBeUndefined()
+  })
+})
+
+describe('heardTime', () => {
+  const fallback = { currentTime: 2, now: 10_000, outputLatency: 0.02 }
+
+  it('follows the output timestamp when the output plays', () => {
+    // 2.5 s on the audio clock is heard 500 ms after 2 s, itself heard at 10 300 ms (a late sound card).
+    expect(heardTime(2.5, { contextTime: 2, performanceTime: 10_300 }, fallback)).toBe(10_800)
+  })
+
+  it('falls back on the context clock before the output starts', () => {
+    expect(heardTime(2.5, { contextTime: 0, performanceTime: 0 }, fallback)).toBeCloseTo(10_520)
+    expect(heardTime(2.5, undefined, fallback)).toBeCloseTo(10_520)
   })
 })
