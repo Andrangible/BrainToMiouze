@@ -52,7 +52,12 @@ export interface DetectedOnset {
   time: number
   /** Strength of the onset relative to the threshold, 0..1. */
   strength: number
+  /** Loudest frame level within 50 ms of the onset, in dBFS: a tap and a rustle can have the same flux. */
+  level: number
 }
+
+/** Frames after an onset whose level counts as its own. */
+const ONSET_LEVEL_SECONDS = 0.05
 
 export interface OnsetDetectorOptions {
   /** Threshold above the recent mean flux. */
@@ -76,6 +81,7 @@ export class OnsetDetector {
   private readonly history: number[] = []
   private readonly fluxes: number[] = []
   private lastOnset = -Infinity
+  private previousLevel = -120
   private readonly sensitivity: number
   private readonly minGap: number
   private readonly silenceDb: number
@@ -146,17 +152,38 @@ export class OnsetDetector {
       const peak = candidate > this.fluxes[n - 3] && candidate >= flux
       const peakTime = time - HOP / this.sampleRate
       if (peak && candidate > threshold && peakTime - this.lastOnset >= this.minGap && this.level > this.silenceDb) {
-        this.onsets.push({ time: peakTime, strength: Math.min(1, (candidate - threshold) / (threshold + 1)) })
+        this.onsets.push({
+          time: peakTime,
+          strength: Math.min(1, (candidate - threshold) / (threshold + 1)),
+          level: Math.max(this.previousLevel, this.level),
+        })
         this.lastOnset = peakTime
       }
       this.history.push(candidate)
     }
+    const last = this.onsets.at(-1)
+    if (last && time - last.time <= ONSET_LEVEL_SECONDS) last.level = Math.max(last.level, this.level)
+    this.previousLevel = this.level
   }
 
   /** Seconds of audio analysed so far. */
   get time(): number {
     return (this.frames * HOP) / this.sampleRate
   }
+}
+
+/** A tap this far under the typical tap is a rustle, a bounce of the finger or the table ringing (dB). */
+const QUIET_TAP_DB = 15
+
+/**
+ * The onsets of a tapped rhythm: those within `QUIET_TAP_DB` of the median onset level. André's taps on
+ * a table were all within 7 dB of each other; the extra "taps" found between them were 20 to 30 dB under.
+ */
+export function loudOnsets(onsets: DetectedOnset[]): DetectedOnset[] {
+  if (onsets.length < 3) return onsets
+  const levels = onsets.map((onset) => onset.level).sort((a, b) => a - b)
+  const median = levels[Math.floor(levels.length / 2)]
+  return onsets.filter((onset) => onset.level >= median - QUIET_TAP_DB)
 }
 
 /** Onsets of a whole signal. */

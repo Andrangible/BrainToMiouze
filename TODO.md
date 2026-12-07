@@ -12,7 +12,8 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
   - refaire la prise de piano qui donnait des notes graves en fin de prise : l'historique doit montrer les bonnes notes et « · N sons écartés comme bruit » ;
   - le relais : dicter « transcris ceci », attendre « À vous : jouez », jouer, marquer une courte pause, dire « à la main gauche mesure 18 » ;
   - la commande d'abord (« insère ce motif à la mesure 5 au violon », puis jouer) et la musique d'abord (⏺, puis « transcris ces notes en croches à la flûte ») ;
-  - un rythme tapé sur la table, avec et sans décompte (réglages), puis « applique ce rythme aux… » ;
+  - un rythme tapé sur la table, avec et sans décompte (réglages), puis « applique ce rythme aux… » : refait le 7 déc., frappes en trop et décalage d'une double croche après le décompte corrigés ; à refaire pour vérifier (le journal de débogage doit montrer `latency` avec `source: clicks` quand le décompte sort du haut-parleur) ;
+  - une phrase de piano qui finit par une note tenue, avec le relais : la prise ne doit plus s'arrêter avant le relâchement de la note ;
   - noter ce qui rate (notes manquées ou en trop, tempo, octave, fin trop tôt ou trop tard, relais qui ne se déclenche pas) et envoyer les prises concernées par « ⋯ → Dernier enregistrement (WAV) » ou l'export de débogage, pour régler les seuils sur du vrai son.
 - **Prises du corpus audio** : les enregistrer (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio`. Si tout passe avec de vraies prises, le J5 est validé.
 - **Piano MIDI (J6)** : le Roland FP-7 a-t-il une sortie USB (ou seulement des prises MIDI, avec une interface USB) ? Branché à la Surface puis à la Galaxy Tab, est-il vu par Chrome ou Edge (Web MIDI) ? Enregistrer quelques fichiers `.mid` de jeu typique (classique avec rubato, jazz swingué, accords) pour le futur corpus MIDI.

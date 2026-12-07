@@ -43,11 +43,17 @@ export function rhythmSequence(staff: Staff, pitches: string[] | undefined, octa
 }
 
 /** Describes the grid and tempo used, for summaries. */
-export function renderedText(rendered: Pick<Rendered, 'qpm' | 'tempo' | 'tripletBeats'>, grid: Grid): string {
+export function renderedText(
+  rendered: Pick<Rendered, 'qpm' | 'tempo' | 'clickQpm' | 'tripletBeats'>,
+  grid: Grid,
+): string {
   const parts = [`grid ${grid}`]
   if (rendered.tripletBeats > 0) parts.push(`eighth-note triplets in ${rendered.tripletBeats} beat(s)`)
   if (rendered.qpm !== undefined) {
-    const source = { click: 'count-in', given: 'given', estimated: 'estimated' }[rendered.tempo!]
+    const source =
+      rendered.clickQpm !== undefined
+        ? `count-in at ${Math.round(rendered.clickQpm)}, played ${rendered.qpm < rendered.clickQpm ? 'slower' : 'faster'}`
+        : { click: 'count-in', given: 'given', estimated: 'estimated' }[rendered.tempo!]
     parts.push(`tempo quarter = ${Math.round(rendered.qpm)} (${source})`)
   }
   return parts.join(', ')

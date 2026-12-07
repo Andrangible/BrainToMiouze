@@ -160,6 +160,28 @@ describe('renderCapture', () => {
     expect(late.rendered.tempo).toBe('click')
   })
 
+  it('follows a player who drifts from the count-in, within a few percent', () => {
+    // André's tapped rhythm after a count-in at 90, without a metronome: played at about 84.
+    const rhythm = 'xe xq xe xq xq xq'
+    const drifting = (qpm: number) => {
+      const s = score()
+      const played = performance(rhythm, { taps: true, click: true, qpm, jitter: JITTER })
+      const capture = addCapture(s, { ...played, click: { qpm: 90, downbeat: played.click!.downbeat } })
+      const timeline = new Timeline(s)
+      const rendered = renderCapture({ capture, timeline, anchor: 0, grid: 'auto', keep: 'rhythm', sequence: [['C4']] })
+      return { text: inputsText(rendered.notes, timeline, rendered.regionStart), rendered }
+    }
+    const slower = drifting(84)
+    expect(slower.text).toBe('C4e C4q C4e C4q C4q | C4q')
+    expect(slower.rendered).toMatchObject({ tempo: 'click', clickQpm: 90 })
+    expect(Math.round(slower.rendered.qpm!)).toBeGreaterThan(80)
+    expect(Math.round(slower.rendered.qpm!)).toBeLessThan(88)
+    const steady = drifting(90)
+    expect(steady.text).toBe('C4e C4q C4e C4q C4q | C4q')
+    expect(Math.round(steady.rendered.qpm!)).toBe(90)
+    expect(steady.rendered.clickQpm).toBeUndefined()
+  })
+
   it('puts a tapped rhythm on given pitches', () => {
     const taps = render('xq xq xe xe xq', { taps: true }, { keep: 'rhythm', sequence: [['C4'], ['E4']] })
     expect(taps.text).toBe('C4q E4q C4e E4e C4q')

@@ -5,6 +5,7 @@
  * The rest of the app only sees recordings.
  */
 import type { Recording } from './analyze'
+import { measureClickLatency } from './latency'
 import { DEFAULT_MONITOR, type MonitorOptions, type MonitorStatus, RecordingMonitor } from './monitor'
 
 export interface RecordingProgress extends MonitorStatus {
@@ -127,18 +128,36 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           const beat = options.countIn ? 60 / options.countIn.qpm : 0
           const clickStart = context.currentTime + 0.15
           const downbeat = clickStart + (options.countIn ? options.countIn.beats * beat : 0)
-          const latency = (context.outputLatency || 0) + (context.baseLatency || 0)
+          // What the browser says; often far too little (10 ms reported for about 120 ms heard on Windows).
+          // `latency` (input) is in Chrome's track settings but not yet in the DOM types.
+          const settings = stream.getAudioTracks()[0]?.getSettings?.() as { latency?: number } | undefined
+          const inputLatency = settings?.latency
+          const reported =
+            (context.outputLatency || 0) +
+            (context.baseLatency || 0) +
+            (typeof inputLatency === 'number' && Number.isFinite(inputLatency) ? inputLatency : 0)
           if (options.countIn) {
             const clicks = options.metronome ? options.countIn.beats + 120 : options.countIn.beats
             for (let k = 0; k < clicks; k++) click(context, clickStart + k * beat, k % options.countIn.beats === 0)
           }
           const keepFrom = options.countIn ? Math.round((downbeat - PRE_ROLL) * rate) : 0
+          // The count-in as the microphone heard it, to measure the real latency on its clicks.
+          const clickFrames = options.countIn
+            ? Array.from({ length: options.countIn.beats }, (_, k) => Math.round((clickStart + k * beat) * rate))
+            : []
+          const heardUntil = Math.round((downbeat + 0.4) * rate)
+          const heard: Float32Array[] = []
+          let heardFrom: number | undefined
 
           const monitor = new RecordingMonitor(rate, { ...DEFAULT_MONITOR, ...options.monitor })
           const chunks: Float32Array[] = []
           let kept = 0
           node.port.onmessage = (event: MessageEvent<{ frame: number; samples: Float32Array }>) => {
             const { frame, samples } = event.data
+            if (clickFrames.length > 0 && frame < heardUntil) {
+              heardFrom ??= frame
+              heard.push(samples.slice())
+            }
             const skip = Math.max(0, keepFrom - frame)
             if (skip >= samples.length) {
               options.onProgress?.({ ...monitor.status, phase: 'count-in' })
@@ -164,16 +183,16 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           })
           node.port.onmessage = null
           if (cancelled() || kept === 0) return undefined
-          const samples = new Float32Array(kept)
-          let offset = 0
-          for (const chunk of chunks) {
-            samples.set(chunk, offset)
-            offset += chunk.length
-          }
+          const samples = concat(chunks, kept)
+          if (!options.countIn) return { samples, sampleRate: rate }
+          const measured =
+            heardFrom === undefined ? undefined : measureClickLatency(concat(heard), rate, heardFrom, clickFrames)
+          const latency = measured ?? reported
           return {
             samples,
             sampleRate: rate,
-            ...(options.countIn ? { click: { qpm: options.countIn.qpm, downbeat: PRE_ROLL + latency } } : {}),
+            click: { qpm: options.countIn.qpm, downbeat: PRE_ROLL + latency },
+            latency: { seconds: latency, source: measured === undefined ? 'reported' : 'clicks', reported },
           }
         } catch (error) {
           const name = error instanceof DOMException || error instanceof Error ? error.name : ''
@@ -188,6 +207,16 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
       return handle
     },
   }
+}
+
+function concat(chunks: Float32Array[], length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)): Float32Array {
+  const all = new Float32Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    all.set(chunk, offset)
+    offset += chunk.length
+  }
+  return all
 }
 
 /** A short click (higher on the first beat of the measure). */

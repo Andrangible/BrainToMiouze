@@ -14,7 +14,7 @@ const HARMONICS = new Set([12, 19, 24, 28, 31])
 
 export interface PostprocessOptions {
   /** Onsets found by spectral flux: a repeated note is kept separate only where one is heard. */
-  onsets: DetectedOnset[]
+  onsets: Pick<DetectedOnset, 'time' | 'strength'>[]
   /** RMS level of the audio between two times, in dBFS: notes heard in silence are dropped. */
   level?: (start: number, end: number) => number
   /** Noise floor of the recording, in dBFS: a note must stand above it. */
@@ -103,7 +103,7 @@ function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: 
   return { kept, ignored: notes.length - kept.length }
 }
 
-function joinFragments(notes: PitchNote[], onsets: DetectedOnset[]): PitchNote[] {
+function joinFragments(notes: PitchNote[], onsets: Pick<DetectedOnset, 'time'>[]): PitchNote[] {
   const sorted = [...notes].sort((a, b) => a.midi - b.midi || a.start - b.start)
   const joined: PitchNote[] = []
   for (const note of sorted) {

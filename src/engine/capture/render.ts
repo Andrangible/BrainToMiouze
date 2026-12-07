@@ -41,6 +41,8 @@ export interface Rendered {
   /** Tempo used, when the rhythm was kept. */
   qpm?: number
   tempo?: 'click' | 'given' | 'estimated'
+  /** Tempo of the count-in, when the player drifted from it. */
+  clickQpm?: number
   /** Number of beats written in triplets with the auto grid. */
   tripletBeats: number
   warnings: string[]
@@ -170,5 +172,18 @@ export function renderCapture(options: RenderOptions): Rendered {
   }
   tuplets = tuplets.filter((window, index) => tuplets.findIndex((other) => other.start === window.start) === index)
   const notes = spell(spans, timeline, tuplets)
-  return { notes, spans, regionStart, regionEnd, count, qpm, tempo, tripletBeats, warnings }
+  const click = capture.click?.qpm
+  const drifted = tempo === 'click' && click !== undefined && Math.round(qpm!) !== Math.round(click)
+  return {
+    notes,
+    spans,
+    regionStart,
+    regionEnd,
+    count,
+    qpm,
+    tempo,
+    ...(drifted ? { clickQpm: click } : {}),
+    tripletBeats,
+    warnings,
+  }
 }

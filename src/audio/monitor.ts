@@ -1,12 +1,12 @@
 /**
  * Follows a recording as it comes in: onsets, level, and when to stop. The recording ends a short
- * silence after the last note, or when nothing was played at all. Pure, so that it can be tested
- * with synthetic audio.
+ * silence after the last note has ended (not after its attack: a held note is still playing), or
+ * when nothing was played at all. Pure, so that it can be tested with synthetic audio.
  */
 import { OnsetDetector } from './onsets'
 
 export interface MonitorOptions {
-  /** Seconds without a new note (and quiet) after which the recording stops. */
+  /** Seconds of quiet after the last sound (its release, not its attack) after which the recording stops. */
   endSilence: number
   /** Longest recording, in seconds. */
   maxSeconds: number
@@ -33,6 +33,8 @@ export type MonitorDecision = 'continue' | 'finish' | 'nothing'
 export class RecordingMonitor {
   private readonly detector: OnsetDetector
   private floor = Infinity
+  /** End of the last frame louder than the quiet level: the release of the last sound. */
+  private lastSound = -Infinity
 
   constructor(
     sampleRate: number,
@@ -44,6 +46,12 @@ export class RecordingMonitor {
   push(samples: Float32Array): void {
     this.detector.push(samples)
     if (Number.isFinite(this.detector.level)) this.floor = Math.min(this.floor, this.detector.level)
+    if (!this.quiet) this.lastSound = this.detector.time
+  }
+
+  /** Close to the room's level: a held note or a resonating piano is not quiet. */
+  private get quiet(): boolean {
+    return this.detector.level < Math.max(this.floor + 15, -50)
   }
 
   get status(): MonitorStatus {
@@ -60,12 +68,11 @@ export class RecordingMonitor {
     if (last === undefined)
       return seconds >= Math.min(this.options.waitSeconds, this.options.maxSeconds) ? 'nothing' : 'continue'
     if (seconds >= this.options.maxSeconds) return 'finish'
-    const silent = seconds - last
-    // Quiet: close to the room's level (a held note or a resonating piano keeps it from stopping).
-    const quiet = this.detector.level < Math.max(this.floor + 15, -50)
-    if (silent >= this.options.endSilence && quiet) return 'finish'
-    // A held note keeps it going, but not forever (noise, a resonating instrument).
-    if (silent >= this.options.endSilence + 6) return 'finish'
+    // The silence starts when the last note ends: a note held past the end silence (a half note
+    // after a quick phrase) does not stop the recording while it sounds, nor right after its release.
+    if (this.quiet && seconds - Math.max(last, this.lastSound) >= this.options.endSilence) return 'finish'
+    // A held sound keeps it going, but not forever (noise, a resonating instrument).
+    if (seconds - last >= this.options.endSilence + 6) return 'finish'
     return 'continue'
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { performance } from '../engine/capture/performance'
-import { detectOnsets, fft } from './onsets'
+import { detectOnsets, fft, loudOnsets } from './onsets'
 import { synthesize, type Timbre } from './synth'
 
 const JITTER = [0, 25, -30, 15, -20, 30, -10, 20]
@@ -34,5 +34,30 @@ describe('detectOnsets', () => {
     const { expected, found } = check(text, timbre, options)
     expect(found, `found ${found.map((t) => t.toFixed(3)).join(' ')}`).toHaveLength(expected.length)
     found.forEach((time, i) => expect(Math.abs(time - expected[i])).toBeLessThan(0.035))
+  })
+})
+
+describe('loudOnsets', () => {
+  it('keeps the taps and drops the rustles 25 dB under them', () => {
+    // André's tapped rhythms: a light knock or a bounce of the finger between the taps, heard as taps.
+    const taps = performance('xe xq xe xq xq xq', { taps: true, start: 0.3 })
+    const rustles = performance('re xs rq re xs', { taps: true, start: 0.3 })
+    const audio = synthesize(taps, { timbre: 'taps', tail: 1 })
+    const quiet = synthesize(rustles, { timbre: 'taps', tail: 1, seed: 7, noiseDb: -120 })
+    for (let i = 0; i < quiet.length && i < audio.length; i++) audio[i] += 0.05 * quiet[i]
+    const all = detectOnsets(audio, 22050)
+    expect(all.length).toBeGreaterThan(taps.notes.length)
+    const kept = loudOnsets(all).map((onset) => onset.time)
+    expect(kept).toHaveLength(taps.notes.length)
+    kept.forEach((time, i) => expect(Math.abs(time - taps.notes[i].start)).toBeLessThan(0.035))
+  })
+
+  it('keeps accents and soft taps of the same rhythm', () => {
+    const audio = synthesize(performance('xq xq xq xq', { taps: true }), { timbre: 'taps' })
+    // Every other tap 9 dB softer.
+    const beat = Math.round((60 / 90) * 22050)
+    for (const start of [0.5 * 22050 + beat, 0.5 * 22050 + 3 * beat])
+      for (let i = 0; i < 0.1 * 22050; i++) audio[Math.round(start) + i] *= 0.35
+    expect(loudOnsets(detectOnsets(audio, 22050))).toHaveLength(4)
   })
 })

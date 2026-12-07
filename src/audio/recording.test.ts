@@ -27,6 +27,17 @@ describe('RecordingMonitor', () => {
     expect(result.at).toBeLessThan(last + 4.2)
   })
 
+  it('counts the end silence from the release of a held note, not from its attack', () => {
+    // André's take (relay, 1.2 s): a half note held for 1.2 s, released, then the phrase went on.
+    const played = performance('G4e A4e B4h rq C5q', { start: 0.5 })
+    const audio = synthesize(played, { timbre: 'piano', tail: 4 })
+    const result = follow(audio, 22050, { endSilence: 1.2, maxSeconds: 30, waitSeconds: 5 })
+    expect(result).toMatchObject({ decision: 'finish', onsets: 4 })
+    const release = played.notes.at(-1)!.start + played.notes.at(-1)!.duration
+    expect(result.at).toBeGreaterThan(release + 1.2)
+    expect(result.at).toBeLessThan(release + 1.8)
+  })
+
   it('gives up when nothing is played', () => {
     expect(follow(new Float32Array(22050 * 8))).toMatchObject({ decision: 'nothing' })
   })

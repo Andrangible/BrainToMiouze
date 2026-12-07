@@ -63,7 +63,7 @@ function previewText(capture: Capture, score: Score): string {
     const text = measures.slice(0, PREVIEW_MEASURES).join(' | ') + (measures.length > PREVIEW_MEASURES ? ' | …' : '')
     const tempo =
       rendered.tempo === 'click'
-        ? `tempo quarter = ${Math.round(rendered.qpm!)} (count-in)`
+        ? `tempo quarter = ${Math.round(rendered.qpm!)} (count-in${rendered.clickQpm ? ` at ${Math.round(rendered.clickQpm)}, followed` : ''})`
         : `estimated tempo quarter = ${Math.round(rendered.qpm!)} (first note = beat 1)`
     return `Default reading (grid auto, ${info.time.beats}/${info.time.beatType}, ${tempo}): ${text}`
   } catch (error) {

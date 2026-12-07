@@ -526,6 +526,7 @@
           kind,
           seconds: result.samples.length / result.sampleRate,
           sampleRate: result.sampleRate,
+          ...(result.latency ? { latency: result.latency } : {}),
           analysisMs: Date.now() - started,
           capture: data,
         },

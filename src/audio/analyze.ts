@@ -4,7 +4,7 @@
  * the same audio always gives the same capture; the model never hears it.
  */
 import type { CaptureData } from '../engine/model/types'
-import { detectOnsets } from './onsets'
+import { detectOnsets, loudOnsets } from './onsets'
 import { cleanNotesReport } from './postprocess'
 import { ANALYSIS_RATE, resample } from './resample'
 import type { PitchNote } from './transcribe'
@@ -14,6 +14,11 @@ export interface Recording {
   sampleRate: number
   /** Count-in before the recording: tempo and time of the downbeat in the recording (seconds). */
   click?: { qpm: number; downbeat: number }
+  /**
+   * Latency included in the downbeat (debug log): measured on the count-in clicks heard by the
+   * microphone, or as reported by the browser (headphones, clicks not heard).
+   */
+  latency?: { seconds: number; source: 'clicks' | 'reported'; reported: number }
 }
 
 /** Pitch transcription of 22 050 Hz mono audio (Basic Pitch, or a stand-in in tests). */
@@ -75,10 +80,12 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
   const duration = Math.round((recording.samples.length / recording.sampleRate) * 1000) / 1000
   const base = { duration, ...(recording.click ? { click: recording.click } : {}) }
   const onsets = detectOnsets(audio, ANALYSIS_RATE)
+  // A rhythm keeps only the real taps; the notes use every onset as evidence of an attack.
+  const taps = loudOnsets(onsets)
   const rhythm = (): CaptureData => ({
     kind: 'rhythm',
     ...base,
-    notes: onsets.map((onset) => ({
+    notes: taps.map((onset) => ({
       start: Math.round(onset.time * 1000) / 1000,
       duration: 0.05,
       confidence: Math.round(Math.max(0.5, onset.strength) * 100) / 100,
@@ -98,6 +105,6 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
     floor: noiseFloor(audio, ANALYSIS_RATE),
     monophonic: options.monophonic,
   })
-  if (options.kind === 'auto' && onsets.length >= 2 && notes.length < 0.5 * onsets.length) return rhythm()
+  if (options.kind === 'auto' && taps.length >= 2 && notes.length < 0.5 * taps.length) return rhythm()
   return { kind: 'notes', ...base, notes, ...(ignored > 0 ? { ignored } : {}) }
 }

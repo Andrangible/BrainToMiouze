@@ -34,6 +34,12 @@ const MIN_QPM = 50
 const MAX_QPM = 180
 /** Typical timing error of a human performance, in seconds. */
 const JITTER = 0.035
+/**
+ * After a count-in without a metronome, the player drifts from the clicks: André tapped about 8 %
+ * slower than the count-in. The tempo is searched within this ratio of the click, pulled towards it.
+ */
+const CLICK_DRIFT = 1.12
+const DRIFT_WEIGHT = 40
 /** An onset is moved to a free grid point only if this does not displace it by more (seconds). */
 const MAX_SHIFT = 0.105
 
@@ -271,10 +277,23 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
   })
 
   if (options.click) {
-    const timing = { secondsPerTick: spt(options.click.qpm), phase: options.click.downbeat }
-    const first = snapAll(times, timing.phase, timing.secondsPerTick, context)
-    const phase = adjustPhase(times, first, timing, context)
-    return result(snapAll(times, phase, timing.secondsPerTick, context), { ...timing, phase }, 'click')
+    // The downbeat is fixed (latency measured on the clicks); the tempo may drift a little from the
+    // count-in when the onsets fit a nearby tempo much better.
+    const click = options.click
+    let best: { cost: number; qpm: number; snap: Snap; timing: Timing } | undefined
+    for (let qpm = click.qpm / CLICK_DRIFT; qpm <= click.qpm * CLICK_DRIFT; qpm *= 1.0025) {
+      const timing = { secondsPerTick: spt(qpm), phase: click.downbeat }
+      const first = snapAll(times, timing.phase, timing.secondsPerTick, context)
+      const phase = adjustPhase(times, first, timing, context)
+      const snap = snapAll(times, phase, timing.secondsPerTick, context)
+      const drift = Math.log2(qpm / click.qpm)
+      const cost = (snap.cost + snap.ternary.size) / times.length + DRIFT_WEIGHT * drift * drift
+      const closer = best && Math.abs(drift) < Math.abs(Math.log2(best.qpm / click.qpm))
+      if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && closer)) {
+        best = { cost, qpm, snap, timing: { ...timing, phase } }
+      }
+    }
+    return result(best!.snap, best!.timing, 'click')
   }
   if (options.qpm !== undefined) {
     if (!(options.qpm >= 20 && options.qpm <= 300))
