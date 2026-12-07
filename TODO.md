@@ -94,7 +94,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Partager une prise de piano entre les deux mains.
 - Traits rapides : notes de moins de 0,13 s ignorées par Basic Pitch ; grille `auto` limitée aux doubles croches et aux triolets de croches.
 - Interrupteur du décompte dans l'interface principale (près du bouton ⏺), plutôt que dans les réglages.
-- Marqueur visuel de tempo : un témoin qui clignote à chaque temps (temps fort marqué) pendant le décompte et la prise. Il remplace le métronome sonore sans écouteurs, puisque le micro n'entend rien.
+- Marqueur visuel de tempo : un témoin qui clignote à chaque temps (temps fort marqué) pendant le décompte et la prise. Sans écouteurs, il remplace le métronome sonore, que le micro entendrait.
 - Décompte et métronome à un autre tempo que ♩ = 90.
 - Garder les sons des prises dans le `.btm`, en option (le fichier grossit).
 - Vérifier l'enregistrement dans Firefox.
