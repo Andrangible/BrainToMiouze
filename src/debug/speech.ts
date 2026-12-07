@@ -57,6 +57,8 @@ export function debugSpeechInput(inner: SpeechInput, options: DebugSpeechOptions
       const started = performance.now()
       let interim = ''
       let interims = 0
+      /** The interim texts, in order (repeats skipped): shows words the recognizer dropped or rewrote. */
+      const trail: string[] = []
       let final: { text: string; alternatives: string[] } | undefined
       void logEvent('speech', { phase: 'start' }, projectId)
       const take = options.keepAudio() ? recordInParallel(getUserMedia) : undefined
@@ -65,6 +67,7 @@ export function debugSpeechInput(inner: SpeechInput, options: DebugSpeechOptions
           onInterim: (text) => {
             interim = text
             interims++
+            if (trail.at(-1) !== text && trail.length < 80) trail.push(text)
             handlers.onInterim(text)
           },
           onFinal: (text, alternatives, later) => {
@@ -87,6 +90,7 @@ export function debugSpeechInput(inner: SpeechInput, options: DebugSpeechOptions
                 phase: 'end',
                 interims,
                 lastInterim: interim,
+                trail,
                 final: !!final,
                 ms: Math.round(performance.now() - started),
               },
