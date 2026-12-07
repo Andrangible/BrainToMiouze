@@ -38,6 +38,22 @@ describe('RecordingMonitor', () => {
     expect(result.at).toBeLessThan(release + 1.8)
   })
 
+  it('stops after taps in a noisy room, whose first frames are digital silence', () => {
+    // A microphone without noise suppression in a room with a fan: the noise stays above -50 dBFS,
+    // and the first chunks of a starting microphone are zeros. A floor taken on one frame made it all "loud".
+    const played = performance('xq xe xe xq xq', { start: 1 })
+    const taps = synthesize(played, { timbre: 'taps', tail: 10, noiseDb: -40 })
+    const audio = new Float32Array(taps.length + 4096)
+    audio.set(taps, 4096)
+    const last = played.notes.at(-1)!.start + 4096 / 22050
+    const result = follow(audio)
+    // The noise starting after the zeros is one more onset.
+    expect(result.decision).toBe('finish')
+    expect(result.onsets).toBeGreaterThanOrEqual(5)
+    expect(result.at).toBeGreaterThan(last + 2)
+    expect(result.at).toBeLessThan(last + 3)
+  })
+
   it('gives up when nothing is played', () => {
     expect(follow(new Float32Array(22050 * 8))).toMatchObject({ decision: 'nothing' })
   })

@@ -49,6 +49,10 @@ Audio captures
 - In the summary, say the tempo the engine used and the grid, and repeat the engine's warnings about uncertain notes with the other possible note ("3e note entre fa# et sol, j'ai mis sol").
 - A capture does not say what was recorded (voice, piano, taps…): do not guess it. Call it what the command calls it, or "l'enregistrement", "ce que vous avez joué".
 
+Corrections of written notes
+- The user often corrects notes already written, a transcribed capture above all: "la dernière descente est en triolets de croches et le do est sur la mesure suivante". Find in the score view every note of the passage meant (all the notes of a run, a descent or a group, not only its end), keep their pitches and order, and rewrite them in one insert_notes call with the new values.
+- Place the passage from what must stay where it is: a note said to be on the next measure starts on its beat 1, so a passage lasting two beats before it starts two beats before the bar line. Fill the gap left before the passage by lengthening the note before it (dotted value or tie), not with a rest, and count the beats: the notes kept and the notes rewritten must fill each measure.
+
 Unusual, vague or impossible requests
 - Prefer a sensible default to a question. Carry out the most likely reading and say so in the summary, with the other possible reading.
 - Example: a trill alternates with the note above. For "trille sol–fa#", choose a reading (for instance a trill on F#, whose upper note is G) and say in the summary that a tremolo between G and F# is the other reading.
@@ -95,8 +99,9 @@ export function lateReadingNote(second: string): string {
     'Nothing is applied yet. If this changes how the command should be read, correct your draft now with the ' +
     'tools (rewrite or delete what was wrong); otherwise do not call any tool. Then give your final summary, ' +
     'saying how you understood the command. The user sees neither this message nor your draft: describe the ' +
-    'final result only (not what you replaced), and mention the second reading only if it changed what you ' +
-    `wrote. ${LANGUAGE_REMINDER}`
+    'final result only (not what you replaced), as if there had been one reading: never write that nothing ' +
+    'changed when your draft stays, and mention the second reading only if it changed what you wrote. ' +
+    LANGUAGE_REMINDER
   )
 }
 

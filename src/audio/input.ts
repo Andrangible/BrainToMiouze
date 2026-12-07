@@ -184,7 +184,8 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           node.port.onmessage = null
           if (cancelled() || kept === 0) return undefined
           const samples = concat(chunks, kept)
-          if (!options.countIn) return { samples, sampleRate: rate }
+          const end: Recording['end'] = { by: monitor.end ?? 'button', floor: monitor.floorDb }
+          if (!options.countIn) return { samples, sampleRate: rate, end }
           const measured =
             heardFrom === undefined ? undefined : measureClickLatency(concat(heard), rate, heardFrom, clickFrames)
           const latency = measured ?? reported
@@ -193,6 +194,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             sampleRate: rate,
             click: { qpm: options.countIn.qpm, downbeat: PRE_ROLL + latency },
             latency: { seconds: latency, source: measured === undefined ? 'reported' : 'clicks', reported },
+            end,
           }
         } catch (error) {
           const name = error instanceof DOMException || error instanceof Error ? error.name : ''

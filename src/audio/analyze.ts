@@ -19,6 +19,8 @@ export interface Recording {
    * microphone, or as reported by the browser (headphones, clicks not heard).
    */
   latency?: { seconds: number; source: 'clicks' | 'reported'; reported: number }
+  /** How the recording ended (debug log): by the monitor or « Terminer », and the room's level in dBFS. */
+  end?: { by: 'silence' | 'held' | 'max' | 'button'; floor?: number }
 }
 
 /** Pitch transcription of 22 050 Hz mono audio (Basic Pitch, or a stand-in in tests). */

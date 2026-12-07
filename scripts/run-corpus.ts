@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { addUsage, EMPTY_USAGE, type LLMProvider, type TokenUsage } from '../src/agent/provider'
-import { CLAUDE_MODELS, type ClaudeEffort } from '../src/agent/providers/claude'
+import { CLAUDE_MODELS, CLAUDE_PRICES, type ClaudeEffort, claudeCost } from '../src/agent/providers/claude'
 import { availableModels, createProvider, type ProviderKind, type ProviderSettings } from '../src/agent/providers/index'
 import { AUDIO_CORPUS, audioCorpusStart } from '../src/corpus/audio'
 import { fixtureRecording, transcribedFixture } from '../src/corpus/audioFixtures'
@@ -45,13 +45,6 @@ const KEY_VARIABLES: Record<ProviderKind, string[]> = {
   claude: ['ANTHROPIC_API_KEY', 'BTM_ANTHROPIC_API_KEY'],
   openai: ['OPENAI_API_KEY'],
   ollama: [],
-}
-
-/** Claude prices in dollars per million tokens (input, output, cache read, cache write). */
-const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
-  'claude-opus-5-5': [4, 20, 0.2, 5],
-  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
-  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
 }
 
 const audioCorpus = values.corpus === 'audio'
@@ -88,14 +81,7 @@ if (values['list-models']) {
 
 const model = settings.model || (kind === 'claude' ? CLAUDE_MODELS[0] : '')
 const prices = kind === 'claude' ? CLAUDE_PRICES[model] : undefined
-const cost = (usage: TokenUsage) =>
-  prices
-    ? (usage.inputTokens * prices[0] +
-        usage.outputTokens * prices[1] +
-        usage.cacheReadTokens * prices[2] +
-        usage.cacheWriteTokens * prices[3]) /
-      1e6
-    : 0
+const cost = (usage: TokenUsage) => (prices ? claudeCost(model, usage) : 0)
 const budget = values.budget ? Number(values.budget) : Infinity
 let total = EMPTY_USAGE
 let requestCount = 0

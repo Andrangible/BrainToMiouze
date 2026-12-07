@@ -10,12 +10,33 @@ import {
   type ProviderRequest,
   type ProviderResponse,
   type StopReason,
+  type TokenUsage,
 } from '../provider'
 
 /** The first one is the default: Haiku 5.5 passes the corpus for about 2 cents a run (Opus 5.5: 55 cents). */
 export const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] as const
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
+
+/** Claude prices in dollars per million tokens: input, output, cache read, cache write (corpus and replay). */
+export const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
+  'claude-opus-5-5': [4, 20, 0.2, 5],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
+}
+
+/** Estimated cost of a usage in dollars, 0 for a model without a known price. */
+export function claudeCost(model: string, usage: TokenUsage): number {
+  const prices = CLAUDE_PRICES[model]
+  if (!prices) return 0
+  return (
+    (usage.inputTokens * prices[0] +
+      usage.outputTokens * prices[1] +
+      usage.cacheReadTokens * prices[2] +
+      usage.cacheWriteTokens * prices[3]) /
+    1e6
+  )
+}
 
 export interface ClaudeOptions {
   apiKey: string

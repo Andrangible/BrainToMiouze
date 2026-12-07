@@ -71,9 +71,9 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Agent et modèles
 
-- Reprendre une commande avec un autre modèle quand le résultat ne convient pas : bouton sur l'entrée de l'historique (« Refaire avec Opus »…) qui annule la commande puis la renvoie telle quelle (dictée, sélection et prise comprises) au modèle choisi ; la nouvelle entrée garde le lien avec l'ancienne pour comparer.
+- Reprendre une commande avec un autre modèle quand le résultat ne convient pas : bouton sur l'entrée de l'historique (« Refaire avec Opus »…) qui annule la commande puis la renvoie telle quelle (dictée, sélection et prise comprises) au modèle choisi ; la nouvelle entrée garde le lien avec l'ancienne pour comparer. Mesuré le 7 déc. (`npm run replay`, journal) : sur une correction de rythme dictée, Haiku réussit 1 à 2 fois sur 6 même avec la nouvelle règle du prompt, Sonnet 6 sur 6 et Opus 6 sur 6 : « Refaire avec Sonnet » serait le premier choix (moitié du prix d'Opus).
 - Latence : en ligne, une commande a pris environ 20 s avec Haiku (28 nov.), contre 2 s par requête dans le corpus ; 4 à 15 s pour le premier échange lors de la séance du 7 déc. (1 à 2 000 jetons de réflexion au premier tour). Mesurer avec l'historique (« 2 requêtes · 3,4 s ») et le journal de débogage, puis comparer l'effort `low` et `medium`.
-- Router les commandes : Haiku pour les simples, Opus pour les complexes, si Haiku se trompe à l'usage.
+- Router les commandes : Haiku pour les simples, Opus pour les complexes, si Haiku se trompe à l'usage. Premier cas avéré (7 déc.) : les corrections de notes déjà écrites (« la dernière descente est en triolets de croches et le do est sur la mesure suivante »), où il faut retrouver le passage et recompter les temps ; Haiku y échoue, même avec plus d'effort (`high` : 0 sur 6 ; `max` : réponse tronquée).
 - Autres fournisseurs à mesurer sur le corpus (Qwen, DeepSeek, OpenAI…) par l'adaptateur compatible OpenAI ; OpenRouter donne accès à la plupart depuis le navigateur, avec CORS.
 - Gemma 4 en local : un passage complet du corpus.
 

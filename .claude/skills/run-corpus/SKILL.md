@@ -9,7 +9,7 @@ description: Run the BrainToMiouze test corpus (or the audio corpus) against a r
 
 ## 0. Before any real run
 
-- **Ask the user first**: say which provider, model and corpus, and the expected cost. Reference costs per full run: Haiku 5.5 ≈ $0.02 (main) / $0.01 (audio); Opus 5.5 ≈ $0.55 (main) / $0.25 (audio). Gemini free tier: about 20 requests per day and per model, while a full main run needs about 45: use `--upto` or several models with `--resume`.
+- **Ask the user first**, always before any model more expensive than Haiku (Opus, Sonnet), even for a few `npm run replay` runs: say which provider, model and corpus, and the expected cost. Reference costs per full run: Haiku 5.5 ≈ $0.02 (main) / $0.01 (audio); Opus 5.5 ≈ $0.55 (main) / $0.25 (audio). Gemini free tier: about 20 requests per day and per model, while a full main run needs about 45: use `--upto` or several models with `--resume`.
 - Run the free checks first; a real run is only worth it once they pass:
 
   ```bash
