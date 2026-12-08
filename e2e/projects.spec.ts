@@ -73,6 +73,23 @@ test('the score is renamed from its title, and the exported files follow', async
   await input.press('Enter')
   await expect(title(page)).toHaveText('Nocturne en do')
 
+  // The project is saved to IndexedDB in the background: reload only once it is there.
+  await page.waitForFunction(
+    (wanted) =>
+      new Promise<boolean>((resolve) => {
+        const open = indexedDB.open('braintomiouze')
+        open.onerror = () => resolve(false)
+        open.onsuccess = () => {
+          const all = open.result.transaction('projects').objectStore('projects').getAll()
+          all.onsuccess = () => {
+            open.result.close()
+            resolve((all.result as { title: string }[]).some((project) => project.title === wanted))
+          }
+          all.onerror = () => resolve(false)
+        }
+      }),
+    'Nocturne en do',
+  )
   await page.reload()
   await expect(title(page)).toHaveText('Nocturne en do')
   const download = page.waitForEvent('download')

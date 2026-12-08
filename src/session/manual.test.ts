@@ -6,7 +6,7 @@ import { setKeyTime } from '../engine/ops/setKeyTime'
 import type { Score } from '../engine/model/types'
 import { parseProject, serializeProject } from '../project/format'
 import { manualLabel, runManualCommand } from './manual'
-import { agentHistory, canUndo, newSession, redo, undo } from './session'
+import { agentHistory, canUndo, newSession, redo, undo, type UISelection } from './session'
 
 function start() {
   const score = createEmptyScore()
@@ -129,5 +129,37 @@ describe('manual commands', () => {
     const [g] = headIds(state.score, 0)
     const { state: next } = runManualCommand(state, { kind: 'delete' }, { kind: 'notes', ids: [g] })
     expect(parseProject(serializeProject(next, 'p')).session.entries.at(-1)?.kind).toBe('manual')
+  })
+
+  it('makes a run of pitch moves on the same selection one step, undone at once', () => {
+    const start0 = start()
+    const [g, f] = headIds(start0.score, 0)
+    const up = { kind: 'pitch', by: 'semitone', direction: 1 } as const
+    const notes: UISelection = { kind: 'notes', ids: [f] }
+    let state = runManualCommand(start0, up, notes).state
+    state = runManualCommand(state, up, notes).state
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0]).toMatchObject({
+      command: 'Monter de 2 demi-tons',
+      summary: 'Monté de 2 demi-tons → sol5 (Flûte, mesure 1)',
+    })
+    state = runManualCommand(state, { kind: 'pitch', by: 'octave', direction: -1 }, notes).state
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0].command).toBe('Hauteur : −1 octave +2 demi-tons')
+    expect(state.undoStack).toHaveLength(1)
+    // Another selection starts a new step; so does a move after an undo.
+    state = runManualCommand(state, up, { kind: 'notes', ids: [g] }).state
+    expect(state.entries).toHaveLength(2)
+    state = undo(state)
+    state = runManualCommand(state, up, { kind: 'notes', ids: [g] }).state
+    expect(state.entries.at(-1)?.command).toBe('Monter d’un demi-ton')
+    state = undo(undo(state))
+    expect(state.score).toEqual(start0.score)
+    // Down and back up again: the run says so.
+    const back = runManualCommand(runManualCommand(start0, up, notes).state, { ...up, direction: -1 }, notes).state
+    expect(back.entries.map((entry) => entry.summary)).toEqual([
+      'Revenu à la hauteur de départ → fa5 (Flûte, mesure 1)',
+    ])
+    expect(parseProject(serializeProject(back, 'p')).session.entries[0].pitchRun?.semitones).toBe(0)
   })
 })

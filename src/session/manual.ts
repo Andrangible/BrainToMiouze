@@ -53,12 +53,42 @@ function withArticle(value: NoteValue, rest: boolean): string {
   return `${masculine ? 'un' : 'une'} ${name}`
 }
 
+/** "d’un demi-ton", "de 3 demi-tons", "d’une octave", "de 2 octaves". */
+function amount(count: number, unit: 'demi-ton' | 'octave'): string {
+  if (count === 1) return unit === 'octave' ? 'd’une octave' : 'd’un demi-ton'
+  return `de ${count} ${unit}s`
+}
+
+/**
+ * A net pitch move in words: "Monter d’un demi-ton" (infinitive, the command) or "Monté de 3 demi-tons"
+ * (past participle, the summary); "+1 octave −2 demi-tons" when both kinds of move remain.
+ */
+export function pitchMoveText(semitones: number, octaves: number, form: 'command' | 'summary'): string {
+  if (semitones === 0 && octaves === 0) {
+    return form === 'command' ? 'Revenir à la hauteur de départ' : 'Revenu à la hauteur de départ'
+  }
+  if (semitones !== 0 && octaves !== 0) {
+    const signed = (count: number, unit: string) =>
+      `${count > 0 ? '+' : '−'}${Math.abs(count)} ${unit}${Math.abs(count) > 1 ? 's' : ''}`
+    return `${form === 'command' ? 'Hauteur' : 'Déplacé'} : ${signed(octaves, 'octave')} ${signed(semitones, 'demi-ton')}`
+  }
+  const count = octaves !== 0 ? octaves : semitones
+  const verb = count > 0 ? (form === 'command' ? 'Monter' : 'Monté') : form === 'command' ? 'Descendre' : 'Descendu'
+  return `${verb} ${amount(Math.abs(count), octaves !== 0 ? 'octave' : 'demi-ton')}`
+}
+
+/** Semitones and octaves of one pitch step. */
+const stepOf = (action: Extract<ManualAction, { kind: 'pitch' }>) => ({
+  semitones: action.by === 'semitone' ? action.direction : 0,
+  octaves: action.by === 'octave' ? action.direction : 0,
+})
+
 /** French name of the command, as shown in the history. */
 export function manualLabel(action: ManualAction): string {
   switch (action.kind) {
     case 'pitch': {
-      const verb = action.direction > 0 ? 'Monter' : 'Descendre'
-      return `${verb} d’${action.by === 'octave' ? 'une octave' : 'un demi-ton'}`
+      const { semitones, octaves } = stepOf(action)
+      return pitchMoveText(semitones, octaves, 'command')
     }
     case 'delete':
       return 'Effacer la sélection'
@@ -107,11 +137,9 @@ function apply(score: Score, action: ManualAction, selection: UISelection, input
       const results = inputs.map((selection) => movePitches(score, { selection, ...action }))
       const ids = results.flatMap((result) => result.changedIds)
       const moved = results.flatMap((result) => result.pitches)
-      const verb = action.direction > 0 ? 'Monté' : 'Descendu'
-      const step = action.by === 'octave' ? 'd’une octave' : 'd’un demi-ton'
       const pitches =
         moved.length <= 6 ? ` → ${moved.map(frenchPitch).join(' ')}` : ` : ${plural(moved.length, 'note')}`
-      return { results, selection, summary: `${verb} ${step}${pitches} (${whereText(score, ids)})` }
+      return { results, selection, summary: `${pitches} (${whereText(score, ids)})` }
     }
     case 'delete': {
       const where = selection.kind === 'notes' ? whereText(score, selection.ids) : selectionLabel(score, selection)
@@ -185,12 +213,69 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
     return fail(`Erreur interne du moteur, rien n’a changé : ${problems.slice(0, 3).join(' ; ')}`)
 
   const changedIds = applied.results.flatMap((result) => result.changedIds)
+  const warnings = applied.results.flatMap((result) => result.warnings)
+
+  if (action.kind === 'pitch') {
+    // One more step of a run of pitch moves on the same selection: the same entry and undo step.
+    const step = stepOf(action)
+    const last = state.entries.at(-1)
+    const snapshot = state.undoStack.at(-1)
+    const run =
+      last?.kind === 'manual' &&
+      last.status === 'done' &&
+      last.pitchRun &&
+      snapshot?.entryId === last.id &&
+      state.redoStack.length === 0 &&
+      JSON.stringify(last.pitchRun.selection) === JSON.stringify(selection)
+        ? last.pitchRun
+        : undefined
+    const semitones = (run?.semitones ?? 0) + step.semitones
+    const octaves = (run?.octaves ?? 0) + step.octaves
+    const entry = {
+      command: pitchMoveText(semitones, octaves, 'command'),
+      kind: 'manual' as const,
+      status: 'done' as const,
+      summary: pitchMoveText(semitones, octaves, 'summary') + applied.summary,
+      warnings,
+      calls: [],
+      questions: [],
+      provider: '',
+      selection: run ? last!.selection : selectionText,
+      pitchRun: { selection, semitones, octaves },
+    }
+    if (run) {
+      return {
+        state: {
+          ...state,
+          score,
+          entries: [...state.entries.slice(0, -1), { ...entry, id: last!.id }],
+          undoStack: [...state.undoStack.slice(0, -1), { ...snapshot!, after: score }],
+          lastChangedIds: changedIds,
+        },
+        selection: applied.selection,
+      }
+    }
+    const pushed = pushEntry(state, entry)
+    return {
+      state: {
+        ...state,
+        score,
+        entries: pushed.entries,
+        nextEntryId: pushed.nextEntryId,
+        undoStack: [...state.undoStack, { entryId: pushed.id, before: state.score, after: score }].slice(-UNDO_LIMIT),
+        redoStack: [],
+        lastChangedIds: changedIds,
+      },
+      selection: applied.selection,
+    }
+  }
+
   const pushed = pushEntry(state, {
     command,
     kind: 'manual',
     status: 'done',
     summary: applied.summary,
-    warnings: applied.results.flatMap((result) => result.warnings),
+    warnings,
     calls: [],
     questions: [],
     provider: '',

@@ -52,6 +52,11 @@ export interface SessionEntry {
   requests?: number
   /** Ids of the captures recorded by this entry (capture entries, and agent commands that recorded). */
   captures?: string[]
+  /**
+   * Manual pitch moves made one after the other on the same selection: one entry and one undo step,
+   * with the net move (semitones and octaves).
+   */
+  pitchRun?: { selection: UISelection; semitones: number; octaves: number }
 }
 
 export interface Snapshot {

@@ -1,0 +1,98 @@
+/**
+ * Symbols of the radial menu, drawn in SVG (24×24, currentColor): note values, rests, arrows. Fonts
+ * with musical symbols are missing on many phones, so nothing relies on a glyph of a font.
+ */
+import type { NoteValue } from '../engine/model/types'
+
+export type GlyphName =
+  | `note-${NoteValue}`
+  | `rest-${NoteValue}`
+  | 'add-note'
+  | 'add-rest'
+  | 'pitch'
+  | 'up'
+  | 'down'
+  | 'octave-up'
+  | 'octave-down'
+  | 'erase'
+  | 'back'
+  | 'before'
+  | 'after'
+
+/** A filled note head, its center at (x, y). */
+const head = (x: number, y: number) =>
+  `<ellipse cx="${x}" cy="${y}" rx="4.1" ry="2.9" transform="rotate(-22 ${x} ${y})"/>`
+/** A hollow note head. */
+const hollow = (x: number, y: number) =>
+  `<ellipse cx="${x}" cy="${y}" rx="3.6" ry="2.4" transform="rotate(-22 ${x} ${y})" fill="none" stroke="currentColor" stroke-width="1.7"/>`
+const stem = (x: number, top: number, bottom: number) =>
+  `<rect x="${x}" y="${top}" width="1.4" height="${bottom - top}"/>`
+/** A flag hanging from the top of a stem at x. */
+const flag = (x: number, y: number) => `<path d="M${x} ${y} c0.3 3.4 5.6 4.6 4.4 10.2 c-0.2-3-2.2-4.8-4.4-5.2z"/>`
+
+const NOTES: Record<NoteValue, string> = {
+  whole: `<ellipse cx="12" cy="13" rx="5.6" ry="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/>`,
+  half: hollow(9.5, 17.5) + stem(12.2, 3, 17),
+  quarter: head(9.5, 17.5) + stem(12.2, 3, 17),
+  eighth: head(8, 17.5) + stem(10.7, 3, 17) + flag(11.4, 3),
+  '16th': head(8, 18) + stem(10.7, 2.5, 17.5) + flag(11.4, 2.5) + flag(11.4, 7),
+  '32nd': head(8, 19) + stem(10.7, 1, 18.5) + flag(11.4, 1) + flag(11.4, 5) + flag(11.4, 9),
+}
+
+/** A thin staff line, for the rests that sit on or hang from it. */
+const line = (y: number) => `<rect x="4" y="${y}" width="16" height="1" opacity="0.6"/>`
+/** The dot and stroke of an eighth rest, one per flag. */
+const restFlag = (x: number, y: number) =>
+  `<circle cx="${x}" cy="${y}" r="2"/><path d="M${x} ${y + 1.6} c2 0.9 4 0.2 5.6-2" fill="none" stroke="currentColor" stroke-width="1.5"/>`
+
+const RESTS: Record<NoteValue, string> = {
+  whole: line(9) + `<rect x="8" y="9.5" width="8" height="4"/>`,
+  half: line(14) + `<rect x="8" y="10" width="8" height="4"/>`,
+  // Zigzag: thin, thick, thin, then the hook.
+  quarter:
+    `<path d="M9.4 2.8 13.9 8.4M10.2 13.1l4 4.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>` +
+    `<path d="M13.9 8.4 10.2 13.1" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>` +
+    `<path d="M14.2 17.8c-3-1.5-5.4-0.4-2.6 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  eighth: restFlag(10, 8) + `<path d="M15.6 6.3 11 20" fill="none" stroke="currentColor" stroke-width="1.5"/>`,
+  '16th':
+    restFlag(10.5, 5) +
+    restFlag(9, 11) +
+    `<path d="M16.1 3.3 10.5 21" fill="none" stroke="currentColor" stroke-width="1.5"/>`,
+  '32nd':
+    restFlag(11, 3) +
+    restFlag(9.8, 9) +
+    restFlag(8.6, 15) +
+    `<path d="M16.6 1.3 10 22.5" fill="none" stroke="currentColor" stroke-width="1.5"/>`,
+}
+
+const plus = `<path d="M18 2.5v7M14.5 6h7" fill="none" stroke="currentColor" stroke-width="1.8"/>`
+const arrow = (up: boolean, x = 12) =>
+  up
+    ? `<path d="M${x} 20V5M${x - 5} 10l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<path d="M${x} 4v15M${x - 5} 14l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+/** "8" written small beside an arrow: an octave. */
+const eight = `<text x="19.5" y="15.5" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">8</text>`
+
+const OTHERS: Record<string, string> = {
+  'add-note': NOTES.quarter + plus,
+  'add-rest': `<g transform="translate(-2 1)">${RESTS.quarter}</g>` + plus,
+  pitch: `<path d="M8 10V3M4.5 6.5 8 3l3.5 3.5M16 14v7M12.5 17.5 16 21l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${head(12, 12)}`,
+  up: arrow(true),
+  down: arrow(false),
+  'octave-up': arrow(true, 9) + eight,
+  'octave-down': arrow(false, 9) + eight,
+  // An eraser, tilted.
+  erase: `<path d="M14.6 3.6 21 10l-9.5 9.5H7.4L3 15.1zM9.8 8.4l6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 19.5h9" stroke="currentColor" stroke-width="1.9"/>`,
+  back: `<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // The selection as a box, the new event on one side of it.
+  before: `${head(6, 12)}<rect x="12" y="4.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>`,
+  after: `<rect x="3" y="4.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>${head(18, 12)}`,
+}
+
+/** The SVG of a symbol (fixed markup of this module, never user text). */
+export function glyph(name: GlyphName): string {
+  const [kind, value] = name.split(/-(.+)/) as [string, NoteValue]
+  const body =
+    kind === 'note' && value in NOTES ? NOTES[value] : kind === 'rest' && value in RESTS ? RESTS[value] : OTHERS[name]
+  return `<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${body ?? ''}</svg>`
+}

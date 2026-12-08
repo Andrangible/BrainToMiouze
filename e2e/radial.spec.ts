@@ -51,26 +51,26 @@ test.describe('radial menu on a touch screen', () => {
     await expect(chip(page)).toContainText('Ab5, ronde')
     await item(page, 'down-octave').tap()
     await expect(chip(page)).toContainText('Ab4, ronde')
-    await expect(items(page).last()).toContainText('Descendre d’une octave')
-    await expect(items(page).last()).toContainText('Descendu d’une octave → la♭4 (Flûte, mesures 1–2)')
+    // A run of pitch moves on the same note: one entry, undone at once.
+    await expect(items(page).last()).toContainText('Hauteur : −1 octave +1 demi-ton')
+    await expect(items(page).last()).toContainText('Déplacé : −1 octave +1 demi-ton → la♭4 (Flûte, mesures 1–2)')
     await expect(items(page).last()).toContainText('menu')
-
-    // Undo is the usual one: back to A♭5.
     await page.getByRole('button', { name: 'Annuler', exact: true }).tap()
+    await expect(chip(page)).toContainText('G5, ronde')
     await expect(page.getByTestId('score').locator('.changed')).toHaveCount(0)
 
     // Insert a quarter after: after the whole tied note (measure 3), selected, with the pitch of the selected one.
     await tap(page, firstHead(page))
     await item(page, 'note').tap()
-    await expect(item(page, 'where')).toContainText('Après')
+    await expect(item(page, 'where')).toHaveAttribute('aria-label', /après/)
     await item(page, 'quarter').tap()
-    await expect(items(page).last()).toContainText('Noire la♭5 insérée après (Flûte, mesure 3)')
-    await expect(chip(page)).toContainText('Ab5, noire')
+    await expect(items(page).last()).toContainText('Noire sol5 insérée après (Flûte, mesure 3)')
+    await expect(chip(page)).toContainText('G5, noire')
     await expect(item(page, 'quarter')).toHaveClass(/current/)
 
     // Before / after is remembered.
     await item(page, 'where').tap()
-    await expect(item(page, 'where')).toContainText('Avant')
+    await expect(item(page, 'where')).toHaveAttribute('aria-label', /avant/)
     await item(page, 'back').tap()
 
     // Erase: the menu closes, the note becomes a rest.
@@ -82,7 +82,7 @@ test.describe('radial menu on a touch screen', () => {
     await page.getByTestId('score').locator('g.note').first().waitFor({ timeout: 30_000 })
     await tap(page, firstHead(page))
     await item(page, 'rest').tap()
-    await expect(item(page, 'where')).toContainText('Avant')
+    await expect(item(page, 'where')).toHaveAttribute('aria-label', /avant/)
   })
 
   test('a tap outside closes it; a failure is explained', async ({ page }) => {
@@ -110,8 +110,9 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await expect(chip(page)).toContainText('Ab5, ronde')
     await page.keyboard.press('Control+ArrowDown')
     await expect(chip(page)).toContainText('Ab4, ronde')
+    // The two moves were one step.
     await page.keyboard.press('Control+z')
-    await expect(chip(page)).toContainText('Ab5, ronde')
+    await expect(chip(page)).toContainText('G5, ronde')
 
     await click(page, firstHead(page), 'right')
     await expect(menu(page).locator('button').first()).toBeVisible()
@@ -121,10 +122,36 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     // Arrows in the command bar stay with the text.
     await page.getByRole('textbox').first().click()
     await page.keyboard.press('ArrowUp')
-    await expect(chip(page)).toContainText('Ab5, ronde')
+    await expect(chip(page)).toContainText('G5, ronde')
 
     await click(page, firstHead(page))
     await page.keyboard.press('Delete')
     await expect(items(page).last()).toContainText('Effacer la sélection')
+  })
+})
+
+test('the toolbar and the history stay on screen while the score scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await showTestScore(page)
+  await page.mouse.wheel(0, 2000)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100)
+  const toolbar = (await page.locator('header.toolbar').boundingBox())!
+  expect(toolbar.y).toBe(0)
+  const history = (await page.getByRole('complementary', { name: 'Historique des commandes' }).boundingBox())!
+  expect(history.y).toBeGreaterThanOrEqual(toolbar.height)
+  expect(history.y).toBeLessThan(toolbar.height + 40)
+})
+
+test.describe('history on a phone', () => {
+  test.use(pixel)
+
+  test('stays above the command bar while the score scrolls', async ({ page }) => {
+    await showTestScore(page)
+    const history = page.getByRole('complementary', { name: 'Historique des commandes' })
+    const bar = (await page.locator('form.command-bar').boundingBox())!
+    const box = (await history.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y)
+    expect(box.y + box.height).toBeGreaterThan(bar.y - 20)
+    expect((await page.locator('header.toolbar').boundingBox())!.y).toBe(0)
   })
 })

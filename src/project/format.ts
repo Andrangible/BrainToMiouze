@@ -144,6 +144,22 @@ const entry = z.looseObject({
   durationMs: z.number().optional(),
   requests: z.number().optional(),
   captures: z.array(z.string()).optional(),
+  pitchRun: z
+    .object({
+      selection: z.union([
+        z.object({ kind: z.literal('notes'), ids: z.array(z.string()) }),
+        z.object({
+          kind: z.literal('range'),
+          staffId: z.string(),
+          lastStaffId: z.string().optional(),
+          from: z.number().int(),
+          to: z.number().int(),
+        }),
+      ]),
+      semitones: z.number().int(),
+      octaves: z.number().int(),
+    })
+    .optional(),
 })
 const snapshot = z.looseObject({ entryId: z.number().int(), before: scoreSchema, after: scoreSchema })
 const sessionSchema = z.looseObject({

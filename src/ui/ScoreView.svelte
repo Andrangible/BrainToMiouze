@@ -705,7 +705,8 @@
 <style>
   .zoom-bar {
     position: sticky;
-    top: 6px;
+    /* Under the toolbar, which stays at the top of the screen. */
+    top: calc(var(--top-h, 0px) + 6px);
     z-index: 1;
     display: flex;
     justify-content: flex-end;

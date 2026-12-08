@@ -4,15 +4,14 @@
  */
 import type { NoteValue } from '../engine/model/types'
 import { INSERT_VALUES, type InsertWhere, type ManualAction } from '../session/manual'
+import type { GlyphName } from './glyphs'
 
 export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest'
 
 export interface RadialItem {
   key: string
-  /** Shown on the button (short). */
-  label: string
-  /** Second line, smaller. */
-  detail?: string
+  /** The symbol on the button. */
+  glyph: GlyphName
   /** Accessible name and tooltip. */
   title: string
   action?: ManualAction
@@ -24,60 +23,59 @@ export interface RadialItem {
   current?: boolean
 }
 
-const NOTE_LABELS: Record<NoteValue, string> = {
-  whole: 'Ronde',
-  half: 'Blanche',
-  quarter: 'Noire',
-  eighth: 'Croche',
-  '16th': 'Double',
-  '32nd': 'Triple',
+const NOTE_NAMES: Record<NoteValue, string> = {
+  whole: 'ronde',
+  half: 'blanche',
+  quarter: 'noire',
+  eighth: 'croche',
+  '16th': 'double croche',
+  '32nd': 'triple croche',
 }
 
-const REST_LABELS: Record<NoteValue, string> = {
-  whole: 'Pause',
-  half: '½ pause',
-  quarter: 'Soupir',
-  eighth: '½ soupir',
-  '16th': '¼ soupir',
-  '32nd': '⅛ soupir',
+const REST_NAMES: Record<NoteValue, string> = {
+  whole: 'pause',
+  half: 'demi-pause',
+  quarter: 'soupir',
+  eighth: 'demi-soupir',
+  '16th': 'quart de soupir',
+  '32nd': 'huitième de soupir',
 }
 
-export const BACK: RadialItem = { key: 'back', label: '‹', detail: 'Retour', title: 'Retour' }
+export const BACK: RadialItem = { key: 'back', glyph: 'back', title: 'Retour' }
 
 /** The items of a level of the menu, clockwise from the top. */
 export function radialItems(level: RadialLevel, prefs: RadialPrefs): RadialItem[] {
   switch (level) {
     case 'root':
       return [
-        { key: 'pitch', label: '↕', detail: 'Hauteur', title: 'Hauteur : monter ou descendre', open: 'pitch' },
-        { key: 'note', label: '+♩', detail: 'Note', title: 'Insérer une note', open: 'note' },
-        { key: 'delete', label: '⌫', detail: 'Effacer', title: 'Effacer la sélection', action: { kind: 'delete' } },
-        { key: 'rest', label: '+', detail: 'Silence', title: 'Insérer un silence', open: 'rest' },
+        { key: 'pitch', glyph: 'pitch', title: 'Hauteur : monter ou descendre', open: 'pitch' },
+        { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
+        { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
+        { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
       ]
     case 'pitch':
       return [
-        pitchItem('up-semitone', '↑', '½ ton', 'Monter d’un demi-ton (↑)', 'semitone', 1),
-        pitchItem('up-octave', '⇈', 'Octave', 'Monter d’une octave (Ctrl+↑)', 'octave', 1),
+        pitchItem('up-semitone', 'up', 'Monter d’un demi-ton (↑)', 'semitone', 1),
+        pitchItem('up-octave', 'octave-up', 'Monter d’une octave (Ctrl+↑)', 'octave', 1),
         BACK,
-        pitchItem('down-octave', '⇊', 'Octave', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
-        pitchItem('down-semitone', '↓', '½ ton', 'Descendre d’un demi-ton (↓)', 'semitone', -1),
+        pitchItem('down-octave', 'octave-down', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
+        pitchItem('down-semitone', 'down', 'Descendre d’un demi-ton (↓)', 'semitone', -1),
       ]
     case 'note':
     case 'rest': {
       const rest = level === 'rest'
-      const labels = rest ? REST_LABELS : NOTE_LABELS
+      const names = rest ? REST_NAMES : NOTE_NAMES
       const where = prefs.where === 'before' ? 'avant' : 'après'
       const values = INSERT_VALUES.map((value): RadialItem => ({
         key: value,
-        label: labels[value],
-        title: `Insérer ${rest ? 'un silence' : 'une note'} (${labels[value].toLowerCase()}) ${where} la sélection`,
+        glyph: `${rest ? 'rest' : 'note'}-${value}`,
+        title: `Insérer ${rest ? 'un silence' : 'une note'} (${names[value]}) ${where} la sélection`,
         action: { kind: 'insert', rest, value, where: prefs.where },
         current: prefs.value === value,
       }))
       const toggle: RadialItem = {
         key: 'where',
-        label: prefs.where === 'before' ? '⇠' : '⇢',
-        detail: prefs.where === 'before' ? 'Avant' : 'Après',
+        glyph: prefs.where === 'before' ? 'before' : 'after',
         title: `Insérer ${where} la sélection (toucher pour changer)`,
         toggle: true,
       }
@@ -88,13 +86,12 @@ export function radialItems(level: RadialLevel, prefs: RadialPrefs): RadialItem[
 
 function pitchItem(
   key: string,
-  label: string,
-  detail: string,
+  glyph: GlyphName,
   title: string,
   by: 'semitone' | 'octave',
   direction: 1 | -1,
 ): RadialItem {
-  return { key, label, detail, title, action: { kind: 'pitch', by, direction } }
+  return { key, glyph, title, action: { kind: 'pitch', by, direction } }
 }
 
 /** Size of a button of the ring, in CSS pixels: large enough for a finger. */
@@ -114,16 +111,16 @@ export function ringPositions(count: number): { x: number; y: number }[] {
   })
 }
 
-/** Keeps the ring inside the viewport (client coordinates). */
+/** Keeps the ring inside the visible part of the screen (client coordinates), between the bars. */
 export function clampCenter(
   point: { x: number; y: number },
-  viewport: { width: number; height: number },
+  area: { left: number; top: number; right: number; bottom: number },
   count: number,
 ): { x: number; y: number } {
   const reach = ringRadius(count) + BUTTON_SIZE / 2 + 6
-  const clamp = (value: number, max: number) =>
-    max < 2 * reach ? max / 2 : Math.min(Math.max(value, reach), max - reach)
-  return { x: clamp(point.x, viewport.width), y: clamp(point.y, viewport.height) }
+  const clamp = (value: number, min: number, max: number) =>
+    max - min < 2 * reach ? (min + max) / 2 : Math.min(Math.max(value, min + reach), max - reach)
+  return { x: clamp(point.x, area.left, area.right), y: clamp(point.y, area.top, area.bottom) }
 }
 
 export interface RadialPrefs {

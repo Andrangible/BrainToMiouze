@@ -99,6 +99,9 @@
   /** The radial menu of the selection, where it opened (client coordinates); a new object reopens it. */
   let radial = $state<{ x: number; y: number } | undefined>()
   let radialPrefs = $state<RadialPrefs>(loadRadialPrefs())
+  /** Heights of the toolbar and of the command bar, which stay on screen while the score scrolls. */
+  let topHeight = $state(0)
+  let bottomHeight = $state(0)
   let pending = $state<PendingCommand | undefined>()
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
@@ -834,33 +837,35 @@
 
 <svelte:window {onkeydown} />
 
-<div class="app">
-  <Toolbar
-    title={score.title}
-    {musicXml}
-    {agentLabel}
-    agentReady={!problem}
-    busy={!!pending}
-    canUndo={canUndo(session)}
-    canRedo={canRedo(session)}
-    onUndo={() => update(undo(session))}
-    onRedo={() => update(redo(session))}
-    onExport={exportMusicXml}
-    onProjects={showProjects}
-    onSaveProject={saveProjectFile}
-    lastSound={lastSound?.captureId}
-    onDownloadSound={downloadLastSound}
-    onOpenFile={openChosenFile}
-    onRename={rename}
-    {notice}
-    onNewScore={() => replaceScore(createEmptyScore())}
-    onTestScore={() => replaceScore(buildTestScore())}
-    onSettings={() => (settingsOpen = true)}
-    {playState}
-    {playError}
-    onPlay={play}
-    onStopPlay={stopPlay}
-  />
+<div class="app" style:--top-h="{topHeight}px" style:--bottom-h="{bottomHeight}px">
+  <div class="top" bind:clientHeight={topHeight}>
+    <Toolbar
+      title={score.title}
+      {musicXml}
+      {agentLabel}
+      agentReady={!problem}
+      busy={!!pending}
+      canUndo={canUndo(session)}
+      canRedo={canRedo(session)}
+      onUndo={() => update(undo(session))}
+      onRedo={() => update(redo(session))}
+      onExport={exportMusicXml}
+      onProjects={showProjects}
+      onSaveProject={saveProjectFile}
+      lastSound={lastSound?.captureId}
+      onDownloadSound={downloadLastSound}
+      onOpenFile={openChosenFile}
+      onRename={rename}
+      {notice}
+      onNewScore={() => replaceScore(createEmptyScore())}
+      onTestScore={() => replaceScore(buildTestScore())}
+      onSettings={() => (settingsOpen = true)}
+      {playState}
+      {playError}
+      onPlay={play}
+      onStopPlay={stopPlay}
+    />
+  </div>
   <main>
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
@@ -900,51 +905,53 @@
       onPlayCapture={playCapture}
     />
   </main>
-  <CommandBar
-    busy={!!pending}
-    selection={selectionLabel}
-    notice={problem}
-    speech={speechInput}
-    {manual}
-    onToggleMode={() => saveSettings((stored = { ...stored, sendMode: manual ? 'auto' : 'manual' }))}
-    answering={!!pending?.question}
-    onAnswer={answerBySpeech}
-    onListen={() => speechOutput?.cancel()}
-    onSubmit={submit}
-    onStop={() => {
-      anticipated?.cancel()
-      recorder?.cancel()
-      controller?.abort()
-    }}
-    onClearSelection={() => (selection = undefined)}
-    recorder={!!audioInput}
-    {recording}
-    {recordNotice}
-    onRecord={recordFirst}
-    onFinishRecording={() => recorder?.finish()}
-    onCancelRecording={() => recorder?.cancel()}
-    countIn={recordingPrefs}
-    onCountIn={(patch) => saveSettings((stored = { ...stored, recording: { ...recordingPrefs, ...patch } }))}
-    relay={audioInput && speechInput && recordingPrefs.relay
-      ? {
-          triggers: (phrase) =>
-            endsWithTrigger(phrase, {
-              hasSelection: !!selection,
-              justRecorded: session.entries.at(-1)?.kind === 'capture',
-            }),
-          play: playForRelay,
-          overrun: (before, final) =>
-            relayOverrun(before, final, {
-              hasSelection: !!selection,
-              justRecorded: session.entries.at(-1)?.kind === 'capture',
-            }),
-          cancel: () => {
-            void logEvent('speech', { phase: 'relay-overrun' }, projectId)
-            recorder?.cancel()
-          },
-        }
-      : undefined}
-  />
+  <div class="bottom" bind:clientHeight={bottomHeight}>
+    <CommandBar
+      busy={!!pending}
+      selection={selectionLabel}
+      notice={problem}
+      speech={speechInput}
+      {manual}
+      onToggleMode={() => saveSettings((stored = { ...stored, sendMode: manual ? 'auto' : 'manual' }))}
+      answering={!!pending?.question}
+      onAnswer={answerBySpeech}
+      onListen={() => speechOutput?.cancel()}
+      onSubmit={submit}
+      onStop={() => {
+        anticipated?.cancel()
+        recorder?.cancel()
+        controller?.abort()
+      }}
+      onClearSelection={() => (selection = undefined)}
+      recorder={!!audioInput}
+      {recording}
+      {recordNotice}
+      onRecord={recordFirst}
+      onFinishRecording={() => recorder?.finish()}
+      onCancelRecording={() => recorder?.cancel()}
+      countIn={recordingPrefs}
+      onCountIn={(patch) => saveSettings((stored = { ...stored, recording: { ...recordingPrefs, ...patch } }))}
+      relay={audioInput && speechInput && recordingPrefs.relay
+        ? {
+            triggers: (phrase) =>
+              endsWithTrigger(phrase, {
+                hasSelection: !!selection,
+                justRecorded: session.entries.at(-1)?.kind === 'capture',
+              }),
+            play: playForRelay,
+            overrun: (before, final) =>
+              relayOverrun(before, final, {
+                hasSelection: !!selection,
+                justRecorded: session.entries.at(-1)?.kind === 'capture',
+              }),
+            cancel: () => {
+              void logEvent('speech', { phase: 'relay-overrun' }, projectId)
+              recorder?.cancel()
+            },
+          }
+        : undefined}
+    />
+  </div>
 </div>
 
 {#if radial && selection}
@@ -954,6 +961,7 @@
       y={radial.y}
       busy={!!pending}
       prefs={radialPrefs}
+      margins={{ top: topHeight, bottom: bottomHeight }}
       onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
       onAction={manualCommand}
       onClose={() => (radial = undefined)}
@@ -1006,20 +1014,39 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  main > :global(.history) {
+  /* The toolbar and the command bar stay on screen; only the score scrolls under them. */
+  .top {
     position: sticky;
-    top: 16px;
-    max-height: calc(100dvh - 200px);
+    top: 0;
+    z-index: 30;
+    background: var(--bg);
   }
 
+  .bottom {
+    position: sticky;
+    bottom: 0;
+    z-index: 30;
+  }
+
+  /* Computer: the history stays beside the score, between the two bars. */
+  main > :global(.history) {
+    position: sticky;
+    top: calc(var(--top-h) + 16px);
+    max-height: calc(100dvh - var(--top-h) - var(--bottom-h) - 32px);
+  }
+
+  /* Phone: under the score, kept just above the command bar. */
   @media (max-width: 900px) {
     main {
       grid-template-columns: minmax(0, 1fr);
     }
 
     main > :global(.history) {
-      position: static;
-      max-height: 50vh;
+      top: auto;
+      bottom: calc(var(--bottom-h) + 4px);
+      z-index: 2;
+      max-height: min(50vh, calc(100dvh - var(--top-h) - var(--bottom-h) - 16px));
+      box-shadow: 0 -2px 10px rgb(0 0 0 / 0.08);
     }
   }
 

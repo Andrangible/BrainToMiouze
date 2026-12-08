@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ManualAction } from '../session/manual'
+  import { glyph } from './glyphs'
   import {
     BUTTON_SIZE,
     clampCenter,
@@ -17,12 +18,14 @@
     /** The agent is working: the commands wait. */
     busy?: boolean
     prefs: RadialPrefs
+    /** Heights of the bars at the top and the bottom of the screen: the ring stays between them. */
+    margins?: { top: number; bottom: number }
     onPrefs: (prefs: RadialPrefs) => void
     onAction: (action: ManualAction) => void
     onClose: () => void
   }
 
-  let { x, y, busy = false, prefs, onPrefs, onAction, onClose }: Props = $props()
+  let { x, y, busy = false, prefs, margins = { top: 0, bottom: 0 }, onPrefs, onAction, onClose }: Props = $props()
 
   let level = $state<RadialLevel>('root')
   let menu = $state<HTMLDivElement>()
@@ -31,7 +34,11 @@
   // The ring stays where it opened in the page, so that it scrolls with the score.
   const origin = { x: scrollX, y: scrollY }
   const center = $derived.by(() => {
-    const point = clampCenter({ x, y }, { width: innerWidth, height: innerHeight }, items.length)
+    const point = clampCenter(
+      { x, y },
+      { left: 0, top: margins.top, right: innerWidth, bottom: innerHeight - margins.bottom },
+      items.length,
+    )
     return { x: point.x + origin.x, y: point.y + origin.y }
   })
 
@@ -83,7 +90,6 @@
       class:toggle={item.toggle}
       class:current={item.current}
       class:danger={item.action?.kind === 'delete'}
-      class:word={item.label.length > 2}
       disabled={!!item.action && busy}
       aria-label={item.title}
       title={item.title}
@@ -91,8 +97,7 @@
       style:transform="translate({positions[index].x}px, {positions[index].y}px)"
       onclick={() => choose(item)}
     >
-      <span class="label">{item.label}</span>
-      {#if item.detail}<span class="detail">{item.detail}</span>{/if}
+      {@html glyph(item.glyph)}
     </button>
   {/each}
 </div>
@@ -107,6 +112,7 @@
     pointer-events: none;
   }
 
+  /* Dark buttons: they stand out on the white score. */
   button {
     position: absolute;
     left: calc(var(--size) / -2);
@@ -114,72 +120,61 @@
     width: var(--size);
     height: var(--size);
     border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+    border: 2px solid transparent;
+    background: #26262a;
+    color: #fff;
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1px;
     padding: 0;
     cursor: pointer;
     pointer-events: auto;
     touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
-    font: inherit;
-    line-height: 1.05;
     animation: appear 0.12s ease-out;
+  }
+
+  button :global(svg) {
+    display: block;
   }
 
   button:hover:not(:disabled),
   button:focus-visible {
-    border-color: var(--accent);
+    background: #3a3a40;
+    outline: none;
   }
 
   button:active:not(:disabled) {
     background: var(--accent);
-    color: var(--accent-text);
   }
 
+  /* Sub-menus and back: a lighter grey. */
   button.open {
-    background: var(--panel);
+    background: #4a4a52;
+  }
+
+  button.open:hover:not(:disabled) {
+    background: #5a5a63;
   }
 
   button.toggle {
-    border-style: dashed;
-    border-color: var(--accent);
-    color: var(--accent);
+    border: 2px dashed #8fb3ff;
+    color: #cfe0ff;
   }
 
   button.current {
-    border: 2px solid var(--accent);
+    border-color: #8fb3ff;
   }
 
   button.danger {
-    color: var(--danger);
+    color: #ff9a8a;
   }
 
   button:disabled {
-    opacity: 0.45;
+    opacity: 0.5;
     cursor: default;
-  }
-
-  .label {
-    font-size: 1.05rem;
-    font-weight: 600;
-  }
-
-  button.word .label {
-    font-size: 0.74rem;
-  }
-
-  .detail {
-    font-size: 0.68rem;
-    color: inherit;
-    opacity: 0.85;
   }
 
   @keyframes appear {
