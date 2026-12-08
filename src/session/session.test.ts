@@ -18,6 +18,7 @@ import {
   selectionFocus,
   selectionInput,
   undo,
+  undoThenCommand,
 } from './session'
 
 const wholeNote = (pitch: string) => ({ staff: 'p1', measure: 1, notes: [{ pitch, duration: 'whole' }] })
@@ -84,6 +85,40 @@ describe('session', () => {
     // A new command clears what could be redone.
     state = await runSessionCommand(state, 'Flûte : mi5', { provider: writes('E5') })
     expect(canRedo(state)).toBe(false)
+  })
+
+  it('undoes, then sends the rest of « annule … » to the model (André, 8 Dec.)', async () => {
+    expect(undoThenCommand('annuler cette modification je parlais du tri des notes sur le 3e temps')).toBe(true)
+    expect(undoThenCommand('annule ça et mets plutôt un ré')).toBe(true)
+    expect(undoThenCommand('annule je voulais dire la flûte')).toBe(true)
+    expect(undoThenCommand('annule non c est au 3e temps')).toBe(true)
+    // Not an undo: removing something, or « annule » alone (handled without the model).
+    expect(undoThenCommand('annule le crescendo de la mesure 2')).toBe(false)
+    expect(undoThenCommand('annule la mesure 3 et mets un do')).toBe(false)
+    expect(undoThenCommand('annule ça')).toBe(false)
+
+    let state = await runSessionCommand(session(), 'Flûte : do5', { provider: writes('C5') })
+    state = await runSessionCommand(state, 'Flûte : ré5', { provider: writes('D5') })
+    const provider = writes('E5')()
+    const undone: string[] = []
+    state = await runSessionCommand(state, 'annule ça je voulais un mi', {
+      provider: () => provider,
+      onUndo: (_before, after) => undone.push(after.entries.at(-1)!.summary),
+    })
+    expect(undone).toEqual(['Annulé : « Flûte : ré5 »'])
+    expect(firstPitch(state)).toBe('E5')
+    expect(state.entries.map((e) => `${e.kind}:${e.status}`)).toEqual([
+      'agent:done',
+      'agent:undone',
+      'undo:done',
+      'agent:done',
+    ])
+    const sent = provider.requests[0].messages.at(-1)
+    expect(sent?.role === 'user' && sent.text).toMatch(
+      /already undone it.*"Flûte : ré5"|"Flûte : ré5"\): the app has already undone it/,
+    )
+    // One undo brings back the score before « annule… », that is with C5.
+    expect(firstPitch(undo(state))).toBe('C5')
   })
 
   it('does not record an undo step for a command that only asks or reads', async () => {

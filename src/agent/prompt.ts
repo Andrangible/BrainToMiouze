@@ -78,6 +78,8 @@ export interface UserMessageParts {
   listening?: boolean | 'played'
   /** The command was dictated: the other readings of the recognizer, and Whisper's reading when asked. */
   dictated?: Dictation
+  /** The previous command, undone by the app because this one began with « annule » (undoNote). */
+  undid?: string
 }
 
 /**
@@ -144,12 +146,30 @@ export function dictationNote(dictation: Dictation): string {
   return parts.join(' ')
 }
 
-export function userMessage({ view, captures, command, selection, listening, dictated }: UserMessageParts): string {
+/** The command began with « annule » and more: the app undid the previous command before sending it. */
+export function undoNote(undid: string): string {
+  return (
+    `The command starts by asking to undo the previous command ("${undid}"): the app has already undone it, and the ` +
+    'score above no longer has it. Do not undo anything else: carry out the rest of the command, which usually says ' +
+    'what was meant instead. If nothing remains to do, just say that it was undone.'
+  )
+}
+
+export function userMessage({
+  view,
+  captures,
+  command,
+  selection,
+  listening,
+  dictated,
+  undid,
+}: UserMessageParts): string {
   const parts = [`Current score:\n${view}`]
   if (captures) parts.push(captures)
   if (selection) parts.push(`Current selection: ${selection}`)
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
   if (dictated) parts.push(dictationNote(dictated))
+  if (undid !== undefined) parts.push(undoNote(undid))
   parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }

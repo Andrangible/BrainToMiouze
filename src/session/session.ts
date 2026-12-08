@@ -104,6 +104,27 @@ export function localIntent(command: string): 'undo' | 'redo' | undefined {
   return undefined
 }
 
+/** Words after « annule » that name the last change ("annule cette modification"). */
+const UNDO_OBJECT =
+  /^(?:annule|annuler|annulez|defais|defaire|defaites)(?: (?:ca|cela|tout ca|cette modification|ce changement|cette commande|ta modification|la derniere (?:commande|modification|action|chose)|le dernier changement))?(?: (.*))?$/
+/** How a correction goes on after a bare « annule » ("annule je parlais du 3e temps"). */
+const CORRECTION =
+  /^(?:et|puis|je|j ai|non|c est|ce n est|ce n etait|pas|plutot|en fait|il s agit|il s agissait|il fallait|tu as|mais)\b/
+
+/**
+ * « Annule » followed by more ("annuler cette modification je parlais du triolet du 3e temps"): the
+ * app undoes the last command, then sends the whole command to the model, which carries out the rest.
+ * A bare « annule » followed by other words is not one ("annule le crescendo" removes a crescendo).
+ */
+export function undoThenCommand(command: string): boolean {
+  const text = normalize(command)
+  if (localIntent(command)) return false
+  const match = UNDO_OBJECT.exec(text)
+  if (!match || !match[1]) return false
+  const named = text.split(' ').length - match[1].split(' ').length > 1
+  return named || CORRECTION.test(match[1])
+}
+
 function pushEntry(
   state: SessionState,
   entry: Omit<SessionEntry, 'id'>,
@@ -328,6 +349,8 @@ export interface SessionCommandOptions {
   onExchange?: (exchange: Exchange) => void
   /** Whisper's reading came after the command left and differs: the model checks its draft. */
   onLateReading?: (second: string) => void
+  /** The command began with « annule » and the app undid the last command first (debug log). */
+  onUndo?: (before: SessionState, after: SessionState) => void
 }
 
 /** Runs one command typed by the user: undo/redo locally, anything else through the agent. */
@@ -339,6 +362,15 @@ export async function runSessionCommand(
   const intent = localIntent(command)
   if (intent === 'undo') return undo(state, command)
   if (intent === 'redo') return redo(state, command)
+  // « Annule ça, je parlais du 3e temps »: undo here, then the model does the rest.
+  let undid: string | undefined
+  const last = state.undoStack.at(-1)
+  if (last && undoThenCommand(command)) {
+    undid = state.entries.find((entry) => entry.id === last.entryId)?.command ?? ''
+    const before = state
+    state = undo(state)
+    options.onUndo?.(before, state)
+  }
 
   const selectionText = describeSelection(state.score, options.selection)
   let provider: LLMProvider
@@ -370,6 +402,7 @@ export async function runSessionCommand(
     recordAudio: options.recordAudio,
     listening: options.listening,
     dictated: options.dictated,
+    undid,
     signal: options.signal,
     onToolCall: options.onToolCall,
     onExchange: options.onExchange,

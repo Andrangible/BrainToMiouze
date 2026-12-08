@@ -200,7 +200,7 @@ La voix est le mode d'utilisation principal, sur ordinateur comme sur téléphon
 - Bouton micro dans la barre de commande : on parle, la transcription s'affiche dans la barre, puis part à la fin de la phrase ; on peut aussi la corriger au clavier avant l'envoi.
 - Reconnaissance : Web Speech API du navigateur (Chrome, Edge, Safari ; pas Firefox), en français par défaut. L'audio part chez Google (Chrome) ou Apple (Safari). Elle passe par une interface `SpeechInput`, pour pouvoir passer plus tard à Whisper dans le navigateur (privé, hors ligne).
 - Réponse parlée, en option dans les réglages : le résumé de l'agent et les questions `ask_user` sont lus par la synthèse vocale du navigateur ; une question se répond à la voix (« la deuxième »).
-- « Annule » ou « rétablis » dits seuls restent traités sans le modèle.
+- « Annule » ou « rétablis » dits seuls restent traités sans le modèle ; « annule ça, je parlais du 3e temps » annule puis envoie la suite au modèle.
 - Le corpus contient des commandes au style dicté : sans ponctuation, en minuscules, nombres en chiffres.
 
 **Plus tard : stylet**
@@ -536,7 +536,7 @@ scripts/               scripts Node (tsx) : export de la partition de test, corp
 - Dans un même objet de schéma, aucun nom de propriété ne doit commencer un autre nom (`pitch` et `pitches`) : en mode `strict`, Claude ne pouvait pas écrire le second et inventait d'autres clés. D'où `chord` pour les accords d'`insert_notes`. Un test l'interdit.
 - Une opération lève `EngineError` avec un message destiné au LLM : portée, mesure, raison, et si possible la correction.
 - Une commande = une transaction : chaque appel s'exécute sur une copie, et l'abandon après 3 erreurs laisse la partition intacte. `validateScore` vérifie toute la partition après chaque appel : une violation est un bogue du moteur, renvoyé comme erreur interne, jamais appliqué.
-- Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
+- Annuler et rétablir appartiennent à la session, pas aux outils : « annule », « défais », « rétablis »… tapés seuls sont traités sans le modèle. « Annule » suivi d'une précision (« annuler cette modification je parlais du 3e temps », `undoThenCommand`) : la session annule la dernière commande, puis envoie toute la commande au modèle, prévenu par `undoNote` ; « annule le crescendo » (retirer quelque chose) reste une commande ordinaire. Une commande qui ne fait que lire ou poser une question (`get_score_view`, `ask_user`) ne crée pas d'étape d'annulation.
 - `ask_user` est répondu par la personne dans l'historique ; dans les scripts, le modèle reçoit « pas de réponse » et termine par une question ou une proposition.
 - `record_audio` est répondu par la personne au micro (option `recordAudio` de la boucle) : la capture s'ajoute au brouillon, la commande devient annulable. Sans enregistreur, ou si rien n'est entendu, le modèle l'apprend et ne change rien. Une commande qui échoue après un enregistrement garde la prise dans une entrée de l'historique à part.
 - Captures dans le message : leur vue (`captureView`) suit la vue de la partition, seulement s'il y en a ; quand l'application écoute déjà (anticipation), le message le dit (`LISTENING_NOTE`). Rien de tout cela dans le prompt système, pour garder le cache.

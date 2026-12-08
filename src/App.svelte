@@ -458,6 +458,7 @@
     const next = await runSessionCommand(session, command, {
       provider,
       onExchange: (exchange) => void logEvent('exchange', exchange, commandProject),
+      onUndo: (before, after) => logUndo(before, after),
       onLateReading: (second) => {
         void logEvent('speech', { phase: 'late-reading', second }, commandProject)
         if (pending) pending.notice = 'Whisper a relu la dictée : vérification…'

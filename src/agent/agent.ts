@@ -92,6 +92,8 @@ export interface RunCommandOptions {
   listening?: boolean | 'played'
   /** The command was dictated, with the recognizer's other readings (said to the model). */
   dictated?: Dictation
+  /** The command began with « annule »: the app undid this previous command first (said to the model). */
+  undid?: string
   maxTurns?: number
   /** The command is abandoned after this many failed tool calls. */
   maxFailures?: number
@@ -327,6 +329,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         selection: options.selection,
         listening: options.listening,
         dictated: options.dictated,
+        undid: options.undid,
       }),
     },
   ]

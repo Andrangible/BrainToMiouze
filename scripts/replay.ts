@@ -19,7 +19,7 @@ import { createProvider, type ProviderKind } from '../src/agent/providers/index'
 import type { Score } from '../src/engine/model/types'
 import { scoreView } from '../src/engine/scoreView'
 import { parseProject } from '../src/project/format'
-import { agentHistory, type SessionState } from '../src/session/session'
+import { agentHistory, type SessionState, undoThenCommand } from '../src/session/session'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -86,13 +86,30 @@ function dictation(journal: string, command: string): Dictation | undefined {
 
 const kind = values.provider as ProviderKind
 const apiKey = (KEYS[kind] ?? []).map((name) => process.env[name]).find(Boolean) ?? ''
-const score = scoreBefore(session, id)
-const history = agentHistory({ ...session, entries: session.entries.filter((e) => e.id < id) })
 const command = values.command ?? entry.command
+let score = scoreBefore(session, id)
+let earlier = session.entries.filter((e) => e.id < id)
+// « Annule …, je parlais de … »: the app undoes the last command still applied, as runSessionCommand does.
+let undid: string | undefined
+if (undoThenCommand(command)) {
+  // The project is saved later, when that command may have been undone by hand (and its snapshot dropped):
+  // take the last command that wrote something, and the score before it.
+  const READ_ONLY = new Set(['get_score_view', 'ask_user', 'record_audio'])
+  const undone = [...earlier]
+    .reverse()
+    .find((e) => e.kind === 'agent' && e.status !== 'failed' && e.calls.some((c) => c.ok && !READ_ONLY.has(c.name)))
+  if (undone) {
+    undid = undone.command
+    score = scoreBefore(session, undone.id)
+    earlier = earlier.map((e) => (e.id === undone.id ? { ...e, status: 'undone' as const } : e))
+  }
+}
+const history = agentHistory({ ...session, entries: earlier })
 const journal = values.journal ? dictation(values.journal, entry.command) : undefined
 const late = journal?.later ? await journal.later : undefined
 
 console.log(`#${id} « ${command} »${entry.selection ? ` (selection: ${entry.selection})` : ''}`)
+if (undid) console.log(`  undoes « ${undid} » first`)
 if (journal)
   console.log(`  dictated, ${journal.alternatives.length} other reading(s)${late ? `, Whisper: « ${late} »` : ''}`)
 
@@ -114,6 +131,7 @@ for (let run = 1; run <= Number(values.runs); run++) {
     provider,
     history,
     selection: entry.selection,
+    undid,
     ...(journal
       ? { dictated: { alternatives: journal.alternatives, ...(late ? { later: Promise.resolve(late) } : {}) } }
       : {}),
