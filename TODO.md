@@ -36,6 +36,20 @@ Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits
 - Sélection d'une plage sur plusieurs portées au doigt sans le marqueur (un glisser vertical fait défiler).
 - Outils : une sélection `{ staves: [...] }` dans les schémas, pour qu'une plage sur plusieurs portées tienne en un appel (aujourd'hui, un appel par portée).
 
+## Commandes manuelles
+
+Modifier la sélection sans passer par le modèle : plus rapide et gratuit pour les retouches simples, et toujours une étape d'annulation comme une commande (entrée dans l'historique, sans résumé de l'agent).
+
+- **Menu radial à la sélection** : il s'ouvre autour de la sélection (toucher, clic, ou fin d'un trait de marqueur), des secteurs assez grands pour le doigt ; un sous-menu par secteur. Premières commandes :
+  - **Hauteur** : monter ou descendre la sélection, en deux modes : **chromatique** (demi-ton) et **diatonique** (degré suivant de la tonalité, ou du centre tonal de la section, voir « Notation et moteur ») ; à l'octave aussi. Passe par l'opération `transpose` existante.
+  - **Durée** : allonger ou raccourcir (valeur suivante ou précédente, point), les notes suivantes décalées ou les silences complétés par `timeline.ts`.
+  - **Note ↔ silence** : changer une note en silence de même durée (soupir pour une noire…) et inversement ; un silence devenu note prend la hauteur de la note précédente, ou celle qu'on dicte ensuite.
+  - **Séparer / fusionner les hampes**, dans les deux sens :
+    - à la verticale : un accord en notes à hampes séparées et l'inverse ; demande plusieurs voix par portée (prérequis du J6) ;
+    - à l'horizontale : couper ou joindre les ligatures entre croches et doubles croches (par exemple quatre croches en 2 + 2, ou deux groupes en un seul). Le modèle ne garde aujourd'hui aucune ligature (calculée par temps à l'export) : il faudrait des coupures ou jonctions explicites par note, exportées en `<beam>` et relues à l'import.
+- Raccourcis clavier sur ordinateur pour les mêmes commandes (↑/↓ demi-ton, Maj+↑/↓ degré, Ctrl+↑/↓ octave…).
+- À décider : les commandes manuelles passent-elles par les mêmes fonctions que les outils (validation, surlignage, résumé court en français) ? Le modèle doit les voir dans l'historique de ses commandes, pour que « encore » ou « annule ça » les comprenne.
+
 ## Entrée MIDI (jalon 6)
 
 Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés dans `docs/journal.md` (4 déc. 2026).
@@ -72,6 +86,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Pédale de piano ; notes qui passent d'une main à l'autre.
 - Plusieurs voix par portée (prérequis du J6, voir « Entrée MIDI »).
 - Instruments transpositeurs autres qu'à l'octave (clarinette, cor…), aussi à l'import.
+- **Centre tonal d'une section** : marquer une plage de mesures avec sa tonalité réelle (« mi♭ majeur, mesures 9 à 16 »), distincte de l'armure (modulation passagère, mode, musique sans armure). Le moteur s'en sert pour écrire les altérations (sol♯ ou la♭ selon la tonalité : `pitchInKey`, `spellMidi` des captures, transposition), pour les commandes diatoniques et pour la vue du modèle. Plus tard, le moteur pourrait les suggérer en analysant les notes (profils de tonalité de Krumhansl-Schmuckler ou d'Aarden, sur des fenêtres de quelques mesures).
+- **Accords nommés au-dessus des portées** : à ajouter (outil de l'agent, menu, dictée) et à suggérer à partir des notes (Tonal : `Chord.detect`). Lire plusieurs écritures : « do m7 », « do-7 », « Cm7 », « C-7 », « Cmaj7 », « CΔ7 », « C7/E », « C° », « Cø »… (racines françaises converties avant Tonal) ; afficher dans le format choisi dans les réglages (anglo-saxon ou français). Export et import MusicXML `<harmony>` (racine, type, basse), rendu par Verovio, joué par l'écoute en option ; suivre le skill `add-notation`.
 
 ## Écoute
 
