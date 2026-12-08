@@ -491,7 +491,7 @@ export const RECORD_AUDIO_TOOL = {
   name: 'record_audio',
   description:
     'Record what the user is about to play, sing or tap, when the command announces it ("insère ce motif", "écoute", ' +
-    '"ce que je vais jouer") and no capture listed fits. Returns the new capture; then write it with insert_capture or apply_rhythm.',
+    '"ce que je vais jouer", "les notes suivantes") and no capture listed fits. Returns the new capture; then write it with insert_capture or apply_rhythm.',
   schema: recordAudioInput,
 }
 

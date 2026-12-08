@@ -96,6 +96,13 @@ describe('expectsRecording', () => {
     ['double ça aux altos', none, false],
     ['mets ça staccato', none, false],
     ['ajoute un piano', none, false],
+    // André, 8 Dec.
+    ['applique le rythme suivant', none, true],
+    ['ajoute les notes suivantes au piano, mesure 8', none, true],
+    ['applique le rythme suivant', { hasSelection: true, justRecorded: false }, true],
+    ['transcris la mélodie qui suit à la flûte', none, true],
+    ['ajoute les accords suivants', { hasSelection: false, justRecorded: true }, true],
+    ['transpose les notes de la mesure suivante', none, false],
   ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
 })
 
@@ -116,6 +123,9 @@ describe('endsWithTrigger (relay)', () => {
     ['transcris ceci euh', none, true],
     ['transcris ceci euh hum', none, true],
     ['transcris ceci euh à', none, false],
+    ['applique le rythme suivant', none, true],
+    ['ajoute les notes suivantes euh', selected, true],
+    ['ajoute les notes suivantes au piano mesure 8', none, false],
     ['transcrit ces notes au piano mesure 12', none, false],
     ['double ça aux altos', none, false],
     ['ajoute un piano', none, false],

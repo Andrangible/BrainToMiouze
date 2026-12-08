@@ -57,6 +57,13 @@ export const TRIGGERS: readonly Trigger[] = [
     kind: 'deictic',
   },
   {
+    // Music to come, whatever is selected: "applique le rythme suivant" applies it to the selection.
+    label: '« le rythme suivant », « les notes suivantes », « le motif qui suit »…',
+    pattern:
+      /\b(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air)\s+(suivante?s?|qui suit|qui suivent)\b|\bthe following\s+(notes?|melody|rhythm|chords?|tune|motif|phrase)\b/,
+    kind: 'playing',
+  },
+  {
     label: '« écoute », « écoutez », « enregistre »',
     pattern: /\b(ecoute|ecoutez|enregistre|enregistrer|listen|record)\b/,
     kind: 'playing',
@@ -83,8 +90,8 @@ export interface AnticipationContext {
 /** Whether a trigger announces music to come in this context. */
 function announces(trigger: Trigger, text: string, context: AnticipationContext): boolean {
   if (trigger.kind === 'deictic') return !context.hasSelection && !context.justRecorded
-  // After a recording, only an explicit announcement ("je vais…", "écoute") asks for a new one.
-  return !context.justRecorded || /\b(je vais|ecoute|enregistre)/.test(text)
+  // After a recording, only an explicit announcement ("je vais…", "écoute", "suivant") asks for a new one.
+  return !context.justRecorded || /\b(je vais|ecoute|enregistre|suivante?s?|qui suit|following)\b/.test(text)
 }
 
 /** A sent command announces music: anticipation starts recording at once. */
