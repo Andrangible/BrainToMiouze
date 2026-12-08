@@ -1,7 +1,15 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { flushSync, tick } from 'svelte'
   import { isWiderThan, renderMusicXml } from '../render/verovio'
   import type { UISelection } from '../session/session'
+  import {
+    MARKER_RADIUS,
+    pickByStroke,
+    STROKE_START_DISTANCE,
+    strokePath,
+    TOUCH_MARKER_RADIUS,
+    type Point,
+  } from './strokes'
   import { canStep, clampZoom, effectiveZoom, loadZoom, saveZoom, scaleFor, stepZoom } from './zoom'
 
   interface Props {
@@ -13,9 +21,24 @@
     measureIds: string[]
     /** Staff ids from top to bottom, matching the order of the staff groups in each measure. */
     staffIds: string[]
+    /**
+     * The selection made by drawing over these notes and rests (marker, lasso), added to `previous`
+     * when given; by default, the notes themselves.
+     */
+    fromStroke?: (ids: string[], previous: UISelection | undefined) => UISelection | undefined
   }
 
-  let { musicXml, selection = $bindable(), highlightIds = [], measureIds, staffIds }: Props = $props()
+  let {
+    musicXml,
+    selection = $bindable(),
+    highlightIds = [],
+    measureIds,
+    staffIds,
+    fromStroke = (ids, previous) => ({
+      kind: 'notes',
+      ids: [...new Set([...(previous?.kind === 'notes' ? previous.ids : []), ...ids])],
+    }),
+  }: Props = $props()
 
   let container: HTMLDivElement
   let pagesElement = $state<HTMLDivElement>()
@@ -72,6 +95,31 @@
     return [...measure.children].filter((child) => child.classList.contains('staff'))
   }
 
+  /** Indexes of the staves of a measure range, top to bottom. */
+  function rangeIndexes(range: Extract<UISelection, { kind: 'range' }>): number[] {
+    const first = staffIds.indexOf(range.staffId)
+    const last = staffIds.indexOf(range.lastStaffId ?? range.staffId)
+    if (first < 0 || last < 0) return []
+    return Array.from({ length: Math.abs(last - first) + 1 }, (_, index) => Math.min(first, last) + index)
+  }
+
+  /** The measure range between two staves (in any order) and two measures. */
+  function rangeOf(staffA: string, staffB: string, from: number, to: number): UISelection {
+    const [a, b] = [staffIds.indexOf(staffA), staffIds.indexOf(staffB)]
+    const top = staffIds[Math.min(a, b)]
+    const bottom = staffIds[Math.max(a, b)]
+    return {
+      kind: 'range',
+      staffId: top,
+      ...(bottom !== top ? { lastStaffId: bottom } : {}),
+      from: Math.min(from, to),
+      to: Math.max(from, to),
+    }
+  }
+
+  /** What a click, a tap or a stroke can select: Verovio's notes, rests and whole-measure rests. */
+  const PICKABLE = 'g.note, g.rest, g.mRest'
+
   // Selection and last-change highlights, applied after each render.
   $effect(() => {
     void pages
@@ -82,10 +130,11 @@
     if (selection?.kind === 'notes') {
       for (const id of selection.ids) byId(id)?.classList.add('selected')
     } else if (selection?.kind === 'range') {
-      const staffIndex = staffIds.indexOf(selection.staffId)
+      const indexes = rangeIndexes(selection)
       for (let number = selection.from; number <= selection.to; number++) {
         const measure = measureIds[number - 1] ? byId(measureIds[number - 1]) : null
-        if (measure && staffIndex >= 0) staffGroups(measure)[staffIndex]?.classList.add('selected-range')
+        const groups = measure ? staffGroups(measure) : []
+        for (const index of indexes) groups[index]?.classList.add('selected-range')
       }
     }
   })
@@ -100,10 +149,10 @@
 
   /** The note or rest under the pointer, or the nearest one within PICK_RADIUS (glyphs are small). */
   function pickNote(x: number, y: number, target: EventTarget | null, radius?: number): Element | undefined {
-    const direct = target instanceof Element ? target.closest('g.note, g.rest') : null
+    const direct = target instanceof Element ? target.closest(PICKABLE) : null
     if (direct) return direct
     let best: { element: Element; distance: number } | undefined
-    for (const element of container.querySelectorAll('g.note, g.rest')) {
+    for (const element of container.querySelectorAll(PICKABLE)) {
       const box = element.getBoundingClientRect()
       const dx = Math.max(box.left - x, 0, x - box.right)
       const dy = Math.max(box.top - y, 0, y - box.bottom)
@@ -291,11 +340,11 @@
   }
 
   // Non-passive listeners: they cancel the browser's own scrolling and zooming during a pinch on the
-  // score (a scroll would cancel the pointers), and the page zoom on Ctrl+wheel.
+  // score (a scroll would cancel the pointers) or a stroke, and the page zoom on Ctrl+wheel.
   $effect(() => {
     const element = container
     const stopMultiTouch = (event: TouchEvent) => {
-      if (event.touches.length > 1 && event.cancelable) event.preventDefault()
+      if ((event.touches.length > 1 || stroke) && event.cancelable) event.preventDefault()
     }
     // Safari's own pinch events.
     const stopGesture = (event: Event) => event.preventDefault()
@@ -311,17 +360,93 @@
     }
   })
 
-  // Dragging across measures of one staff selects them (mouse, finger or pen). The score keeps
-  // vertical scrolling on touch screens (touch-action), so a drag is mostly horizontal.
+  // Dragging across measures selects them (mouse, finger or pen), on one staff or down several. The
+  // score keeps vertical scrolling on touch screens (touch-action), so a finger drag is mostly horizontal.
   let drag: { staffId: string; from: number; moved: boolean } | undefined
+
+  // Drawing to select (marker, lasso): a pen always draws, while a finger keeps scrolling and zooming;
+  // a finger draws in marker mode (two fingers then scroll and zoom); a mouse draws in marker mode,
+  // with Alt, or from a blank part of the score (dragging from a measure still selects measures).
+  /** Marker mode, from the button beside the zoom. */
+  let markerMode = $state(false)
+  /** A pen hovers over the score: the score stops panning under it (touch-action), so that it draws. */
+  let penNear = $state(false)
+  /** The line shown while drawing (SVG path, screen coordinates). */
+  let strokeLine = $state<string>()
+  let strokeWidth = $state(MARKER_RADIUS * 2)
+  interface Stroke {
+    pointerId: number
+    pointerType: string
+    points: Point[]
+    /** Moved far enough to be a stroke: until then, it may be a tap or a click. */
+    started: boolean
+    /** Adds to the selection: Shift, or a stroke right after the previous one. */
+    additive: boolean
+  }
+  let stroke: Stroke | undefined
+  /** When the last stroke ended: a stroke soon after adds to its selection. */
+  let lastStrokeEnd = -Infinity
+  /** A stroke just ended: the click that follows selects nothing. */
+  let stroked = false
+  /** A stroke starting this soon after the previous one adds to the selection. */
+  const ADD_WINDOW_MS = 1500
+
+  function startsStroke(event: PointerEvent): boolean {
+    if (event.pointerType === 'pen') return true
+    if (event.pointerType === 'touch') return markerMode
+    return (
+      markerMode ||
+      event.altKey ||
+      (!pickNote(event.clientX, event.clientY, event.target) && !pickMeasure(event.clientX, event.clientY))
+    )
+  }
+
+  function cancelStroke(): void {
+    stroke = undefined
+    strokeLine = undefined
+  }
+
+  /** Selects what the stroke went over, or nothing if it was a tap (the click then selects). */
+  function finishStroke(): void {
+    const done = stroke
+    cancelStroke()
+    if (!done?.started) return
+    stroked = true
+    setTimeout(() => (stroked = false))
+    lastStrokeEnd = performance.now()
+    // A note by its head (its stem may reach the next staff), a rest by its whole glyph.
+    const targets = [...container.querySelectorAll(PICKABLE)]
+      .filter((element) => element.id)
+      .map((element) => ({
+        id: element.id,
+        box: (element.querySelector('.notehead') ?? element).getBoundingClientRect(),
+      }))
+    const radius = done.pointerType === 'touch' ? TOUCH_MARKER_RADIUS : MARKER_RADIUS
+    const { ids } = pickByStroke(done.points, targets, radius)
+    if (ids.length === 0) return
+    const next = fromStroke(ids, done.additive ? selection : undefined)
+    if (next) selection = next
+  }
+
+  function onpointerover(event: PointerEvent): void {
+    if (event.pointerType !== 'pen' || penNear) return
+    // At once, before the pen touches the screen: the browser reads touch-action when it does.
+    penNear = true
+    flushSync()
+  }
+
+  function onpointerleave(event: PointerEvent): void {
+    if (event.pointerType === 'pen' && !stroke) penNear = false
+  }
 
   function onpointerdown(event: PointerEvent): void {
     pointerType = event.pointerType
     if (event.pointerType === 'touch') {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
       if (touches.size === 2) {
-        // A second finger: a pinch, not a selection.
+        // A second finger: a pinch (or a two-finger scroll), not a selection.
         drag = undefined
+        cancelStroke()
         pinched = true
         const [a, b] = [...touches.values()]
         const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
@@ -330,7 +455,19 @@
       }
       if (touches.size > 1) return
     }
-    if (event.button !== 0 || pickNote(event.clientX, event.clientY, event.target)) return
+    if (event.button !== 0) return
+    if (startsStroke(event)) {
+      drag = undefined
+      stroke = {
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        points: [{ x: event.clientX, y: event.clientY }],
+        started: false,
+        additive: event.shiftKey || performance.now() - lastStrokeEnd < ADD_WINDOW_MS,
+      }
+      return
+    }
+    if (pickNote(event.clientX, event.clientY, event.target)) return
     const hit = pickMeasure(event.clientX, event.clientY)
     drag = hit ? { staffId: hit.staffId, from: hit.number, moved: false } : undefined
   }
@@ -344,16 +481,30 @@
       showPreview(pinch.ratio, pinch.start, pinch.center.x - pinch.start.x, pinch.center.y - pinch.start.y)
       return
     }
+    if (stroke && event.pointerId === stroke.pointerId) {
+      const coalesced = event.getCoalescedEvents?.() ?? []
+      const points = (coalesced.length > 0 ? coalesced : [event]).map((e) => ({ x: e.clientX, y: e.clientY }))
+      if (!stroke.started) {
+        const [first] = stroke.points
+        const last = points[points.length - 1]
+        if (Math.hypot(last.x - first.x, last.y - first.y) < STROKE_START_DISTANCE) return
+        stroke.started = true
+        strokeWidth = 2 * (stroke.pointerType === 'touch' ? TOUCH_MARKER_RADIUS : MARKER_RADIUS)
+        try {
+          container.setPointerCapture(event.pointerId)
+        } catch {
+          // The pointer is already gone.
+        }
+      }
+      stroke.points.push(...points)
+      strokeLine = strokePath(stroke.points)
+      return
+    }
     if (!drag) return
     const hit = pickMeasure(event.clientX, event.clientY)
-    if (!hit || hit.staffId !== drag.staffId || (hit.number === drag.from && !drag.moved)) return
+    if (!hit || (hit.number === drag.from && hit.staffId === drag.staffId && !drag.moved)) return
     drag.moved = true
-    selection = {
-      kind: 'range',
-      staffId: drag.staffId,
-      from: Math.min(drag.from, hit.number),
-      to: Math.max(drag.from, hit.number),
-    }
+    selection = rangeOf(drag.staffId, hit.staffId, drag.from, hit.number)
   }
 
   function onpointerup(event: PointerEvent): void {
@@ -362,6 +513,11 @@
     if (pinched) {
       // The click that may follow the last finger of a pinch selects nothing.
       if (touches.size === 0) setTimeout(() => (pinched = false))
+      return
+    }
+    if (stroke && event.pointerId === stroke.pointerId) {
+      finishStroke()
+      if (event.pointerType === 'pen' && !container.matches(':hover')) penNear = false
       return
     }
     // The click that follows a drag must not replace the dragged range.
@@ -373,11 +529,17 @@
     touches.delete(event.pointerId)
     if (pinch && touches.size < 2) endPinch()
     if (touches.size === 0) pinched = false
+    if (stroke?.pointerId === event.pointerId) cancelStroke()
     drag = undefined
   }
 
+  /** Shift+click: the browser would also select the text of the score (staff names). */
+  function onmousedown(event: MouseEvent): void {
+    if (event.shiftKey) event.preventDefault()
+  }
+
   function onclick(event: MouseEvent): void {
-    if (drag?.moved || pinched) return
+    if (drag?.moved || pinched || stroked) return
     const note = pickNote(event.clientX, event.clientY, event.target)
     if (note?.id) {
       const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
@@ -389,8 +551,15 @@
       selection = undefined
       return
     }
-    if (event.shiftKey && selection?.kind === 'range' && selection.staffId === hit.staffId) {
-      selection = { ...selection, from: Math.min(selection.from, hit.number), to: Math.max(selection.to, hit.number) }
+    if (event.shiftKey && selection?.kind === 'range') {
+      // Shift+click extends the range: further measures, and down or up to the clicked staff.
+      const indexes = [...rangeIndexes(selection), staffIds.indexOf(hit.staffId)]
+      selection = rangeOf(
+        staffIds[Math.min(...indexes)],
+        staffIds[Math.max(...indexes)],
+        Math.min(selection.from, hit.number),
+        Math.max(selection.to, hit.number),
+      )
     } else {
       selection = { kind: 'range', staffId: hit.staffId, from: hit.number, to: hit.number }
     }
@@ -400,6 +569,20 @@
 <div class="score-frame">
   <!-- Zoom buttons: above the score, then at the top of the screen while the page scrolls. -->
   <div class="zoom-bar">
+    <button
+      type="button"
+      class="marker"
+      class:active={markerMode}
+      aria-pressed={markerMode}
+      aria-label="Marqueur"
+      title="Marqueur : surligner des notes pour les sélectionner, ou les entourer (deux doigts pour défiler). Maj, ou un trait aussitôt après, ajoute à la sélection. Le stylet surligne toujours."
+      onclick={() => (markerMode = !markerMode)}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path d="M14.7 3.3l6 6-9.4 9.4H5.3v-6zM7.3 13.5v3.2h3.2l7.4-7.4-3.2-3.2z" />
+        <path d="M3 20h18v2H3z" />
+      </svg>
+    </button>
     <div class="zoom" role="group" aria-label="Zoom de la partition">
       <button
         type="button"
@@ -438,11 +621,15 @@
     class="score-view"
     class:wide
     class:zooming={!!preview}
+    class:drawing={markerMode || penNear}
     data-testid="score"
     data-scale={renderedScale}
     bind:this={container}
     bind:clientWidth={width}
     {onclick}
+    {onmousedown}
+    {onpointerover}
+    {onpointerleave}
     {onpointerdown}
     {onpointermove}
     {onpointerup}
@@ -465,6 +652,11 @@
       </div>
     {/if}
   </div>
+  {#if strokeLine}
+    <svg class="stroke-layer" aria-hidden="true" data-testid="stroke">
+      <path d={strokeLine} stroke-width={strokeWidth} />
+    </svg>
+  {/if}
 </div>
 
 <style>
@@ -478,15 +670,38 @@
     pointer-events: none;
   }
 
+  .zoom,
+  .marker {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
+    pointer-events: auto;
+  }
+
+  .marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    margin-right: 8px;
+    border-radius: 999px;
+    color: var(--text);
+    fill: currentColor;
+    cursor: pointer;
+  }
+
+  .marker.active {
+    background: var(--selected);
+    border-color: var(--selected);
+    color: #fff;
+  }
+
   .zoom {
     display: flex;
     align-items: center;
-    border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--panel);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
     overflow: hidden;
-    pointer-events: auto;
   }
 
   .zoom button {
@@ -532,6 +747,37 @@
 
   .score-view.wide {
     touch-action: pan-x pan-y;
+  }
+
+  /* Marker mode, or a pen over the score: one finger or the pen draws; two fingers scroll and zoom. */
+  .score-view.drawing {
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* Shift+click and strokes must not select the text of the score (staff names). */
+  .score-view,
+  .zoom-bar {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .stroke-layer {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    z-index: 2;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .stroke-layer path {
+    fill: none;
+    stroke: var(--selected);
+    stroke-opacity: 0.35;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* During a pinch, the scaled pages must not add scrollbars. */

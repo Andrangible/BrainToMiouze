@@ -14,16 +14,20 @@ import {
 import type { Dictation } from '../agent/prompt'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
-import { formatPitchInKey, spellMidi } from '../engine/model/pitch'
+import { spellMidi } from '../engine/model/pitch'
 import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
 import { addCapture } from '../engine/ops/captures'
 import { renameScore } from '../engine/ops/renameScore'
-import type { SelectionInput } from '../engine/ops/selection'
-import { describe, locate } from '../engine/query'
+import { describeSelection, selectionFocus, type UISelection } from './selection'
 
-/** What the user selected in the app: notes, or a measure range of one staff (1-based). */
-export type UISelection =
-  { kind: 'notes'; ids: string[] } | { kind: 'range'; staffId: string; from: number; to: number }
+export {
+  describeSelection,
+  rangeStaves,
+  selectionFocus,
+  selectionFromIds,
+  selectionLabel,
+  type UISelection,
+} from './selection'
 
 export interface SessionEntry {
   id: number
@@ -232,51 +236,6 @@ export function agentHistory(state: SessionState): HistoryEntry[] {
   return state.entries
     .filter((entry) => entry.kind === 'agent')
     .map((entry) => ({ command: entry.command, summary: entry.summary, status: entry.status }))
-}
-
-export function selectionInput(selection: UISelection): SelectionInput {
-  return selection.kind === 'notes'
-    ? { notes: selection.ids }
-    : { staff: selection.staffId, measures: { from: selection.from, to: selection.to } }
-}
-
-/** Text given to the model and shown in the selection chip; undefined when the selection is gone. */
-export function describeSelection(score: Score, selection: UISelection | undefined): string | undefined {
-  if (!selection) return undefined
-  if (selection.kind === 'notes') {
-    const parts = selection.ids.flatMap((id) => {
-      const location = locate(score, id)
-      return location ? [`${id} (${describe(location, score.measures[location.measureIndex].key.fifths)})`] : []
-    })
-    return parts.length > 0 ? `notes ${parts.join(', ')}` : undefined
-  }
-  const staff = score.staves.find((s) => s.id === selection.staffId)
-  if (!staff || selection.to > score.measures.length) return undefined
-  const range =
-    selection.from === selection.to ? `measure ${selection.from}` : `measures ${selection.from}–${selection.to}`
-  const fifths = score.measures[selection.from - 1].key.fifths
-  const notes = staff.measures
-    .slice(selection.from - 1, selection.to)
-    .flatMap((measure) =>
-      measure.events.flatMap((event) =>
-        event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitchInKey(h.pitch, fifths)}`) : [],
-      ),
-    )
-  const shown = notes.length > 12 ? `${notes.slice(0, 12).join(', ')}…` : notes.join(', ')
-  return `staff ${staff.id} "${staff.name}", ${range}${notes.length > 0 ? ` (notes: ${shown})` : ' (rests only)'}`
-}
-
-export function selectionFocus(
-  score: Score,
-  selection: UISelection | undefined,
-): { from: number; to: number } | undefined {
-  if (!selection) return undefined
-  if (selection.kind === 'range') return { from: selection.from, to: selection.to }
-  const measures = selection.ids.flatMap((id) => {
-    const location = locate(score, id)
-    return location ? [location.measureIndex + 1] : []
-  })
-  return measures.length > 0 ? { from: Math.min(...measures), to: Math.max(...measures) } : undefined
 }
 
 const FRENCH_STEPS: Record<Pitch['step'], string> = { C: 'do', D: 'ré', E: 'mi', F: 'fa', G: 'sol', A: 'la', B: 'si' }

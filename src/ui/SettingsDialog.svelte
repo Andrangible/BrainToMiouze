@@ -15,6 +15,7 @@
     type StoredSettings,
     type WhisperState,
   } from './settings'
+  import { lockPageScroll } from './scrollLock'
 
   interface Props {
     open: boolean
@@ -67,6 +68,8 @@
   }
 
   let dialog: HTMLDialogElement
+  /** The page behind does not scroll while the window is open. */
+  let unlockScroll: (() => void) | undefined
   let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
   let models = $state<string[]>([])
   let modelsError = $state<string | undefined>()
@@ -91,10 +94,18 @@
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
       dialog.showModal()
+      unlockScroll ??= lockPageScroll()
     } else if (!open && dialog.open) {
       dialog.close()
     }
   })
+  $effect(() => () => unlockScroll?.())
+
+  function closed(): void {
+    unlockScroll?.()
+    unlockScroll = undefined
+    onClose()
+  }
 
   const current = $derived(draft.byKind[draft.active])
   const help = $derived(
@@ -129,7 +140,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={onClose} aria-labelledby="settings-title">
+<dialog bind:this={dialog} onclose={closed} aria-labelledby="settings-title">
   <form onsubmit={save}>
     <h2 id="settings-title">Réglages</h2>
     <h3>Agent</h3>
@@ -372,6 +383,7 @@
     padding: 0;
     background: var(--panel);
     color: var(--text);
+    overscroll-behavior: contain;
   }
 
   dialog::backdrop {
@@ -406,13 +418,18 @@
 
   label.check {
     flex-direction: row;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     font-weight: 400;
   }
 
+  /* The same box for every checkbox: a long label wrapping on several lines used to shrink its box. */
   label.check input {
-    width: auto;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 1px 0 0;
+    padding: 0;
   }
 
   label {

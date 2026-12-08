@@ -16,7 +16,6 @@ import {
   renameSession,
   runSessionCommand,
   selectionFocus,
-  selectionInput,
   undo,
   undoThenCommand,
 } from './session'
@@ -158,7 +157,6 @@ describe('session', () => {
     const id = (state.score.staves[0].measures[0].events[0] as { heads: { id: string }[] }).heads[0].id
     const range = { kind: 'range' as const, staffId: 'p1', from: 1, to: 1 }
     expect(describeSelection(state.score, range)).toBe(`staff p1 "Flûte", measure 1 (notes: ${id} C5)`)
-    expect(selectionInput(range)).toEqual({ staff: 'p1', measures: { from: 1, to: 1 } })
     expect(describeSelection(state.score, { kind: 'notes', ids: [id] })).toBe(
       `notes ${id} (Flûte, mesure 1 : C5, ronde)`,
     )

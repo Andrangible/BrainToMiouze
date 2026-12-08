@@ -22,7 +22,6 @@
   import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
   import { openedForSharedFile, takeSharedFile } from './project/shared'
-  import { describe, locate } from './engine/query'
   import {
     canRedo,
     canUndo,
@@ -32,6 +31,9 @@
     redo,
     renameSession,
     runSessionCommand,
+    selectionFocus,
+    selectionFromIds,
+    selectionLabel as labelOfSelection,
     type SessionState,
     type UISelection,
     undo,
@@ -205,18 +207,7 @@
         : `Agent : ${PROVIDER_LABELS[settings.kind]}${settings.model ? ` · ${settings.model}` : ''}`,
   )
   const undoableId = $derived(session.undoStack.at(-1)?.entryId)
-  const selectionLabel = $derived.by(() => {
-    if (!selection) return undefined
-    if (selection.kind === 'notes') {
-      const location = selection.ids.length === 1 ? locate(score, selection.ids[0]) : undefined
-      if (location) return `${selection.ids[0]} (${describe(location)})`
-      return selection.ids.some((id) => locate(score, id)) ? `${selection.ids.length} notes` : undefined
-    }
-    const range = selection
-    const staff = score.staves.find((s) => s.id === range.staffId)
-    if (!staff) return undefined
-    return `${staff.name}, ${range.from === range.to ? `mesure ${range.from}` : `mesures ${range.from}–${range.to}`}`
-  })
+  const selectionLabel = $derived(labelOfSelection(score, selection))
 
   onMount(() => {
     // Reopen the project that was open last time in this browser, then a file shared to the app
@@ -715,9 +706,7 @@
   /** Plays the score from the selected measure, or from the start. */
   async function play(): Promise<void> {
     playError = undefined
-    const sel = selection
-    const fromMeasure =
-      sel?.kind === 'range' ? sel.from : sel?.kind === 'notes' ? (locate(score, sel.ids[0])?.measureIndex ?? 0) + 1 : 1
+    const fromMeasure = selectionFocus(score, selection)?.from ?? 1
     const { notes, duration } = playbackNotes(score, { fromMeasure })
     if (notes.length === 0) {
       playError = 'Aucune note à écouter.'
@@ -833,7 +822,14 @@
   <main>
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
-        <ScoreView {musicXml} bind:selection highlightIds={session.lastChangedIds} {measureIds} {staffIds} />
+        <ScoreView
+          {musicXml}
+          bind:selection
+          highlightIds={session.lastChangedIds}
+          {measureIds}
+          {staffIds}
+          fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}
+        />
       {:else}
         <div class="empty-score" data-testid="empty-score">
           <p><strong>La partition est vide.</strong></p>

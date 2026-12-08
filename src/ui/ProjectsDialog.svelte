@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ProjectSummary } from '../storage/db'
+  import { lockPageScroll } from './scrollLock'
 
   interface Props {
     open: boolean
@@ -14,11 +15,22 @@
   let { open, projects, currentId, onOpen, onDuplicate, onDelete, onClose }: Props = $props()
 
   let dialog: HTMLDialogElement
+  /** The page behind does not scroll while the window is open. */
+  let unlockScroll: (() => void) | undefined
 
   $effect(() => {
-    if (open && !dialog.open) dialog.showModal()
-    else if (!open && dialog.open) dialog.close()
+    if (open && !dialog.open) {
+      dialog.showModal()
+      unlockScroll ??= lockPageScroll()
+    } else if (!open && dialog.open) dialog.close()
   })
+  $effect(() => () => unlockScroll?.())
+
+  function closed(): void {
+    unlockScroll?.()
+    unlockScroll = undefined
+    onClose()
+  }
 
   const format = new Intl.RelativeTimeFormat('fr', { numeric: 'auto' })
 
@@ -45,7 +57,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={onClose} aria-labelledby="projects-title">
+<dialog bind:this={dialog} onclose={closed} aria-labelledby="projects-title">
   <div class="content">
     <h2 id="projects-title">Mes partitions</h2>
     <p class="help">
@@ -104,6 +116,7 @@
     padding: 0;
     background: var(--panel);
     color: var(--text);
+    overscroll-behavior: contain;
   }
 
   dialog::backdrop {

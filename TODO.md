@@ -6,12 +6,6 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 - Les limites actuelles sont décrites dans `CLAUDE.md` (« Limites connues ») ; on ne note ici que ce qu'on veut vraiment faire.
 - **(André)** : essai à faire par André sur ses appareils (téléphone Android, Surface Pro, Galaxy Tab).
 
-## Bugs
-
-- Fenêtre des réglages : faire défiler son contenu fait aussi défiler la partition derrière (bloquer le défilement de la page tant que la fenêtre est ouverte, ou `overscroll-behavior: contain` sur son contenu).
-- Fenêtre des réglages : les cases à cocher n'ont pas toutes la même taille.
-- Sélection multiple au pointeur avec Maj : le navigateur sélectionne aussi du texte (les noms des portées). Piste : `user-select: none` sur la partition, ou `preventDefault()` sur le `pointerdown` avec Maj.
-
 ## À essayer (André)
 
 - **J5 avec un vrai micro, au téléphone** (ce qui reste avant de valider le jalon) :
@@ -30,24 +24,17 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 - **« Enregistrer le projet » sur le téléphone** : Web Share accepte-t-il le `.btm` (`application/json`) ? Le rouvrir ensuite sur l'ordinateur.
 - **Ouvrir depuis le stockage en ligne**, sur le téléphone (après la mise à jour de l'application installée ; la réinstaller si « BrainToMiouze » n'apparaît pas dans le partage) : le sélecteur propose-t-il OneDrive et Drive, sans la caméra ? Les `.btm` et `.mxl` y sont-ils choisissables ? Partager un fichier depuis OneDrive vers BrainToMiouze l'ouvre-t-il ?
 - **Zoom** : le suivi des doigts pendant le pincement, ajouté après le premier essai.
+- **Sélection en dessinant** (8 déc.) : au téléphone, le bouton marqueur (à côté du zoom), puis surligner des notes au doigt ; deux doigts défilent-ils et zooment-ils bien dans ce mode ? Au stylet (Surface, Galaxy Tab avec S Pen), sans rien activer : surligner, puis entourer des notes (lasso), pendant que le doigt fait toujours défiler ; à la souris, Alt + glisser, ou glisser depuis un blanc de la partition. Un second trait dans la seconde et demie ajoute à la sélection : est-ce pratique, ou gênant quand on veut refaire un trait raté ?
+- **Fenêtre des réglages au téléphone** (8 déc.) : son contenu défile sans emporter la partition derrière ; les cases à cocher ont toutes la même taille.
 
 ## Sélection
 
-Aujourd'hui (`src/ui/ScoreView.svelte`) : un clic ou un toucher sur une note la sélectionne (Maj pour en ajouter) ; un clic ou un glisser horizontal sur des mesures d'une portée sélectionne une plage. Un doigt seul fait défiler la partition verticalement, deux doigts zooment. Une sélection est `{ kind: 'notes', ids }` ou `{ kind: 'range', staffId, from, to }` (une seule portée).
+Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits (8 déc., `docs/journal.md`). Pistes restantes :
 
-- **Marqueur au doigt** : dessiner sur la partition comme avec un surligneur ; les notes et silences touchés par le trait sont sélectionnés.
-  - Conflit avec le défilement, puisqu'un doigt qui glisse fait défiler. Pistes : un bouton « marqueur » à côté du zoom qui met la partition en mode dessin (`touch-action: none` tant qu'il est actif ; deux doigts pour défiler et zoomer), ou un appui long qui démarre le trait.
-  - Trait visible pendant le geste (chemin SVG semi-transparent par-dessus la partition), effacé une fois la sélection faite ; les notes sélectionnées restent surlignées comme aujourd'hui.
-  - Touché : les boîtes des `g.note` et `g.rest` de Verovio (celles de `pickNote`), à une demi-largeur de trait près ; `getCoalescedEvents()` pour un trait fluide.
-  - Un deuxième trait juste après ajoute à la sélection (ou Maj, ou un réglage « ajouter / remplacer »).
-- **Lasso à la souris ou au stylet** : entourer une zone ; les notes dont le centre est dans la forme sont sélectionnées. C'est la première étape du stylet prévue dans la feuille de route (« entourer une zone pour la sélectionner »).
-  - Stylet (`pointerType === 'pen'`) : il dessine toujours, sans mode à activer, pendant que le doigt continue de défiler et de zoomer (Surface Pro, Galaxy Tab avec S Pen).
-  - Souris : glisser depuis un endroit vide de la partition, ou Alt + glisser, pour garder le glisser actuel sur les mesures.
-  - Forme fermée entre le dernier point et le premier ; test du point dans le polygone sur le centre de chaque note.
-  - Marqueur ou lasso, choisi d'après le geste plutôt que par un réglage ? Un trait qui revient près de son départ serait un lasso, sinon un marqueur.
-- Les deux donnent une sélection de notes, éventuellement sur plusieurs portées : le moteur l'accepte déjà (`resolveSelection`). À revoir : la description envoyée au modèle et affichée dans la puce de sélection liste chaque note (`describeSelection` de `src/session/session.ts`) ; au-delà de quelques notes, la résumer par portée et mesures (« p2 m3–4, 14 notes »).
-- Plage de mesures sur plusieurs portées (glisser vers le bas, ou lasso autour de mesures entières) : `range` n'a qu'une portée aujourd'hui.
-- Tests : Playwright avec des événements de pointeur `pen` et `touch` (comme `zoom.spec.ts` pour le pincement).
+- Réglage « ajouter / remplacer » à la place de la fenêtre de 1,5 s, si elle gêne à l'usage (essai d'André ci-dessus).
+- Appui long qui démarre un trait au doigt sans passer par le bouton marqueur (le défilement d'un doigt resterait).
+- Sélection d'une plage sur plusieurs portées au doigt sans le marqueur (un glisser vertical fait défiler).
+- Outils : une sélection `{ staves: [...] }` dans les schémas, pour qu'une plage sur plusieurs portées tienne en un appel (aujourd'hui, un appel par portée).
 
 ## Entrée MIDI (jalon 6)
 
