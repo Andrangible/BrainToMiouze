@@ -10,6 +10,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 - Fenêtre des réglages : faire défiler son contenu fait aussi défiler la partition derrière (bloquer le défilement de la page tant que la fenêtre est ouverte, ou `overscroll-behavior: contain` sur son contenu).
 - Fenêtre des réglages : les cases à cocher n'ont pas toutes la même taille.
+- Sélection multiple au pointeur avec Maj : le navigateur sélectionne aussi du texte (les noms des portées). Piste : `user-select: none` sur la partition, ou `preventDefault()` sur le `pointerdown` avec Maj.
 
 ## À essayer (André)
 
