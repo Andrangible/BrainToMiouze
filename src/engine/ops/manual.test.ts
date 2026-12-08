@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyScore } from '../empty'
+import { toMusicXml } from '../export/musicxml'
+import { chromaticNeighbor, formatPitch, parsePitch } from '../model/pitch'
+import type { Event, KeySignature, Score } from '../model/types'
+import { validateScore } from '../validate'
+import { addStaff } from './addStaff'
+import type { EngineError } from './errors'
+import { insertNotes, type NoteInput } from './insertNotes'
+import { insertEvent, movePitches } from './manual'
+import { setKeyTime } from './setKeyTime'
+
+function flute(notes: NoteInput[], key: { tonic: string; mode: 'major' | 'minor' } = { tonic: 'C', mode: 'major' }) {
+  const score = createEmptyScore()
+  addStaff(score, { instrument: 'flute' })
+  setKeyTime(score, { key, time: { beats: 4, beatType: 4 } })
+  insertNotes(score, { staff: 'flute', measure: 1, notes })
+  return score
+}
+
+const eventText = (event: Event) => {
+  const value = `${event.value}${'.'.repeat(event.dots)}`
+  if (event.kind === 'rest') return event.fullMeasure ? 'R' : `r/${value}`
+  const tie = event.heads.some((head) => head.tieToNext) ? '~' : ''
+  return `${event.heads.map((head) => formatPitch(head.pitch)).join('+')}${tie}/${value}`
+}
+const measures = (score: Score, staff = 0) =>
+  score.staves[staff].measures.map((measure) => measure.events.map(eventText).join(' '))
+const noteIds = (score: Score, measure: number, staff = 0) =>
+  score.staves[staff].measures[measure - 1].events.flatMap((event) =>
+    event.kind === 'note' ? [event.heads[0].id] : [event.id],
+  )
+
+function expectValid(score: Score): void {
+  expect(validateScore(score)).toEqual([])
+  expect(() => toMusicXml(score)).not.toThrow()
+}
+
+describe('chromaticNeighbor', () => {
+  const cMajor: KeySignature = { fifths: 0, mode: 'major' }
+  const cMinor: KeySignature = { fifths: -3, mode: 'minor' }
+  const step = (name: string, direction: 1 | -1, key: KeySignature) =>
+    formatPitch(chromaticNeighbor(parsePitch(name), direction, key))
+
+  it('writes a sharp going up and a flat going down outside the key', () => {
+    expect(step('C4', 1, cMajor)).toBe('C#4')
+    expect(step('D4', -1, cMajor)).toBe('Db4')
+    expect(step('E4', 1, cMajor)).toBe('F4')
+    expect(step('C4', -1, cMajor)).toBe('B3')
+    expect(step('B3', 1, cMajor)).toBe('C4')
+  })
+
+  it('prefers the notes of the key', () => {
+    expect(step('D4', 1, cMinor)).toBe('Eb4')
+    expect(step('G4', 1, cMinor)).toBe('Ab4')
+    expect(step('Bb4', 1, cMinor)).toBe('B4')
+    expect(step('E4', -1, cMinor)).toBe('Eb4')
+  })
+})
+
+describe('movePitches', () => {
+  it('moves the selected notes by a semitone, spelled in the key', () => {
+    const score = flute(
+      [
+        { pitch: 'C5', duration: 'quarter' },
+        { pitch: 'D5', duration: 'quarter' },
+        { pitch: 'G5', duration: 'half' },
+      ],
+      { tonic: 'C', mode: 'minor' },
+    )
+    const [c, d] = noteIds(score, 1)
+    const result = movePitches(score, { selection: { notes: [c, d] }, by: 'semitone', direction: 1 })
+    expect(measures(score)[0]).toBe('C#5/quarter Eb5/quarter G5/half')
+    expect(result.changedIds).toEqual([c, d])
+    expectValid(score)
+  })
+
+  it('moves a tied note as a whole, from any of its parts', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'half' },
+      { pitch: 'E5', duration: 'whole' },
+      { pitch: 'G5', duration: 'half' },
+    ])
+    // E5 crosses the barline: two tied halves.
+    const second = noteIds(score, 2)[0]
+    movePitches(score, { selection: { notes: [second] }, by: 'octave', direction: -1 })
+    expect(measures(score)).toEqual(['C5/half E4~/half', 'E4/half G5/half'])
+    expectValid(score)
+  })
+
+  it('moves the whole range of a staff, and refuses rests only', () => {
+    const score = flute([{ pitch: 'C5', duration: 'quarter' }])
+    movePitches(score, { selection: { staff: 'flute', measures: { from: 1, to: 1 } }, by: 'semitone', direction: -1 })
+    expect(measures(score)[0]).toBe('B4/quarter r/quarter r/half')
+    const rest = noteIds(score, 1)[1]
+    expect(() => movePitches(score, { selection: { notes: [rest] }, by: 'semitone', direction: 1 })).toThrow(
+      /aucune note/,
+    )
+  })
+})
+
+describe('insertEvent', () => {
+  const scale = (): NoteInput[] => ['C5', 'D5', 'E5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const }))
+
+  it('inserts after the selection and pushes the next notes into the rests that follow', () => {
+    const score = flute(scale())
+    insertNotes(score, { staff: 'flute', measure: 2, notes: [{ rest: true, duration: 'whole' }] })
+    const d = noteIds(score, 1)[1]
+    const result = insertEvent(score, { selection: { notes: [d] }, where: 'after', rest: false, value: 'quarter' })
+    expect(measures(score)).toEqual(['C5/quarter D5/quarter D5/quarter E5/quarter', 'F5/quarter r/quarter r/half'])
+    expect(result.inserted).toHaveLength(1)
+    expect(noteIds(score, 1)[2]).toBe(result.inserted[0])
+    expect(score.measures).toHaveLength(2)
+    expectValid(score)
+  })
+
+  it('inserts before the selection, with the pitch of the selected note', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'quarter' },
+      { pitch: 'D5', duration: 'quarter' },
+    ])
+    const d = noteIds(score, 1)[1]
+    insertEvent(score, { selection: { notes: [d] }, where: 'before', rest: false, value: 'eighth' })
+    expect(measures(score)[0]).toBe('C5/quarter D5/eighth D5/quarter r/eighth r/quarter')
+    expectValid(score)
+  })
+
+  it('inserts a rest, and adds measures when no rest makes room', () => {
+    const score = flute(scale())
+    const c = noteIds(score, 1)[0]
+    const result = insertEvent(score, { selection: { notes: [c] }, where: 'before', rest: true, value: 'half' })
+    expect(measures(score)).toEqual(['r/half C5/quarter D5/quarter', 'E5/quarter F5/quarter r/half'])
+    expect(result.pitches).toEqual([])
+    expect(score.staves[0].measures[0].events[0].id).toBe(result.inserted[0])
+    expectValid(score)
+  })
+
+  it('inserts after a range, at the start of the next measure', () => {
+    const score = flute(scale())
+    insertEvent(score, {
+      selection: { staff: 'flute', measures: { from: 1, to: 1 } },
+      where: 'after',
+      rest: false,
+      value: 'half',
+    })
+    expect(measures(score)).toEqual(['C5/quarter D5/quarter E5/quarter F5/quarter', 'F5/half r/half'])
+    expectValid(score)
+  })
+
+  it('does not cut a tuplet or a tie', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+      { pitch: 'D5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+      { pitch: 'E5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+      { pitch: 'G5', duration: 'half', tie: true },
+      { pitch: 'G5', duration: 'quarter' },
+    ])
+    const [, d, , g] = noteIds(score, 1)
+    insertEvent(score, { selection: { notes: [d] }, where: 'after', rest: false, value: 'quarter' })
+    // After the triplet, not inside it.
+    expect(measures(score)[0]).toBe('C5/eighth D5/eighth E5/eighth D5/quarter G5~/half')
+    insertEvent(score, { selection: { notes: [g] }, where: 'after', rest: true, value: 'quarter' })
+    // After the tied G5, not between its parts.
+    expect(measures(score)[1]).toBe('G5/quarter r/quarter r/half')
+    expectValid(score)
+  })
+
+  it('explains in French when a pushed tuplet would cross a barline', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'half' },
+      { pitch: 'D5', duration: 'quarter' },
+      { pitch: 'C5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+      { pitch: 'D5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+      { pitch: 'E5', duration: 'eighth', tuplet: { actual: 3, normal: 2 } },
+    ])
+    const c = noteIds(score, 1)[0]
+    let error: EngineError | undefined
+    try {
+      insertEvent(score, { selection: { notes: [c] }, where: 'after', rest: false, value: 'eighth' })
+    } catch (caught) {
+      error = caught as EngineError
+    }
+    expect(error?.message).toMatch(/n-olet décalé passerait une barre/)
+  })
+})

@@ -8,7 +8,8 @@ import { validateScore } from '../engine/validate'
 import type { SessionState } from '../session/session'
 
 export const PROJECT_FORMAT = 'braintomiouze-project'
-export const PROJECT_VERSION = 1
+/** 2: history entries of kind « manual » (menu commands), which version 1 apps cannot read. */
+export const PROJECT_VERSION = 2
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'
@@ -122,7 +123,7 @@ const scoreSchema = z.looseObject({
 const entry = z.looseObject({
   id: z.number().int(),
   command: z.string(),
-  kind: z.enum(['agent', 'undo', 'redo', 'capture', 'import']),
+  kind: z.enum(['agent', 'undo', 'redo', 'capture', 'import', 'manual']),
   status: z.enum(['done', 'failed', 'undone']),
   summary: z.string(),
   warnings: z.array(z.string()),
@@ -176,13 +177,15 @@ export function serializeProject(session: SessionState, projectId: string, now =
   return JSON.stringify(file, null, 1)
 }
 
-/** Brings an older project file to the current version. Only version 1 exists so far. */
+/** Brings an older project file to the current version. */
 function migrateProject(raw: Record<string, unknown>): Record<string, unknown> {
   if (typeof raw.version === 'number' && raw.version > PROJECT_VERSION) {
     throw new ProjectError(
       `Ce projet vient d’une version plus récente de BrainToMiouze (format ${raw.version}) : mettez l’application à jour.`,
     )
   }
+  // 1 → 2: only a new kind of history entry; a version 1 file reads as it is.
+  if (raw.version === 1) return { ...raw, version: 2 }
   return raw
 }
 

@@ -25,6 +25,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 - **Ouvrir depuis le stockage en ligne**, sur le téléphone (après la mise à jour de l'application installée ; la réinstaller si « BrainToMiouze » n'apparaît pas dans le partage) : le sélecteur propose-t-il OneDrive et Drive, sans la caméra ? Les `.btm` et `.mxl` y sont-ils choisissables ? Partager un fichier depuis OneDrive vers BrainToMiouze l'ouvre-t-il ?
 - **Zoom** : le suivi des doigts pendant le pincement, ajouté après le premier essai.
 - **Sélection en dessinant** (8 déc.) : au téléphone, le bouton marqueur (à côté du zoom), puis surligner des notes au doigt ; deux doigts défilent-ils et zooment-ils bien dans ce mode ? Au stylet (Surface, Galaxy Tab avec S Pen), sans rien activer : surligner, puis entourer des notes (lasso), pendant que le doigt fait toujours défiler ; à la souris, Alt + glisser, ou glisser depuis un blanc de la partition. Un second trait dans la seconde et demie ajoute à la sélection : est-ce pratique, ou gênant quand on veut refaire un trait raté ?
+- **Menu radial** (8 déc.) : toucher une note (ou glisser sur des mesures, ou surligner au marqueur) l'ouvre autour d'elle ; sur la Surface au doigt et au téléphone : boutons assez grands, bien placés, gênants quand on voulait seulement sélectionner pour dicter ? Monter et descendre (↑ ½ ton plusieurs fois), insérer des notes à la suite (la note insérée reste sélectionnée), effacer ; à la souris, clic droit, et ↑/↓, Ctrl+↑/↓, Suppr. au clavier. L'insertion décale la suite jusqu'au premier silence : est-ce le comportement voulu ?
 - **Fenêtre des réglages au téléphone** (8 déc.) : son contenu défile sans emporter la partition derrière ; les cases à cocher ont toutes la même taille.
 
 ## Sélection
@@ -38,17 +39,15 @@ Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits
 
 ## Commandes manuelles
 
-Modifier la sélection sans passer par le modèle : plus rapide et gratuit pour les retouches simples, et toujours une étape d'annulation comme une commande (entrée dans l'historique, sans résumé de l'agent).
+Modifier la sélection sans passer par le modèle. Fait le 8 déc. (`docs/journal.md`) : menu radial à la sélection (Hauteur au demi-ton et à l'octave, insérer une note ou un silence avant ou après, effacer), raccourcis ↑/↓, Ctrl+↑/↓, Suppr. ; une entrée `manual` de l'historique, annulable, vue par le modèle. Reste, dans cet ordre :
 
-- **Menu radial à la sélection** : il s'ouvre autour de la sélection (toucher, clic, ou fin d'un trait de marqueur), des secteurs assez grands pour le doigt ; un sous-menu par secteur. Premières commandes :
-  - **Hauteur** : monter ou descendre la sélection, en deux modes : **chromatique** (demi-ton) et **diatonique** (degré suivant de la tonalité, ou du centre tonal de la section, voir « Notation et moteur ») ; à l'octave aussi. Passe par l'opération `transpose` existante.
-  - **Durée** : allonger ou raccourcir (valeur suivante ou précédente, point), les notes suivantes décalées ou les silences complétés par `timeline.ts`.
-  - **Note ↔ silence** : changer une note en silence de même durée (soupir pour une noire…) et inversement ; un silence devenu note prend la hauteur de la note précédente, ou celle qu'on dicte ensuite.
-  - **Séparer / fusionner les hampes**, dans les deux sens :
-    - à la verticale : un accord en notes à hampes séparées et l'inverse ; demande plusieurs voix par portée (prérequis du J6) ;
-    - à l'horizontale : couper ou joindre les ligatures entre croches et doubles croches (par exemple quatre croches en 2 + 2, ou deux groupes en un seul). Le modèle ne garde aujourd'hui aucune ligature (calculée par temps à l'export) : il faudrait des coupures ou jonctions explicites par note, exportées en `<beam>` et relues à l'import.
-- Raccourcis clavier sur ordinateur pour les mêmes commandes (↑/↓ demi-ton, Maj+↑/↓ degré, Ctrl+↑/↓ octave…).
-- À décider : les commandes manuelles passent-elles par les mêmes fonctions que les outils (validation, surlignage, résumé court en français) ? Le modèle doit les voir dans l'historique de ses commandes, pour que « encore » ou « annule ça » les comprenne.
+- **Hauteur diatonique** : degré suivant ou précédent de la tonalité (`stepPitches`, opération du moteur non exposée au modèle, pour ne pas ajouter de paramètre optionnel à `transpose`) ; Maj+↑/↓ au clavier ; plus tard le centre tonal de la section (voir « Notation et moteur »).
+- **Note ↔ silence** : une note en silence de même durée (soupir pour une noire…) et inversement ; un silence devenu note prend la hauteur de la note précédente, ou celle qu'on dicte ensuite (la note reste sélectionnée, la dictée part au modèle).
+- **Durée** : allonger ou raccourcir (valeur suivante ou précédente, point). Allonger écrase ce qui suit (choix d'André, 8 déc.) ; raccourcir complète par des silences (`timeline.ts`). Une note d'un n-olet refusée pour commencer.
+- **Séparer / fusionner les ligatures** (horizontal) : couper ou joindre les ligatures entre croches et doubles croches (quatre croches en 2 + 2, deux groupes en un). Le modèle ne garde aujourd'hui aucune ligature (calculée par temps à l'export) : coupures ou jonctions explicites par note, exportées en `<beam>` et relues à l'import (skill `add-notation`).
+- **Séparer / fusionner les hampes** (vertical) : un accord en notes à hampes séparées et l'inverse ; demande plusieurs voix par portée (J6).
+- Insertion : les nuances et soufflets restent à leur place dans la mesure (ils ne suivent pas les notes décalées) ; deux notes liées décalées restent deux notes liées, même quand elles tiendraient en une seule valeur.
+- Dans le menu, plus tard : articulations (staccato, accent), liaison des notes choisies, copier et coller.
 
 ## Entrée MIDI (jalon 6)
 

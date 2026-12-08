@@ -26,6 +26,13 @@
      * when given; by default, the notes themselves.
      */
     fromStroke?: (ids: string[], previous: UISelection | undefined) => UISelection | undefined
+    /**
+     * A gesture has just selected (tap, click, drag, stroke): where it ended, in client coordinates,
+     * and the pointer (mouse, touch, pen). The app opens the radial menu there.
+     */
+    onSelected?: (point: { x: number; y: number }, pointerType: string) => void
+    /** Right click or long press: the radial menu, on the selection (the element under the pointer if it is outside it). */
+    onMenu?: (point: { x: number; y: number }) => void
   }
 
   let {
@@ -38,6 +45,8 @@
       kind: 'notes',
       ids: [...new Set([...(previous?.kind === 'notes' ? previous.ids : []), ...ids])],
     }),
+    onSelected,
+    onMenu,
   }: Props = $props()
 
   let container: HTMLDivElement
@@ -425,7 +434,10 @@
     const { ids } = pickByStroke(done.points, targets, radius)
     if (ids.length === 0) return
     const next = fromStroke(ids, done.additive ? selection : undefined)
-    if (next) selection = next
+    if (!next) return
+    selection = next
+    const end = done.points[done.points.length - 1]
+    onSelected?.(end, done.pointerType)
   }
 
   function onpointerover(event: PointerEvent): void {
@@ -521,8 +533,10 @@
       return
     }
     // The click that follows a drag must not replace the dragged range.
-    if (drag?.moved) setTimeout(() => (drag = undefined))
-    else drag = undefined
+    if (drag?.moved) {
+      setTimeout(() => (drag = undefined))
+      if (selection) onSelected?.({ x: event.clientX, y: event.clientY }, event.pointerType)
+    } else drag = undefined
   }
 
   function onpointercancel(event: PointerEvent): void {
@@ -541,9 +555,11 @@
   function onclick(event: MouseEvent): void {
     if (drag?.moved || pinched || stroked) return
     const note = pickNote(event.clientX, event.clientY, event.target)
+    const point = { x: event.clientX, y: event.clientY }
     if (note?.id) {
       const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
       selection = { kind: 'notes', ids }
+      onSelected?.(point, pointerType)
       return
     }
     const hit = pickMeasure(event.clientX, event.clientY)
@@ -563,6 +579,32 @@
     } else {
       selection = { kind: 'range', staffId: hit.staffId, from: hit.number, to: hit.number }
     }
+    onSelected?.(point, pointerType)
+  }
+
+  /** Whether an element (a note or rest id) or a measure of a staff is in the current selection. */
+  function inSelection(id: string | undefined, hit: { staffId: string; number: number } | undefined): boolean {
+    if (selection?.kind === 'notes') return !!id && selection.ids.includes(id)
+    if (selection?.kind !== 'range' || !hit) return false
+    return (
+      hit.number >= selection.from &&
+      hit.number <= selection.to &&
+      rangeIndexes(selection).includes(staffIds.indexOf(hit.staffId))
+    )
+  }
+
+  /** Right click, or a long press: the menu of the selection, selecting what is under the pointer first. */
+  function oncontextmenu(event: MouseEvent): void {
+    if (!onMenu) return
+    const note = pickNote(event.clientX, event.clientY, event.target)
+    const hit = note ? undefined : pickMeasure(event.clientX, event.clientY)
+    if (!note && !hit && !selection) return
+    event.preventDefault()
+    if (note?.id && !inSelection(note.id, undefined)) selection = { kind: 'notes', ids: [note.id] }
+    else if (hit && !inSelection(undefined, hit)) {
+      selection = { kind: 'range', staffId: hit.staffId, from: hit.number, to: hit.number }
+    }
+    onMenu({ x: event.clientX, y: event.clientY })
   }
 </script>
 
@@ -627,6 +669,7 @@
     bind:this={container}
     bind:clientWidth={width}
     {onclick}
+    {oncontextmenu}
     {onmousedown}
     {onpointerover}
     {onpointerleave}

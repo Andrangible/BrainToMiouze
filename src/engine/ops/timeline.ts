@@ -29,7 +29,7 @@ export function emptyMeasure(score: Score): StaffMeasure {
 }
 
 /** Length of an event inside a measure of the given length (a whole-measure rest fills it). */
-function lengthIn(event: Event, measureLen: Fraction): Fraction {
+export function lengthIn(event: Event, measureLen: Fraction): Fraction {
   return event.kind === 'rest' && event.fullMeasure ? measureLen : eventLength(event)
 }
 

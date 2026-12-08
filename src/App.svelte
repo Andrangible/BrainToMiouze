@@ -58,6 +58,9 @@
   } from './storage/db'
   import { saveFile } from './ui/files'
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
+  import RadialMenu from './ui/RadialMenu.svelte'
+  import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
+  import { type ManualAction, runManualCommand } from './session/manual'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
@@ -93,6 +96,9 @@
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   const storageAvailable = typeof indexedDB !== 'undefined'
   let selection = $state<UISelection | undefined>()
+  /** The radial menu of the selection, where it opened (client coordinates); a new object reopens it. */
+  let radial = $state<{ x: number; y: number } | undefined>()
+  let radialPrefs = $state<RadialPrefs>(loadRadialPrefs())
   let pending = $state<PendingCommand | undefined>()
   let stored = $state<StoredSettings>(loadSettings())
   let settingsOpen = $state(false)
@@ -490,6 +496,31 @@
     if (voice.speakReplies && last) speechOutput?.speak(last.summary)
   }
 
+  /**
+   * A command of the radial menu or of the keyboard, on the selection, without the model: one step of
+   * the history and of undo. The selection follows (the inserted note, the same notes moved).
+   */
+  function manualCommand(action: ManualAction): void {
+    if (!selection || pending) return
+    const before = $state.snapshot(selection)
+    const outcome = runManualCommand(session, action, before)
+    const entry = outcome.state.entries.at(-1)
+    void logEvent('manual', { action, selection: before, status: entry?.status, summary: entry?.summary }, projectId)
+    selection = outcome.selection
+    update(outcome.state)
+    if (entry?.status === 'failed') showNotice(entry.summary, true)
+  }
+
+  /** Opens the menu after a selection by touch or pen; a mouse opens it with a right click. */
+  function selected(point: { x: number; y: number }, pointerType: string): void {
+    radial = pointerType === 'mouse' ? undefined : point
+  }
+
+  // The menu goes with its selection, and waits while the agent works.
+  $effect(() => {
+    if ((!selection || pending) && untrack(() => radial)) radial = undefined
+  })
+
   /** Opens the microphone; the progress shows in the command bar. */
   function startRecording(forAgent: boolean, endSilence?: number): RecordingHandle | undefined {
     if (!audioInput) return undefined
@@ -779,8 +810,19 @@
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
-    if (typing || pending || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+    const typing =
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement ||
+      (event.target instanceof HTMLElement && event.target.isContentEditable)
+    if (typing || pending || settingsOpen || projectsOpen) return
+    // ↑/↓ a semitone, Ctrl+↑/↓ an octave, Suppr. to erase: on the selection, without the model.
+    const action = selection ? shortcutAction(event) : undefined
+    if (action) {
+      event.preventDefault()
+      manualCommand(action)
+      return
+    }
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
     event.preventDefault()
     if (event.shiftKey) {
       if (canRedo(session)) update(redo(session))
@@ -829,6 +871,8 @@
           {measureIds}
           {staffIds}
           fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}
+          onSelected={selected}
+          onMenu={(point) => (radial = point)}
         />
       {:else}
         <div class="empty-score" data-testid="empty-score">
@@ -902,6 +946,20 @@
       : undefined}
   />
 </div>
+
+{#if radial && selection}
+  {#key radial}
+    <RadialMenu
+      x={radial.x}
+      y={radial.y}
+      busy={!!pending}
+      prefs={radialPrefs}
+      onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
+      onAction={manualCommand}
+      onClose={() => (radial = undefined)}
+    />
+  {/key}
+{/if}
 
 <ProjectsDialog
   open={projectsOpen}

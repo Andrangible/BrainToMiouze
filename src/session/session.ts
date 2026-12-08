@@ -34,9 +34,9 @@ export interface SessionEntry {
   command: string
   /**
    * agent: sent to the model; undo/redo: handled by the app; capture: a recording added to the score;
-   * import: the file the project was opened from.
+   * import: the file the project was opened from; manual: a command of the menu or the keyboard, without the model.
    */
-  kind: 'agent' | 'undo' | 'redo' | 'capture' | 'import'
+  kind: 'agent' | 'undo' | 'redo' | 'capture' | 'import' | 'manual'
   /** undone: applied, then undone (a redo makes it done again). */
   status: 'done' | 'failed' | 'undone'
   summary: string
@@ -71,7 +71,7 @@ export interface SessionState {
   nextEntryId: number
 }
 
-const UNDO_LIMIT = 50
+export const UNDO_LIMIT = 50
 
 export function newSession(score: Score = createEmptyScore()): SessionState {
   return { version: 1, score, entries: [], undoStack: [], redoStack: [], lastChangedIds: [], nextEntryId: 1 }
@@ -129,7 +129,7 @@ export function undoThenCommand(command: string): boolean {
   return named || CORRECTION.test(match[1])
 }
 
-function pushEntry(
+export function pushEntry(
   state: SessionState,
   entry: Omit<SessionEntry, 'id'>,
 ): { entries: SessionEntry[]; id: number; nextEntryId: number } {
@@ -231,11 +231,21 @@ export function importedSession(score: Score, command: string, summary: string, 
 export const canUndo = (state: SessionState) => state.undoStack.length > 0
 export const canRedo = (state: SessionState) => state.redoStack.length > 0
 
-/** The commands sent to the model so far, for its context. */
+/**
+ * The commands sent to the model so far, for its context, and the manual commands (menu, keyboard),
+ * so that « encore » or « annule ça » after them makes sense to the model.
+ */
 export function agentHistory(state: SessionState): HistoryEntry[] {
   return state.entries
-    .filter((entry) => entry.kind === 'agent')
-    .map((entry) => ({ command: entry.command, summary: entry.summary, status: entry.status }))
+    .filter((entry) => entry.kind === 'agent' || (entry.kind === 'manual' && entry.status !== 'failed'))
+    .map((entry) => ({
+      command:
+        entry.kind === 'manual'
+          ? `(done by the user from the menu, without you) ${entry.command}${entry.selection ? `; selection: ${entry.selection}` : ''}`
+          : entry.command,
+      summary: entry.summary,
+      status: entry.status,
+    }))
 }
 
 const FRENCH_STEPS: Record<Pitch['step'], string> = { C: 'do', D: 'ré', E: 'mi', F: 'fa', G: 'sol', A: 'la', B: 'si' }

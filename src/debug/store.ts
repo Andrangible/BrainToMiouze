@@ -16,7 +16,7 @@ export const MAX_EVENTS = 5000
 export const MAX_DICTATIONS = 60
 
 export type DebugEventKind =
-  'app' | 'command' | 'exchange' | 'command-end' | 'speech' | 'recording' | 'error' | 'project' | 'undo'
+  'app' | 'command' | 'exchange' | 'command-end' | 'speech' | 'recording' | 'error' | 'project' | 'undo' | 'manual'
 
 export interface DebugEvent {
   seq?: number

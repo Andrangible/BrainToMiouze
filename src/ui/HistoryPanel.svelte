@@ -146,6 +146,7 @@
             {item.command}
             {#if item.status === 'undone'}<span class="badge">annulée</span>{/if}
             {#if item.kind === 'import'}<span class="badge">fichier</span>{/if}
+            {#if item.kind === 'manual'}<span class="badge">menu</span>{/if}
           </p>
           {#if item.selection}<p class="meta">Sélection : {item.selection}</p>{/if}
           <p class="summary">{item.status === 'failed' ? '✗ ' : ''}{item.summary}</p>

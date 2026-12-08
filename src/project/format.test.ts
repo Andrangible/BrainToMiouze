@@ -32,7 +32,13 @@ describe('project file', () => {
     expect(() => parseProject('<score-partwise/>')).toThrow(ProjectError)
     expect(() => parseProject('{"hello": 1}')).toThrow('n’est pas un projet BrainToMiouze')
     const text = serializeProject(newSession(buildTestScore()), 'p')
-    expect(() => parseProject(text.replace('"version": 1', '"version": 99'))).toThrow('version plus récente')
+    expect(() => parseProject(text.replace('"version": 2', '"version": 99'))).toThrow('version plus récente')
+  })
+
+  it('opens version 1 files (before manual commands)', () => {
+    const session = newSession(buildTestScore())
+    const text = serializeProject(session, 'p').replace('"version": 2', '"version": 1')
+    expect(parseProject(text).session).toEqual(session)
   })
 
   it('refuses a damaged project', () => {

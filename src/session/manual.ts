@@ -1,0 +1,211 @@
+/**
+ * Manual commands: changes made from the radial menu or the keyboard, without the model. Each one is
+ * a step of the history and of undo, like a command sent to the agent, with a short French summary;
+ * the model sees them in its history (« encore », « annule ça »).
+ */
+import { EngineError, type OpResult } from '../engine/ops/errors'
+import { deleteSelection } from '../engine/ops/delete'
+import { insertEvent, movePitches } from '../engine/ops/manual'
+import type { SelectionInput } from '../engine/ops/selection'
+import type { NoteValue, Score } from '../engine/model/types'
+import { locate } from '../engine/query'
+import { validateScore } from '../engine/validate'
+import { describeSelection, rangeStaves, selectionLabel, type UISelection } from './selection'
+import { frenchPitch, pushEntry, type SessionState, UNDO_LIMIT } from './session'
+
+export type InsertWhere = 'before' | 'after'
+
+export type ManualAction =
+  | { kind: 'pitch'; by: 'semitone' | 'octave'; direction: 1 | -1 }
+  | { kind: 'delete' }
+  | { kind: 'insert'; rest: boolean; value: NoteValue; where: InsertWhere }
+
+/** Note values offered by the menu, longest first. */
+export const INSERT_VALUES: readonly NoteValue[] = ['whole', 'half', 'quarter', 'eighth', '16th']
+
+const NOTE_NAMES: Record<NoteValue, string> = {
+  whole: 'ronde',
+  half: 'blanche',
+  quarter: 'noire',
+  eighth: 'croche',
+  '16th': 'double croche',
+  '32nd': 'triple croche',
+}
+
+const REST_NAMES: Record<NoteValue, string> = {
+  whole: 'pause',
+  half: 'demi-pause',
+  quarter: 'soupir',
+  eighth: 'demi-soupir',
+  '16th': 'quart de soupir',
+  '32nd': 'huitième de soupir',
+}
+
+/** "noire", "soupir": the name of a value, for a note or a rest. */
+export function valueName(value: NoteValue, rest: boolean): string {
+  return (rest ? REST_NAMES : NOTE_NAMES)[value]
+}
+
+/** "une noire", "un soupir". */
+function withArticle(value: NoteValue, rest: boolean): string {
+  const name = valueName(value, rest)
+  const masculine = rest && (value === 'quarter' || value === 'eighth' || value === '16th' || value === '32nd')
+  return `${masculine ? 'un' : 'une'} ${name}`
+}
+
+/** French name of the command, as shown in the history. */
+export function manualLabel(action: ManualAction): string {
+  switch (action.kind) {
+    case 'pitch': {
+      const verb = action.direction > 0 ? 'Monter' : 'Descendre'
+      return `${verb} d’${action.by === 'octave' ? 'une octave' : 'un demi-ton'}`
+    }
+    case 'delete':
+      return 'Effacer la sélection'
+    case 'insert':
+      return `Insérer ${withArticle(action.value, action.rest)} ${action.where === 'before' ? 'avant' : 'après'}`
+  }
+}
+
+/** The selection as the engine reads it: one input for notes, one per staff for a range. */
+function selectionInputs(score: Score, selection: UISelection): SelectionInput[] {
+  if (selection.kind === 'notes') {
+    const ids = selection.ids.filter((id) => locate(score, id))
+    return ids.length > 0 ? [{ notes: ids }] : []
+  }
+  if (selection.to > score.measures.length) return []
+  return rangeStaves(score, selection).map((staff) => ({
+    staff: staff.id,
+    measures: { from: selection.from, to: selection.to },
+  }))
+}
+
+/** "Flûte, mesure 2", "Flûte et Altos, mesures 1–3": where the changed elements are. */
+function whereText(score: Score, ids: string[]): string {
+  const located = ids.flatMap((id) => locate(score, id) ?? [])
+  if (located.length === 0) return ''
+  const staves = score.staves.filter((staff) => located.some((item) => item.staff === staff))
+  const names = staves.map((staff) => staff.name)
+  const staffText = names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0]
+  const numbers = located.map((item) => item.measureIndex + 1)
+  const [from, to] = [Math.min(...numbers), Math.max(...numbers)]
+  return `${staffText}, ${from === to ? `mesure ${from}` : `mesures ${from}–${to}`}`
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
+
+interface Applied {
+  results: OpResult[]
+  /** Selection after the command: the inserted notes, the rests left by an erase, or the same. */
+  selection?: UISelection
+  summary: string
+}
+
+function apply(score: Score, action: ManualAction, selection: UISelection, inputs: SelectionInput[]): Applied {
+  switch (action.kind) {
+    case 'pitch': {
+      const results = inputs.map((selection) => movePitches(score, { selection, ...action }))
+      const ids = results.flatMap((result) => result.changedIds)
+      const moved = results.flatMap((result) => result.pitches)
+      const verb = action.direction > 0 ? 'Monté' : 'Descendu'
+      const step = action.by === 'octave' ? 'd’une octave' : 'd’un demi-ton'
+      const pitches =
+        moved.length <= 6 ? ` → ${moved.map(frenchPitch).join(' ')}` : ` : ${plural(moved.length, 'note')}`
+      return { results, selection, summary: `${verb} ${step}${pitches} (${whereText(score, ids)})` }
+    }
+    case 'delete': {
+      const where = selection.kind === 'notes' ? whereText(score, selection.ids) : selectionLabel(score, selection)
+      const results = inputs.map((selection) => deleteSelection(score, { selection, what: 'notes' }))
+      const rests = results.flatMap((result) => result.changedIds).filter((id) => locate(score, id))
+      return {
+        results,
+        selection:
+          selection.kind === 'range' ? selection : rests.length > 0 ? { kind: 'notes', ids: rests } : undefined,
+        summary: `Effacé${where ? ` (${where})` : ''} : silences à la place`,
+      }
+    }
+    case 'insert': {
+      const results = inputs.map((selection) => insertEvent(score, { selection, ...action }))
+      const inserted = results.flatMap((result) => result.inserted)
+      const pitches = results.flatMap((result) => result.pitches).map(frenchPitch)
+      const what = action.rest
+        ? `${valueName(action.value, true)[0].toUpperCase()}${valueName(action.value, true).slice(1)} inséré`
+        : `${valueName(action.value, false)[0].toUpperCase()}${valueName(action.value, false).slice(1)} ${pitches.join(', ')} insérée`
+      return {
+        results,
+        selection: { kind: 'notes', ids: inserted },
+        summary:
+          `${what} ${action.where === 'before' ? 'avant' : 'après'} (${whereText(score, inserted)}) ; ` +
+          'la suite est décalée jusqu’au silence suivant',
+      }
+    }
+  }
+}
+
+export interface ManualOutcome {
+  state: SessionState
+  /** The selection after the command (undefined: no selection). */
+  selection: UISelection | undefined
+}
+
+/**
+ * Runs a manual command on the selection, as one undoable step. A failure leaves the score as it was
+ * and adds a failed entry with the reason, in French.
+ */
+export function runManualCommand(state: SessionState, action: ManualAction, selection: UISelection): ManualOutcome {
+  const command = manualLabel(action)
+  const selectionText = describeSelection(state.score, selection)
+  const fail = (summary: string): ManualOutcome => {
+    const pushed = pushEntry(state, {
+      command,
+      kind: 'manual',
+      status: 'failed',
+      summary,
+      warnings: [],
+      calls: [],
+      questions: [],
+      provider: '',
+      selection: selectionText,
+    })
+    return { state: { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId }, selection }
+  }
+  const inputs = selectionInputs(state.score, selection)
+  if (inputs.length === 0 || !selectionLabel(state.score, selection)) return fail('La sélection n’existe plus.')
+
+  const score = structuredClone(state.score)
+  let applied: Applied
+  try {
+    applied = apply(score, action, selection, inputs)
+  } catch (error) {
+    if (error instanceof EngineError) return fail(error.message)
+    return fail(`Erreur interne du moteur : ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const problems = validateScore(score)
+  if (problems.length > 0)
+    return fail(`Erreur interne du moteur, rien n’a changé : ${problems.slice(0, 3).join(' ; ')}`)
+
+  const changedIds = applied.results.flatMap((result) => result.changedIds)
+  const pushed = pushEntry(state, {
+    command,
+    kind: 'manual',
+    status: 'done',
+    summary: applied.summary,
+    warnings: applied.results.flatMap((result) => result.warnings),
+    calls: [],
+    questions: [],
+    provider: '',
+    selection: selectionText,
+  })
+  return {
+    state: {
+      ...state,
+      score,
+      entries: pushed.entries,
+      nextEntryId: pushed.nextEntryId,
+      undoStack: [...state.undoStack, { entryId: pushed.id, before: state.score, after: score }].slice(-UNDO_LIMIT),
+      redoStack: [],
+      lastChangedIds: changedIds,
+    },
+    selection: applied.selection,
+  }
+}

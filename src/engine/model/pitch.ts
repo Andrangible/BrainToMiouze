@@ -100,7 +100,6 @@ function keyNames(key: KeySignature): string[] {
  */
 export function spellMidi(midi: number, key: KeySignature): Pitch {
   const pc = ((midi % 12) + 12) % 12
-  const pcOf = (name: string) => (((Note.chroma(name) ?? 0) % 12) + 12) % 12
   let name = keyNames(key).find((candidate) => pcOf(candidate) === pc)
   if (!name) {
     const tonic = keyTonic(key)
@@ -112,10 +111,28 @@ export function spellMidi(midi: number, key: KeySignature): Pitch {
     }
   }
   name ??= (key.fifths < 0 ? FLAT_NAMES : SHARP_NAMES)[pc]
+  return pitchOfName(name, midi)
+}
+
+const pcOf = (name: string) => (((Note.chroma(name) ?? 0) % 12) + 12) % 12
+
+/** A pitch class name ("Eb") at the octave that gives this MIDI number: Cb4 is 59, B#3 is 60. */
+function pitchOfName(name: string, midi: number): Pitch {
   const note = Note.get(name)
   const step = note.letter as Step
   const alter = note.alt
-  // Octave such that the MIDI number matches: Cb4 is 59, B#3 is 60.
   const octave = (midi - STEP_SEMITONES[step] - alter) / 12 - 1
   return { step, alter, octave }
+}
+
+/**
+ * The pitch a semitone above (direction 1) or below (-1): a note of the key when it is one (D up is Eb
+ * in C minor), otherwise a sharp going up and a flat going down (C up is C# in C major, D down is Db).
+ */
+export function chromaticNeighbor(pitch: Pitch, direction: 1 | -1, key: KeySignature): Pitch {
+  const midi = midiNumber(pitch) + direction
+  const pc = ((midi % 12) + 12) % 12
+  const name =
+    keyNames(key).find((candidate) => pcOf(candidate) === pc) ?? (direction > 0 ? SHARP_NAMES : FLAT_NAMES)[pc]
+  return pitchOfName(name, midi)
 }

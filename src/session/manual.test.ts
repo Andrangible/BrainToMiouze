@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyScore } from '../engine/empty'
+import { addStaff } from '../engine/ops/addStaff'
+import { insertNotes } from '../engine/ops/insertNotes'
+import { setKeyTime } from '../engine/ops/setKeyTime'
+import type { Score } from '../engine/model/types'
+import { parseProject, serializeProject } from '../project/format'
+import { manualLabel, runManualCommand } from './manual'
+import { agentHistory, canUndo, newSession, redo, undo } from './session'
+
+function start() {
+  const score = createEmptyScore()
+  addStaff(score, { instrument: 'flute' })
+  addStaff(score, { instrument: 'cello' })
+  setKeyTime(score, { key: { tonic: 'C', mode: 'minor' }, time: { beats: 4, beatType: 4 } })
+  insertNotes(score, {
+    staff: 'flute',
+    measure: 1,
+    notes: ['G5', 'F5', 'Eb5', 'D5'].map((pitch) => ({ pitch, duration: 'quarter' as const })),
+  })
+  insertNotes(score, { staff: 'cello', measure: 1, notes: [{ pitch: 'C3', duration: 'half' }] })
+  return newSession(score)
+}
+
+const headIds = (score: Score, staff: number, measure = 1) =>
+  score.staves[staff].measures[measure - 1].events.flatMap((event) =>
+    event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id],
+  )
+
+describe('manual commands', () => {
+  it('names the commands in French', () => {
+    expect(manualLabel({ kind: 'pitch', by: 'semitone', direction: 1 })).toBe('Monter d’un demi-ton')
+    expect(manualLabel({ kind: 'pitch', by: 'octave', direction: -1 })).toBe('Descendre d’une octave')
+    expect(manualLabel({ kind: 'insert', rest: false, value: 'quarter', where: 'after' })).toBe(
+      'Insérer une noire après',
+    )
+    expect(manualLabel({ kind: 'insert', rest: true, value: 'quarter', where: 'before' })).toBe(
+      'Insérer un soupir avant',
+    )
+  })
+
+  it('is one undoable step, kept selected, and seen by the model', () => {
+    let state = start()
+    const [, f] = headIds(state.score, 0)
+    const outcome = runManualCommand(
+      state,
+      { kind: 'pitch', by: 'semitone', direction: 1 },
+      { kind: 'notes', ids: [f] },
+    )
+    state = outcome.state
+    expect(outcome.selection).toEqual({ kind: 'notes', ids: [f] })
+    expect(state.entries.at(-1)).toMatchObject({
+      kind: 'manual',
+      status: 'done',
+      command: 'Monter d’un demi-ton',
+      summary: 'Monté d’un demi-ton → fa♯5 (Flûte, mesure 1)',
+    })
+    expect(state.lastChangedIds).toEqual([f])
+    expect(agentHistory(state).at(-1)?.command).toMatch(/^\(done by the user from the menu, without you\) Monter/)
+    expect(canUndo(state)).toBe(true)
+    const before = state
+    state = undo(state)
+    expect(state.score).toEqual(start().score)
+    state = redo(state)
+    expect(state.score).toEqual(before.score)
+  })
+
+  it('works on a range of several staves', () => {
+    const state = start()
+    const { state: next } = runManualCommand(
+      state,
+      { kind: 'pitch', by: 'octave', direction: -1 },
+      { kind: 'range', staffId: state.score.staves[0].id, lastStaffId: state.score.staves[1].id, from: 1, to: 1 },
+    )
+    expect(next.entries.at(-1)?.summary).toBe(
+      'Descendu d’une octave → sol4 fa4 mi♭4 ré4 do2 (Flûte et Violoncelles, mesure 1)',
+    )
+  })
+
+  it('inserts and selects the new note', () => {
+    const state = start()
+    const [g] = headIds(state.score, 0)
+    const outcome = runManualCommand(
+      state,
+      { kind: 'insert', rest: false, value: 'eighth', where: 'after' },
+      { kind: 'notes', ids: [g] },
+    )
+    expect(outcome.state.entries.at(-1)?.summary).toBe(
+      'Croche sol5 insérée après (Flûte, mesure 1) ; la suite est décalée jusqu’au silence suivant',
+    )
+    const inserted = headIds(outcome.state.score, 0)[1]
+    expect(outcome.selection).toEqual({ kind: 'notes', ids: [inserted] })
+    expect(outcome.state.score.measures).toHaveLength(2)
+  })
+
+  it('erases, then selects the rests', () => {
+    const state = start()
+    const [g, f] = headIds(state.score, 0)
+    const outcome = runManualCommand(state, { kind: 'delete' }, { kind: 'notes', ids: [g, f] })
+    expect(outcome.state.entries.at(-1)?.summary).toBe('Effacé (Flûte, mesure 1) : silences à la place')
+    expect(outcome.selection?.kind).toBe('notes')
+    const rangeOutcome = runManualCommand(
+      state,
+      { kind: 'delete' },
+      { kind: 'range', staffId: state.score.staves[1].id, from: 1, to: 1 },
+    )
+    expect(rangeOutcome.state.entries.at(-1)?.summary).toBe('Effacé (Violoncelles, mesure 1) : silences à la place')
+  })
+
+  it('fails without changing the score, with a French reason', () => {
+    const state = start()
+    const rest = headIds(state.score, 1).slice(1)
+    const outcome = runManualCommand(
+      state,
+      { kind: 'pitch', by: 'semitone', direction: 1 },
+      { kind: 'notes', ids: rest },
+    )
+    expect(outcome.state.score).toBe(state.score)
+    expect(outcome.state.entries.at(-1)).toMatchObject({ kind: 'manual', status: 'failed' })
+    expect(outcome.state.entries.at(-1)?.summary).toMatch(/aucune note/)
+    expect(canUndo(outcome.state)).toBe(false)
+    expect(agentHistory(outcome.state)).toEqual([])
+    const gone = runManualCommand(state, { kind: 'delete' }, { kind: 'notes', ids: ['n999'] })
+    expect(gone.state.entries.at(-1)?.summary).toBe('La sélection n’existe plus.')
+  })
+
+  it('is saved in project files', () => {
+    const state = start()
+    const [g] = headIds(state.score, 0)
+    const { state: next } = runManualCommand(state, { kind: 'delete' }, { kind: 'notes', ids: [g] })
+    expect(parseProject(serializeProject(next, 'p')).session.entries.at(-1)?.kind).toBe('manual')
+  })
+})
