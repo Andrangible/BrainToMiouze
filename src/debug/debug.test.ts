@@ -119,7 +119,8 @@ describe('debug export', () => {
 describe('scoreDiff', () => {
   it('keeps what an undone command had written, over the measures it changed', async () => {
     let state = newSession()
-    for (const entry of CORPUS.slice(0, 2)) state = await runSessionCommand(state, entry.command, { provider: reference })
+    for (const entry of CORPUS.slice(0, 2))
+      state = await runSessionCommand(state, entry.command, { provider: reference })
     const undone = undo(state)
     const diff = scoreDiff(state.score, undone.score)!
     // Command 2 wrote the cello arpeggios in measures 1–2; undoing it leaves rests.
