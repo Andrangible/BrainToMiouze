@@ -234,6 +234,54 @@ describe('applyRhythm', () => {
     expectValid(score)
   })
 
+  it('retimes the first notes of a passage and keeps the next ones (André, 8 Dec.)', () => {
+    const score = start()
+    insertNotes(score, {
+      staff: 'flute',
+      measure: 1,
+      notes: [
+        { rest: true, duration: 'half' },
+        { pitch: 'B4', duration: 'eighth' },
+        { pitch: 'F#4', duration: 'quarter' },
+        { pitch: 'G4', duration: '16th' },
+        { pitch: 'D5', duration: '16th' },
+      ],
+    })
+    // Three notes played after a count-in, the first a sixteenth before beat 3, with some timing errors:
+    // the tempo stays the count-in's (three notes do not show a drift), the D5 stays on its beat.
+    addCapture(score, performance('rq re rs xe xe. xe', { click: true, taps: true, jitter: [20, -25, 15] }))
+    const result = applyRhythm(score, {
+      capture: 'c1',
+      selection: { staff: 'flute', measures: { from: 1, to: 1 } },
+      grid: 'auto',
+    })
+    expect(measureText(score, 'p1', 1)).toBe('rq re rs Bn4s~ Bn4s F#4e. G4e. D5s')
+    expect(result.summary).toMatch(/first 3 of the 4 notes got the rhythm; the notes after them were kept/)
+    expect(result.summary).toMatch(/tempo quarter = 90/)
+    expectValid(score)
+  })
+
+  it('gives the rhythm to the selected notes only', () => {
+    const score = start()
+    insertNotes(score, {
+      staff: 'flute',
+      measure: 1,
+      notes: ['C5', 'D5', 'Eb5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const })),
+    })
+    const notes = score.staves[0].measures[0].events.map((event) => event.id)
+    addCapture(score, performance('xe xs xs', { taps: true }))
+    applyRhythm(score, { capture: 'c1', selection: { notes: notes.slice(1, 3) }, grid: 'auto' })
+    // D5 gets an eighth; Eb5 comes a sixteenth later and lasts until F5, which stays on beat 4.
+    expect(measureText(score, 'p1', 1)).toBe('C5q D5e Eb5e~ Eb5q F5q')
+    expectValid(score)
+    // A rhythm longer than the selection would overwrite the next note.
+    addCapture(score, performance('xh xh', { taps: true }))
+    const again = score.staves[0].measures[0].events.map((event) => event.id)
+    expect(() => applyRhythm(score, { capture: 'c2', selection: { notes: again.slice(0, 2) }, grid: 'auto' })).toThrow(
+      /longer than the selected notes/,
+    )
+  })
+
   it('needs notes to re-pitch', () => {
     const score = start()
     addCapture(score, performance('xq xq', { taps: true }))

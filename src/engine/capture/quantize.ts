@@ -40,6 +40,8 @@ const JITTER = 0.035
  */
 const CLICK_DRIFT = 1.12
 const DRIFT_WEIGHT = 40
+/** Below this many onsets, the drift costs more: three notes fit many tempos, and move far from the count-in. */
+const DRIFT_NOTES = 12
 /** An onset is moved to a free grid point only if this does not displace it by more (seconds). */
 const MAX_SHIFT = 0.105
 
@@ -287,7 +289,8 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
       const phase = adjustPhase(times, first, timing, context)
       const snap = snapAll(times, phase, timing.secondsPerTick, context)
       const drift = Math.log2(qpm / click.qpm)
-      const cost = (snap.cost + snap.ternary.size) / times.length + DRIFT_WEIGHT * drift * drift
+      const weight = DRIFT_WEIGHT * Math.max(1, DRIFT_NOTES / times.length)
+      const cost = (snap.cost + snap.ternary.size) / times.length + weight * drift * drift
       const closer = best && Math.abs(drift) < Math.abs(Math.log2(best.qpm / click.qpm))
       if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && closer)) {
         best = { cost, qpm, snap, timing: { ...timing, phase } }

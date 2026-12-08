@@ -480,7 +480,9 @@ export const TOOLS: ToolDefinition[] = [
     name: 'apply_rhythm',
     description:
       'Give the rhythm of a capture to existing notes ("applique ce rythme aux arpèges des violoncelles"): the rhythm is ' +
-      'repeated over the selected measures and the pitches of the selection are used in turn.',
+      'repeated over the selected measures and the pitches of the selection are used in turn. A rhythm with fewer ' +
+      'attacks than the notes of the measures, not repeated, goes to their first notes only and the next notes stay in ' +
+      'place (retiming the start of a passage). With note ids, only those notes get the rhythm.',
     schema: applyRhythmInput,
     run: (score, input) => applyRhythm(score, input),
   }),
