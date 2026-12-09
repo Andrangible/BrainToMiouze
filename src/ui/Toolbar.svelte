@@ -270,8 +270,18 @@
 </header>
 
 <style>
+  /* Floats under the bar instead of growing it: a message that comes or goes must not move the score
+     (nor the radial menu open on it). */
   .notices {
-    flex-basis: 100%;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    padding: 6px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.12);
   }
 
   .export-notice {
@@ -301,6 +311,7 @@
   }
 
   .toolbar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;

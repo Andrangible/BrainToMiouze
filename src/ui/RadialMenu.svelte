@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { NoteValue } from '../engine/model/types'
   import type { ManualAction } from '../session/manual'
   import { glyph, type GlyphName } from './glyphs'
@@ -68,7 +69,9 @@
   const positions = $derived(ringPositions(items.length))
   // The ring stays where it opened in the page, so that it scrolls with the score.
   const origin = { x: scrollX, y: scrollY }
-  const area = () => ({ left: 0, top: margins.top, right: innerWidth, bottom: innerHeight - margins.bottom })
+  // The bars as they were at the opening: a message that grows or shrinks a bar does not move the ring.
+  const bars = untrack(() => ({ ...margins }))
+  const area = () => ({ left: 0, top: bars.top, right: innerWidth, bottom: innerHeight - bars.bottom })
   const rootCenter = $derived(clampCenter({ x, y }, area(), rootItems.length))
   const subCenter = $derived.by(() => {
     if (!parent) return rootCenter

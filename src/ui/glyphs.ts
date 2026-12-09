@@ -153,32 +153,31 @@ Object.assign(OTHERS, {
 const corner = (text: string) =>
   `<text x="19" y="9" font-size="9.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">${text}</text>`
 
+/** A stem going down from the left end of a head centered at (x, y). */
+const stemDown = (x: number, y: number, bottom: number) => stem(x - 4.1, y + 0.8, bottom)
+/** A stem going up from the right end of a head centered at (x, y). */
+const stemUp = (x: number, y: number, top: number) => stem(x + 2.7, top, y - 0.8)
+const rightArrow = (x: number, y: number) =>
+  `<path d="M${x} ${y}h4.4M${x + 2.2} ${y - 2.3}l2.3 2.3-2.3 2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+/** Drawn at 80 % around the center, for the symbols with two figures. */
+const smaller = (body: string) => `<g transform="translate(12 12) scale(0.8) translate(-12 -12)">${body}</g>`
+/** Two notes on one beat, as two voices: the upper one stem up, the lower one stem down. */
+const twoVoices = (x: number) => head(x, 7) + stemUp(x, 7, 0.5) + head(x, 16) + stemDown(x, 16, 23.5)
+/** The same two notes as a chord on one stem. */
+const chord = (x: number) => head(x, 7) + head(x, 16) + stemUp(x, 16, 0.5)
+
 Object.assign(OTHERS, {
   // Two notes on one beat: one stem up, one stem down.
-  voice: head(9, 9) + stem(11.7, 1, 8.5) + head(13, 16) + stem(9.6, 16.5, 23),
+  voice: twoVoices(10.5),
   // A note with its stem up (voices 1 and 3) or down (2 and 4), and the number of the voice.
-  'voice-1': head(8, 18) + stem(10.7, 4, 17.5) + corner('1'),
-  'voice-2': head(10, 6) + stem(7.3, 6.5, 20) + corner('2'),
-  'voice-3': head(8, 18) + stem(10.7, 4, 17.5) + corner('3'),
-  'voice-4': head(10, 6) + stem(7.3, 6.5, 20) + corner('4'),
-  // A chord whose lower note leaves, its stem down: two stems.
-  split:
-    head(6, 8) +
-    stem(8.7, 1, 7.5) +
-    head(6, 14) +
-    `<path d="M11 11h5M14 8.6l2.4 2.4-2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-    head(19, 15) +
-    stem(16.3, 15.5, 23),
-  // Two stems joined into one: a chord.
-  merge:
-    head(5, 8) +
-    stem(7.7, 1, 7.5) +
-    head(5, 15) +
-    stem(2.3, 15.5, 22) +
-    `<path d="M10 11.5h4.5M12.4 9.1l2.4 2.4-2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-    head(19, 8) +
-    head(19, 15) +
-    stem(21.7, 1, 14.5),
+  'voice-1': head(8, 17) + stemUp(8, 17, 3) + corner('1'),
+  'voice-2': head(10, 7) + stemDown(10, 7, 21) + corner('2'),
+  'voice-3': head(8, 17) + stemUp(8, 17, 3) + corner('3'),
+  'voice-4': head(10, 7) + stemDown(10, 7, 21) + corner('4'),
+  // A chord becomes two voices.
+  split: smaller(chord(2.5) + rightArrow(9.3, 11.5) + twoVoices(21.5)),
+  // Two voices become a chord.
+  merge: smaller(twoVoices(2.6) + rightArrow(9.3, 11.5) + chord(19.3)),
 })
 
 /** The SVG of a symbol (fixed markup of this module, never user text). */

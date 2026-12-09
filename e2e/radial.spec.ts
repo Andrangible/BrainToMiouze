@@ -194,8 +194,15 @@ test.describe('radial menu on a touch screen', () => {
     await tap(page, rest)
     await expect(menu(page).locator('button').first()).toBeVisible()
     await item(page, 'pitch').tap()
+    // Top of the score in the page (Playwright may scroll to reach a button).
+    const scoreTop = () =>
+      page.getByTestId('score').evaluate((element) => element.getBoundingClientRect().top + window.scrollY)
+    const top = await scoreTop()
     await item(page, 'up-semitone').tap()
     await expect(items(page).last()).toContainText('aucune note')
+    // The message floats under the toolbar: the score (and a menu open on it) does not move.
+    await expect(page.getByTestId('export-notice')).toBeVisible()
+    expect(await scoreTop()).toBe(top)
 
     // The bars work as usual: the menu closes, the selection stays.
     await page.getByRole('textbox').first().tap()
