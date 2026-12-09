@@ -8,30 +8,14 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
-- **J5 avec un vrai micro, au téléphone** (ce qui reste avant de valider le jalon) :
-  - refaire la prise de piano qui donnait des notes graves en fin de prise : l'historique doit montrer les bonnes notes et « · N sons écartés comme bruit » ;
-  - le relais : dicter « transcris ceci », attendre « À vous : jouez », jouer, marquer une courte pause, dire « à la main gauche mesure 18 » ;
-  - la commande d'abord (« insère ce motif à la mesure 5 au violon », puis jouer) et la musique d'abord (⏺, puis « transcris ces notes en croches à la flûte ») ;
-  - un rythme tapé sur la table, avec et sans décompte (réglages), puis « applique ce rythme aux… » : refait le 7 déc., frappes en trop et décalage d'une double croche après le décompte corrigés ; à refaire pour vérifier (le journal de débogage doit montrer `latency` avec `source: clicks` quand le décompte sort du haut-parleur) ;
-  - une phrase de piano qui finit par une note tenue, avec le relais : la prise ne doit plus s'arrêter avant le relâchement de la note ;
-  - le relais avec des pauses et des « euh » au milieu (« transcrit ces notes euh au piano mesure 12 », « transcrit ceci euh à la mesure 12 ») : la musique ne doit partir qu'à la fin de la phrase ; sinon envoyer l'export de débogage (heures des mots dans `trailMs`) pour régler la pause de 1,5 s ;
-  - noter ce qui rate (notes manquées ou en trop, tempo, octave, fin trop tôt ou trop tard, relais qui ne se déclenche pas) et envoyer les prises concernées par « ⋯ → Dernier enregistrement (WAV) » ou l'export de débogage, pour régler les seuils sur du vrai son.
-- **Prises du corpus audio** : les enregistrer (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio`. Si tout passe avec de vraies prises, le J5 est validé.
-- **Piano MIDI (J6)** : le Roland FP-7 a-t-il une sortie USB (ou seulement des prises MIDI, avec une interface USB) ? Branché à la Surface puis à la Galaxy Tab, est-il vu par Chrome ou Edge (Web MIDI) ? Enregistrer quelques fichiers `.mid` de jeu typique (classique avec rubato, jazz swingué, accords) pour le futur corpus MIDI.
-- **Décompte et témoin des temps** : le bouton ♩ à côté de ⏺ (clic : décompte ; appui long : tempo), puis jouer en suivant les points qui s'allument, sans métronome. Le témoin suffit-il pour rester en mesure ? L'appui long ouvre-t-il bien le tempo sur le téléphone ?
-- **Voix sur téléphone**, maintenant que la dictée et l'enregistrement s'enchaînent sur le même micro.
+- **Piano MIDI (J6)** : le Roland FP-7 est vu par Web MIDI, branché en USB à la Surface et au téléphone Android (9 déc.). Reste : la Galaxy Tab, et quelques fichiers `.mid` de jeu typique (classique avec rubato, jazz swingué, accords) pour le futur corpus MIDI.
 - **Import de vrais fichiers de MuseScore Studio** (`.mxl` et `.musicxml` : une partition à lui, ou le MusicXML du corpus rouvert puis réexporté par MuseScore). Ensuite, ajouter ces fichiers aux fixtures de `src/engine/import/fixtures/` avec leur résultat attendu.
-- **« Enregistrer le projet » sur le téléphone** : Web Share accepte-t-il le `.btm` (`application/json`) ? Le rouvrir ensuite sur l'ordinateur.
 - **Ouvrir depuis le stockage en ligne**, sur le téléphone (après la mise à jour de l'application installée ; la réinstaller si « BrainToMiouze » n'apparaît pas dans le partage) : le sélecteur propose-t-il OneDrive et Drive, sans la caméra ? Les `.btm` et `.mxl` y sont-ils choisissables ? Partager un fichier depuis OneDrive vers BrainToMiouze l'ouvre-t-il ?
-- **Zoom** : le suivi des doigts pendant le pincement, ajouté après le premier essai.
-- **Sélection en dessinant** (8 déc.) : au téléphone, le bouton marqueur (à côté du zoom), puis surligner des notes au doigt ; deux doigts défilent-ils et zooment-ils bien dans ce mode ? Au stylet (Surface, Galaxy Tab avec S Pen), sans rien activer : surligner, puis entourer des notes (lasso), pendant que le doigt fait toujours défiler ; à la souris, Alt + glisser, ou glisser depuis un blanc de la partition. Un second trait dans la seconde et demie ajoute à la sélection : est-ce pratique, ou gênant quand on veut refaire un trait raté ?
-- **Fenêtre des réglages au téléphone** (8 déc.) : son contenu défile sans emporter la partition derrière ; les cases à cocher ont toutes la même taille.
 
 ## Sélection
 
 Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits (8 déc., `docs/journal.md`). Pistes restantes :
 
-- Réglage « ajouter / remplacer » à la place de la fenêtre de 1,5 s, si elle gêne à l'usage (essai d'André ci-dessus).
 - Appui long qui démarre un trait au doigt sans passer par le bouton marqueur (le défilement d'un doigt resterait).
 - Sélection d'une plage sur plusieurs portées au doigt sans le marqueur (un glisser vertical fait défiler).
 - Outils : une sélection `{ staves: [...] }` dans les schémas, pour qu'une plage sur plusieurs portées tienne en un appel (aujourd'hui, un appel par portée).
@@ -66,7 +50,6 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Voix et dictée
 
-- Chrome perd parfois le début de la phrase en dictée continue (séance du 7 déc. : seul « en noir mesure 3 piano main droite » gardé). Regarder `trail` (textes intermédiaires de l'événement `end`) dans le journal de la prochaine séance.
 - Mode mains libres : le micro se rouvre après une question lue à voix haute.
 - Délai d'envoi réglable en mode automatique (1,5 s fixe aujourd'hui).
 - Whisper comme reconnaissance principale derrière `SpeechInput` (privée, hors ligne, et la dictée dans Firefox) sur les appareils assez rapides : 3 à 4 s par phrase sur la Surface et le Lenovo, 9 s sur la Galaxy Tab.
@@ -75,7 +58,6 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 ## Agent et modèles
 
 - Reprendre une commande avec un autre modèle quand le résultat ne convient pas : bouton sur l'entrée de l'historique (« Refaire avec Opus »…) qui annule la commande puis la renvoie telle quelle (dictée, sélection et prise comprises) au modèle choisi ; la nouvelle entrée garde le lien avec l'ancienne pour comparer. Mesuré le 7 déc. (`npm run replay`, journal) : sur une correction de rythme dictée, Haiku réussit 1 à 2 fois sur 6 même avec la nouvelle règle du prompt, Sonnet 6 sur 6 (règle généralisée comprise, 0,03 à 0,07 $ la commande) et Opus 6 sur 6 : « Refaire avec Sonnet » serait le premier choix (moitié du prix d'Opus).
-- Latence : en ligne, une commande a pris environ 20 s avec Haiku (28 nov.), contre 2 s par requête dans le corpus ; 4 à 15 s pour le premier échange lors de la séance du 7 déc. (1 à 2 000 jetons de réflexion au premier tour). Mesurer avec l'historique (« 2 requêtes · 3,4 s ») et le journal de débogage, puis comparer l'effort `low` et `medium`.
 - Router les commandes : Haiku pour les simples, Opus pour les complexes, si Haiku se trompe à l'usage. Premier cas avéré (7 déc.) : les corrections de notes déjà écrites (« la dernière descente est en triolets de croches et le do est sur la mesure suivante »), où il faut retrouver le passage et recompter les temps ; Haiku y échoue, même avec plus d'effort (`high` : 0 sur 6 ; `max` : réponse tronquée).
 - Autres fournisseurs à mesurer sur le corpus (Qwen, DeepSeek, OpenAI…) par l'adaptateur compatible OpenAI ; OpenRouter donne accès à la plupart depuis le navigateur, avec CORS.
 - Gemma 4 en local : un passage complet du corpus.
@@ -97,6 +79,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Entrée audio
 
+- Prises réelles du corpus audio, en option (le J5 est validé sans elles, 9 déc.) : les enregistrer (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio`.
 - Partager une prise de piano entre les deux mains.
 - Traits rapides : notes de moins de 0,13 s ignorées par Basic Pitch ; grille `auto` limitée aux doubles croches et aux triolets de croches.
 - Garder les sons des prises dans le `.btm`, en option (le fichier grossit).

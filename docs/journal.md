@@ -214,6 +214,15 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - Tests : Vitest (`strokes.test.ts`, `selection.test.ts`) ; Playwright `selection.spec.ts` : glisser vers le bas et Maj+clic sans texte sélectionné, marqueur à la souris (Alt) et mesure entière convertie en plage, lasso au stylet par les événements `pen` de CDP (`Input.dispatchMouseEvent`) et `touch-action` sous le stylet, marqueur au doigt sur un Pixel 7 émulé sans défilement de la page, fenêtre des réglages et cases à cocher. Toute la suite Playwright passe.
   - À essayer par André (`TODO.md`) : le marqueur au téléphone, le stylet réel sur la Surface et la Galaxy Tab (survol et `touch-action`), la fenêtre de 1,5 s.
 
+- **Jalon 5 validé, ménage de `TODO.md`** (9 déc. 2026), d'après les essais d'André au vrai micro et au téléphone :
+  - J5 au vrai micro, concluant : prise de piano sans notes graves en fin de prise, note tenue qui n'arrête plus la prise avant son relâchement, relais (avec pauses et « euh »), la commande d'abord et la musique d'abord, rythme tapé avec et sans décompte puis `apply_rhythm`. André valide le jalon sans les prises réelles du corpus audio, qui restent une idée facultative (`TODO.md`, « Entrée audio »).
+  - Décompte (bouton ♩) et témoin des temps : le témoin suffit pour rester en mesure, l'appui long ouvre le tempo au téléphone.
+  - Voix au téléphone, avec la dictée et l'enregistrement sur le même micro : marche.
+  - Zoom (suivi des doigts pendant le pincement) et « Enregistrer le projet » (`.btm`) au téléphone puis rouvert sur l'ordinateur : marchent.
+  - Sélection en dessinant : marqueur au doigt (deux doigts défilent et zooment), stylet et lasso sur la Surface et la Galaxy Tab, fenêtre de 1,5 s pour ajouter un trait (l'idée d'un réglage « ajouter / remplacer » est abandonnée) ; fenêtre des réglages au téléphone (défilement, cases à cocher) : tout marche.
+  - Piano MIDI : le Roland FP-7 est vu par Web MIDI en USB sur la Surface et sur le téléphone Android ; Galaxy Tab pas encore essayée.
+  - Retirés de `TODO.md` : début de phrase perdu par Chrome en dictée continue (plus constaté) ; latence de l'agent (jugée acceptable à l'usage).
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.
