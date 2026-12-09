@@ -39,6 +39,17 @@ async function click(page: Page, locator: Locator, button: 'left' | 'right' = 'l
 
 const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 
+/** A finger held on an element for a while (Playwright's touch screen only taps). */
+async function longPress(page: Page, locator: Locator, ms = 800): Promise<void> {
+  const box = (await locator.boundingBox())!
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  await page.waitForTimeout(ms)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
 test.describe('radial menu on a touch screen', () => {
   test.use(pixel)
 
@@ -219,6 +230,37 @@ test.describe('radial menu on a touch screen', () => {
     await tap(page, firstHead(page))
     await expect(chip(page)).toContainText('G5, ronde')
     await expect(menu(page)).toHaveCount(0)
+  })
+
+  test('a long press on a button shows its name, without its action', async ({ page }) => {
+    await showTestScore(page)
+    await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    await settled(page)
+    const tip = page.getByTestId('radial-tip')
+
+    // Held on Pitch: its name, and the sub-menu does not open when the finger is lifted.
+    await longPress(page, item(page, 'pitch'))
+    await expect(tip).toBeVisible()
+    await expect(tip).toHaveText((await item(page, 'pitch').getAttribute('title'))!)
+    await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    // The name stays on the screen, and goes a moment after the finger is lifted.
+    const box = (await tip.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    await expect(tip).toHaveCount(0, { timeout: 4000 })
+
+    // Held on Erase: nothing is erased.
+    await longPress(page, item(page, 'delete'))
+    await expect(tip).toBeVisible()
+    await expect(items(page)).toHaveCount(0)
+    await expect(chip(page)).toContainText('G5, ronde')
+
+    // A tap still runs the button.
+    await item(page, 'pitch').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'pitch')
+    await expect(tip).toHaveCount(0)
   })
 })
 

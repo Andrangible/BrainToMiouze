@@ -80,6 +80,100 @@
   })
   const inPage = (point: { x: number; y: number }) => ({ x: point.x + origin.x, y: point.y + origin.y })
 
+  /** A finger or a pen held this long on a button shows its name, without its action (no hover on a touch screen). */
+  const LONG_PRESS_MS = 500
+  /** The name stays this long after the finger is lifted. */
+  const TIP_MS = 2000
+  /** A finger that moves further than this is not a long press. */
+  const PRESS_SLOP = 10
+  /** The name shown by a long press: above the button, or below it near the top bar; `left` keeps it on the screen. */
+  let tip = $state<{ text: string; x: number; y: number; below: boolean; left?: number }>()
+  let tipElement = $state<HTMLDivElement>()
+  let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined
+  let tipTimer: ReturnType<typeof setTimeout> | undefined
+  /** The click that ends a long press does not run the button. */
+  let longPressed = false
+
+  function pressStart(event: PointerEvent): void {
+    longPressed = false
+    cancelPress()
+    if (event.pointerType === 'mouse') return
+    const button = event.currentTarget as HTMLButtonElement
+    press = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: setTimeout(() => {
+        press = undefined
+        longPressed = true
+        showTip(button)
+      }, LONG_PRESS_MS),
+    }
+  }
+
+  function pressMove(event: PointerEvent): void {
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > PRESS_SLOP) {
+      cancelPress()
+    }
+  }
+
+  function pressEnd(): void {
+    cancelPress()
+    if (tip) {
+      clearTimeout(tipTimer)
+      tipTimer = setTimeout(() => (tip = undefined), TIP_MS)
+    }
+  }
+
+  function cancelPress(): void {
+    if (press) clearTimeout(press.timer)
+    press = undefined
+  }
+
+  function showTip(button: HTMLButtonElement): void {
+    clearTimeout(tipTimer)
+    const box = button.getBoundingClientRect()
+    const below = box.top - 48 < bars.top
+    tip = {
+      text: button.title,
+      x: box.left + box.width / 2 + scrollX,
+      y: (below ? box.bottom + 8 : box.top - 8) + scrollY,
+      below,
+    }
+  }
+
+  // Kept on the screen: measured once shown, then moved sideways if it overflows.
+  $effect(() => {
+    if (!tip || tip.left !== undefined || !tipElement) return
+    const width = tipElement.offsetWidth
+    const left = Math.min(Math.max(tip.x - width / 2, scrollX + 8), scrollX + innerWidth - 8 - width)
+    tip = { ...tip, left }
+  })
+
+  /** Runs a button's click, unless it ends a long press that showed its name. */
+  function unlessLongPress(run: () => void): () => void {
+    return () => {
+      if (longPressed) {
+        longPressed = false
+        return
+      }
+      tip = undefined
+      run()
+    }
+  }
+
+  function pressHandlers(run: () => void) {
+    return {
+      onpointerdown: pressStart,
+      onpointermove: pressMove,
+      onpointerup: pressEnd,
+      onpointercancel: pressEnd,
+      // Android opens a context menu (or selects) on a long press: the name is shown instead.
+      oncontextmenu: (event: MouseEvent) => event.preventDefault(),
+      onclick: unlessLongPress(run),
+    }
+  }
+
   function back(): void {
     level = 'root'
     form = false
@@ -136,6 +230,8 @@
     return () => {
       window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('keydown', escape)
+      cancelPress()
+      clearTimeout(tipTimer)
     }
   })
 </script>
@@ -152,10 +248,10 @@
       class:behind
       disabled={!behind && !!item.action && busy}
       aria-label={behind ? `${item.title} (toucher pour fermer le sous-menu)` : item.title}
-      title={behind ? 'Fermer le sous-menu' : item.title}
+      title={behind ? `${item.title} (toucher : fermer le sous-menu)` : item.title}
       data-key={item.key}
       style:transform="translate({places[index].x}px, {places[index].y}px)"
-      onclick={() => (behind ? back() : choose(item, index))}
+      {...pressHandlers(() => (behind ? back() : choose(item, index)))}
     >
       {@html glyph(item.glyph)}
     </button>
@@ -224,10 +320,24 @@
         aria-label="Retour"
         title="Retour ({parent.title})"
         data-key="back"
-        onclick={back}
+        {...pressHandlers(back)}
       >
         {@html glyph(parent.glyph)}
       </button>
+    </div>
+  {/if}
+  {#if tip}
+    <div
+      class="tip"
+      class:below={tip.below}
+      role="tooltip"
+      data-testid="radial-tip"
+      bind:this={tipElement}
+      style:left="{tip.left ?? tip.x}px"
+      style:top="{tip.y}px"
+      style:visibility={tip.left === undefined ? 'hidden' : undefined}
+    >
+      {tip.text}
     </div>
   {/if}
 </div>
@@ -267,6 +377,7 @@
     touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
     animation: appear 0.12s ease-out;
   }
 
@@ -330,6 +441,28 @@
   .ring button:disabled:not(.behind) {
     opacity: 0.5;
     cursor: default;
+  }
+
+  /* The name of a button, shown by a long press: above it, or below it near the top bar. */
+  .tip {
+    position: absolute;
+    z-index: 22;
+    max-width: min(18em, calc(100vw - 16px));
+    transform: translateY(-100%);
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgb(20 20 24 / 0.94);
+    color: #fff;
+    font-size: 0.85rem;
+    line-height: 1.3;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.4);
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .tip.below {
+    transform: none;
   }
 
   /* The other tuplet ratio: a small dark card where the ring was. */
