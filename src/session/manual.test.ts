@@ -5,7 +5,7 @@ import { insertNotes } from '../engine/ops/insertNotes'
 import { setKeyTime } from '../engine/ops/setKeyTime'
 import type { Score } from '../engine/model/types'
 import { parseProject, serializeProject } from '../project/format'
-import { manualLabel, runManualCommand } from './manual'
+import { manualLabel, runManualCommand, selectionDurationInfo } from './manual'
 import { agentHistory, canUndo, newSession, redo, undo, type UISelection } from './session'
 
 function start() {
@@ -250,5 +250,69 @@ describe('manual commands', () => {
     expect(failed.state.entries.at(-1)).toMatchObject({ status: 'failed' })
     expect(failed.state.entries.at(-1)?.summary).toMatch(/trop près du début/)
     expect(failed.state.score).toEqual(state.score)
+  })
+
+  it('makes and removes tuplets, any ratio, each as one step', () => {
+    expect(manualLabel({ kind: 'tuplet', actual: 3, normal: 2 })).toBe('Triolet 3:2')
+    expect(manualLabel({ kind: 'tuplet', actual: 11, normal: 8, mode: 'insert' })).toBe('N-olet 11:8 (en insérant)')
+    expect(manualLabel({ kind: 'untuplet' })).toBe('Retirer le n-olet')
+    let state = start()
+    const [g] = headIds(state.score, 0)
+    let outcome = runManualCommand(state, { kind: 'tuplet', actual: 3, normal: 2 }, { kind: 'notes', ids: [g] })
+    state = outcome.state
+    expect(state.entries.at(-1)).toMatchObject({
+      command: 'Triolet 3:2',
+      status: 'done',
+      summary: 'Triolet 3:2 : la note suivie de silences (Flûte, mesure 1)',
+    })
+    expect(outcome.selection).toEqual({ kind: 'notes', ids: [g] })
+    expect(selectionDurationInfo(state.score, { kind: 'notes', ids: [g] }).tuplet).toEqual({ actual: 3, normal: 2 })
+
+    outcome = runManualCommand(state, { kind: 'untuplet' }, { kind: 'notes', ids: [g] })
+    state = outcome.state
+    expect(state.entries.at(-1)).toMatchObject({
+      command: 'Retirer le n-olet',
+      summary: 'N-olet retiré (Flûte, mesure 1) ; ce qui suivait est écrasé',
+    })
+    expect(selectionDurationInfo(state.score, { kind: 'notes', ids: [g] }).tuplet).toBeUndefined()
+
+    // Two quarters do not make a quintuplet: the reason, nothing changed.
+    state = start()
+    const [, f, eb] = headIds(state.score, 0)
+    outcome = runManualCommand(state, { kind: 'tuplet', actual: 5, normal: 4 }, { kind: 'notes', ids: [f, eb] })
+    expect(outcome.state.entries.at(-1)).toMatchObject({ status: 'failed' })
+    expect(outcome.state.entries.at(-1)!.summary).toMatch(/il faut 5 noires/)
+    expect(outcome.state.score).toBe(state.score)
+    expect(canUndo(outcome.state)).toBe(false)
+  })
+
+  it('ties and unties, named by what it did', () => {
+    let state = start()
+    const [g, f] = headIds(state.score, 0)
+    let outcome = runManualCommand(state, { kind: 'pitch', by: 'octave', direction: 1 }, { kind: 'notes', ids: [f] })
+    outcome = runManualCommand(outcome.state, { kind: 'tie' }, { kind: 'notes', ids: [g] })
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: expect.stringMatching(/Rien à lier/),
+    })
+
+    // G5 then G5 (the second note moved): they tie.
+    state = start()
+    const ids = headIds(state.score, 0)
+    outcome = runManualCommand(state, { kind: 'pitch', by: 'semitone', direction: 1 }, { kind: 'notes', ids: [ids[1]] })
+    outcome = runManualCommand(
+      outcome.state,
+      { kind: 'pitch', by: 'semitone', direction: 1 },
+      { kind: 'notes', ids: [ids[1]] },
+    )
+    const selection: UISelection = { kind: 'notes', ids: ids.slice(0, 2) }
+    expect(selectionDurationInfo(outcome.state.score, selection).tied).toBe(false)
+    outcome = runManualCommand(outcome.state, { kind: 'tie' }, selection)
+    expect(outcome.state.entries.at(-1)).toMatchObject({ command: 'Lier', summary: 'Lié (Flûte, mesure 1)' })
+    expect(selectionDurationInfo(outcome.state.score, selection).tied).toBe(true)
+    outcome = runManualCommand(outcome.state, { kind: 'tie' }, selection)
+    expect(outcome.state.entries.at(-1)).toMatchObject({ command: 'Délier', summary: 'Délié (Flûte, mesure 1)' })
+    state = undo(outcome.state)
+    expect(selectionDurationInfo(state.score, selection).tied).toBe(true)
   })
 })

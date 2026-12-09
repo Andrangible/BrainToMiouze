@@ -8,10 +8,16 @@ import { deleteSelection } from '../engine/ops/delete'
 import {
   changeDuration,
   insertEvent,
+  makeTuplet,
   movePitches,
   nudge,
+  removeTuplet,
   selectionDurations,
+  selectionTied,
+  selectionTuplet,
   type TimeEffects,
+  toggleTie,
+  tupletName,
   type WriteMode,
 } from '../engine/ops/manual'
 import type { SelectionInput } from '../engine/ops/selection'
@@ -35,14 +41,20 @@ export type ManualAction =
   | { kind: 'duration'; value: NoteValue; mode?: WriteMode }
   | { kind: 'dot'; mode?: WriteMode }
   | { kind: 'nudge'; direction: 1 | -1; value: NoteValue; mode?: WriteMode }
+  | { kind: 'tuplet'; actual: number; normal: number; mode?: WriteMode }
+  | { kind: 'untuplet'; mode?: WriteMode }
+  | { kind: 'tie' }
+
+/** The commands that change lengths, with an insert or overwrite mode. */
+type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet'
 
 /** The mode of each command when none is given: insert for an insertion, overwrite otherwise. */
-export function defaultMode(kind: 'insert' | 'duration' | 'dot' | 'nudge'): WriteMode {
+export function defaultMode(kind: ModeKind): WriteMode {
   return kind === 'insert' ? 'insert' : 'overwrite'
 }
 
 /** " (en écrasant)", " (en insérant)": the mode, named only when it is not the default. */
-function modeSuffix(action: { kind: 'insert' | 'duration' | 'dot' | 'nudge'; mode?: WriteMode }): string {
+function modeSuffix(action: { kind: ModeKind; mode?: WriteMode }): string {
   const mode = action.mode ?? defaultMode(action.kind)
   if (mode === defaultMode(action.kind)) return ''
   return mode === 'insert' ? ' (en insérant)' : ' (en écrasant)'
@@ -76,6 +88,14 @@ export function nudgeMoveText(net: number, form: 'command' | 'summary'): string 
   const count = size / THIRTY_SECONDS[value]
   const amount = count === 1 ? `d’${withArticle(value, false)}` : `de ${count} ${PLURAL_NOTE_NAMES[value]}`
   return `${form === 'command' ? 'Décaler' : 'Décalé'} ${amount} plus ${net > 0 ? 'tard' : 'tôt'}`
+}
+
+/** "triolet 3:2", "n-olet 11:8"; in the plural "2 triolets 3:2". */
+export function tupletText(actual: number, normal: number, count = 1): string {
+  const name = tupletName(actual, normal)
+  const named = !name.startsWith('n-olet')
+  const word = named ? name : 'n-olet'
+  return `${count > 1 ? `${count} ${word}s` : word} ${actual}:${normal}`
 }
 
 /** What a change of length did around it, in words. */
@@ -168,6 +188,12 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return `Ajouter ou retirer le point${modeSuffix(action)}`
     case 'nudge':
       return `${nudgeText(action.value, action.direction)}${modeSuffix(action)}`
+    case 'tuplet':
+      return `${capitalized(tupletText(action.actual, action.normal))}${modeSuffix(action)}`
+    case 'untuplet':
+      return `Retirer le n-olet${modeSuffix(action)}`
+    case 'tie':
+      return 'Lier ou délier'
   }
 }
 
@@ -209,24 +235,39 @@ interface Applied {
   summary: string
 }
 
+/** What the sub-menus show of the selection (see `selectionDurationInfo`). */
+export interface SelectionInfo {
+  /** Only rests: the values are named and drawn as rests. */
+  rests: boolean
+  /** The value all the notes and rests share. */
+  value?: NoteValue
+  dotted?: boolean
+  /** The value of the first one (without its dot): how far a nudge goes at first. */
+  first?: NoteValue
+  /** The ratio of the first tuplet the selection touches. */
+  tuplet?: { actual: number; normal: number }
+  /** Tied already (the tie button unties), or not; absent: nothing to tie. */
+  tied?: boolean
+}
+
 /**
- * What the duration and nudge sub-menus show of the selection: rests or notes, the value they all
- * share, and the value of the first one.
+ * What the duration, nudge and tuplet sub-menus show of the selection: rests or notes, the value
+ * they all share, the value of the first one, its tuplet, its ties.
  */
-export function selectionDurationInfo(
-  score: Score,
-  selection: UISelection,
-): { rests: boolean; value?: NoteValue; dotted?: boolean; first?: NoteValue } {
+export function selectionDurationInfo(score: Score, selection: UISelection): SelectionInfo {
   const inputs = selectionInputs(score, selection)
   try {
     const durations = inputs.flatMap((input) => selectionDurations(score, input).durations)
     const [first] = durations
     const shared = first && durations.every((d) => d.value === first.value && d.dots === first.dots)
+    const tuplet = inputs.map((input) => selectionTuplet(score, input)).find(Boolean)
+    const ties = inputs.map((input) => selectionTied(score, input)).filter((tied) => tied !== undefined)
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
-      // The value of the first note or rest (without its dot): how far a nudge goes at first.
       ...(first ? { first: first.value } : {}),
+      ...(tuplet ? { tuplet } : {}),
+      ...(ties.length > 0 ? { tied: ties.every(Boolean) } : {}),
     }
   } catch {
     return { rests: false }
@@ -336,6 +377,63 @@ function apply(
         results,
         selection: selection.kind === 'range' ? selection : ids.length > 0 ? { kind: 'notes', ids } : undefined,
         summary: `${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
+      }
+    }
+    case 'tuplet': {
+      const mode = action.mode ?? defaultMode('tuplet')
+      const { actual, normal } = action
+      const results = inputs.map((input) => makeTuplet(score, { selection: input, actual, normal, mode }))
+      const groups = results.reduce((total, result) => total + result.groups, 0)
+      const divided = results.every((result) => result.divided)
+      const ids = divided ? results.flatMap((result) => result.selected) : []
+      const where = whereText(score, divided ? ids : results.flatMap((result) => result.changedIds))
+      const name = capitalized(tupletText(actual, normal, groups))
+      const follower = rests ? 'silences' : groups > 1 ? 'chaque note suivie de silences' : 'la note suivie de silences'
+      const what = divided ? `${name} : ${follower}` : name
+      const after = effectsText(results)
+      return {
+        results,
+        selection: divided && selection.kind === 'notes' ? { kind: 'notes', ids } : selection,
+        summary: `${what}${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
+      }
+    }
+    case 'untuplet': {
+      const mode = action.mode ?? defaultMode('untuplet')
+      const results = inputs.map((input) => removeTuplet(score, { selection: input, mode }))
+      const groups = results.reduce((total, result) => total + result.groups, 0)
+      const where = whereText(
+        score,
+        results.flatMap((result) => result.changedIds),
+      )
+      const after = effectsText(results)
+      return {
+        results,
+        selection,
+        summary:
+          `${groups > 1 ? `${groups} n-olets retirés` : 'N-olet retiré'}${where ? ` (${where})` : ''}` +
+          (after.length > 0 ? ` ; ${after.join(', ')}` : ''),
+      }
+    }
+    case 'tie': {
+      // Ties wherever something is untied, else unties everything: as the button shows it.
+      const states = inputs.map((input) => selectionTied(score, input))
+      if (states.every((state) => state === undefined)) {
+        throw new EngineError('Rien à lier : il faut une note suivie d’une note de même hauteur.')
+      }
+      const tie = states.some((state) => state === false)
+      const results = inputs.flatMap((input, index) =>
+        states[index] === undefined || (tie && states[index]) ? [] : [toggleTie(score, { selection: input })],
+      )
+      const done = results.some((result) => result.tied)
+      const where = whereText(
+        score,
+        results.flatMap((result) => result.changedIds),
+      )
+      return {
+        command: done ? 'Lier' : 'Délier',
+        results,
+        selection,
+        summary: `${done ? 'Lié' : 'Délié'}${where ? ` (${where})` : ''}`,
       }
     }
   }

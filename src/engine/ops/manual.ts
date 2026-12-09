@@ -5,10 +5,10 @@
  */
 import { dottedLength, eventLength, measureLength, NOTE_VALUES } from '../model/duration'
 import { restValuesToFill } from '../measure'
-import { add, compare, type Fraction, isZero, sub, ZERO } from '../model/fraction'
+import { add, compare, div, equals, type Fraction, frac, isZero, mul, sub, sum, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import { chromaticNeighbor, midiNumber, samePitch, spellMidi, transposeOctaves } from '../model/pitch'
-import type { Event, NoteHead, NoteValue, Pitch, Score, Staff } from '../model/types'
+import type { Event, NoteHead, NoteValue, Pitch, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
@@ -249,7 +249,7 @@ function writeAt(
     const where = `${verb} impossible sur ${staff.name}, mesure ${measure + 1}`
     if (error instanceof EngineError && /crosses the barline/.test(error.message)) {
       throw new EngineError(
-        `${where} : un n-olet décalé passerait une barre de mesure. Choisissez une valeur qui le garde dans sa mesure.`,
+        `${where} : un n-olet passerait une barre de mesure. Choisissez une valeur ou une place qui le garde dans sa mesure.`,
       )
     }
     if (error instanceof EngineError && /tuplet/i.test(error.message)) {
@@ -595,26 +595,10 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
         start,
         written.reduce((total, event) => add(total, eventLength(event)), ZERO),
       )
-      const events = [...written]
-      if (compare(newEnd, oldEnd) < 0) {
-        if (mode === 'insert') {
-          const { moved, until } = pulledEvents(score, flat, last + 1)
-          events.push(...moved, ...restsOrFail(score, staff, sub(until, sub(oldEnd, newEnd)), until, 'Durée'))
-          if (moved.length > 0) effects.pulled = true
-          else effects.leftRests = true
-        } else {
-          events.push(...restsOrFail(score, staff, newEnd, oldEnd, 'Durée'))
-          effects.leftRests = true
-        }
-      } else if (compare(newEnd, oldEnd) > 0) {
-        if (mode === 'insert') {
-          const moved = pushedEvents(score, flat, last + 1, sub(newEnd, oldEnd))
-          events.push(...moved)
-          if (moved.length > 0) effects.pushed = true
-        } else if (notesBetween(score, flat, oldEnd, newEnd)) {
-          effects.overwrote = true
-        }
-      }
+      const events = [
+        ...written,
+        ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, 'Durée', effects),
+      ]
       const { placed, source } = writeAt(score, staff, start, events, 'Durée')
       const parts = placed.filter((part) => written.includes(source.get(part)!))
       changed.push(...changedIdsOf(parts))
@@ -671,7 +655,9 @@ export function nudge(score: Score, params: NudgeParams): NudgeResult {
     const last = units.at(-1)!.last
     const start = startOf(score, flat[first])
     const end = endOf(score, flat[last])
-    const span = flat.slice(first, last + 1).flatMap((placed) => movable(score, placed))
+    const span = flat
+      .slice(first, last + 1)
+      .flatMap((placed) => movable(score, placed).map((event) => structuredClone(event)))
 
     let at: Fraction
     let events: Event[]
@@ -715,4 +701,353 @@ export function nudge(score: Score, params: NudgeParams): NudgeResult {
     warnings,
     summary: `Moved the selection ${params.direction > 0 ? 'later' : 'earlier'} by a ${params.value}`,
   }
+}
+
+/**
+ * What follows a span whose end moves from `oldEnd` to `newEnd`: shorter, rests fill the gap
+ * (overwrite) or what follows is pulled earlier up to the next rest (insert); longer, what follows
+ * is written over (overwrite) or pushed later up to the next rests (insert). Returns the events to
+ * write after the span.
+ */
+function following(
+  score: Score,
+  staff: Staff,
+  flat: Placed[],
+  after: number,
+  ends: { oldEnd: Fraction; newEnd: Fraction },
+  mode: WriteMode,
+  verb: string,
+  effects: TimeEffects,
+): Event[] {
+  const { oldEnd, newEnd } = ends
+  if (compare(newEnd, oldEnd) < 0) {
+    if (mode === 'insert') {
+      const { moved, until } = pulledEvents(score, flat, after)
+      if (moved.length > 0) effects.pulled = true
+      else effects.leftRests = true
+      return [...moved, ...restsOrFail(score, staff, sub(until, sub(oldEnd, newEnd)), until, verb)]
+    }
+    effects.leftRests = true
+    return restsOrFail(score, staff, newEnd, oldEnd, verb)
+  }
+  if (compare(newEnd, oldEnd) > 0) {
+    if (mode === 'insert') {
+      const moved = pushedEvents(score, flat, after, sub(newEnd, oldEnd))
+      if (moved.length > 0) effects.pushed = true
+      return moved
+    }
+    if (notesBetween(score, flat, oldEnd, newEnd)) effects.overwrote = true
+  }
+  return []
+}
+
+/** The single (possibly dotted) value of a length, if there is one. */
+function durationOf(length: Fraction): Duration | undefined {
+  for (const value of NOTE_VALUES) {
+    for (const dots of [0, 1]) if (equals(dottedLength(value, dots), length)) return { value, dots }
+  }
+  return undefined
+}
+
+/** "triolet", "quintolet", "n-olet 11:8": the French name of a ratio. */
+export function tupletName(actual: number, normal: number): string {
+  const names: Record<string, string> = {
+    '3:2': 'triolet',
+    '2:3': 'duolet',
+    '4:3': 'quartolet',
+    '5:4': 'quintolet',
+    '6:4': 'sextolet',
+    '7:4': 'septolet',
+  }
+  return names[`${actual}:${normal}`] ?? `n-olet ${actual}:${normal}`
+}
+
+export interface MakeTupletParams {
+  selection: SelectionInput
+  /** `actual` notes in the time of `normal`, any ratio (3:2 triplet, 5:4, 11:8…). */
+  actual: number
+  normal: number
+  /** For several notes, the time they free or take: overwrite (default) or insert. */
+  mode?: WriteMode
+}
+
+export interface MakeTupletResult extends OpResult, TimeEffects {
+  /** One note or rest divided (true), or the selected notes grouped. */
+  divided: boolean
+  /** Ids to select after: the first event of a divided note, else the same notes. */
+  selected: string[]
+  groups: number
+}
+
+/**
+ * Makes tuplets from the selection, on each staff. One note or rest (a tied note counts as one) is
+ * divided: a quarter becomes a triplet of eighths, the note first, then rests. Several notes and
+ * rests (from the first selected to the last) keep their written values and become tuplets of
+ * `actual` units of the shortest of them, one after the other: three eighths become a triplet in the
+ * time of two; what that frees or takes follows the mode.
+ */
+export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletResult {
+  const { actual, normal } = params
+  if (
+    !Number.isInteger(actual) ||
+    !Number.isInteger(normal) ||
+    actual < 2 ||
+    normal < 1 ||
+    actual > 64 ||
+    normal > 64
+  ) {
+    throw new EngineError('Rapport de n-olet impossible : il faut deux nombres entiers, de 2 à 64 notes.')
+  }
+  if (actual === normal)
+    throw new EngineError(`Un n-olet ${actual}:${normal} ne change rien : choisissez deux nombres différents.`)
+  const name = tupletName(actual, normal)
+  const selection = resolveSelection(score, params.selection)
+  const mode = params.mode ?? 'overwrite'
+  const effects = noEffects()
+  const selected: string[] = []
+  const changed: string[] = []
+  const warnings: string[] = []
+  let divided = false
+  let groups = 0
+  for (const staff of selection.staves) {
+    const flat = placedEvents(score, staff)
+    const units = selectedUnits(flat, ofStaff(selection.events, staff))
+    if (units.length === 0) continue
+    const first = units[0].first
+    const last = units.at(-1)!.last
+    if (flat.slice(first, last + 1).some((placed) => placed.event.tuplet)) {
+      throw new EngineError(
+        `${capital(name)} impossible sur ${staff.name} : la sélection est déjà dans un n-olet (retirez-le d’abord).`,
+      )
+    }
+    const start = startOf(score, flat[first])
+    const oldEnd = endOf(score, flat[last])
+
+    if (units.length === 1) {
+      // One note or rest: divided into the tuplet.
+      const length = sub(oldEnd, start)
+      const each = durationOf(div(length, frac(normal)))
+      if (!each) {
+        throw new EngineError(
+          `${capital(name)} impossible sur ${staff.name} : cette durée ne se divise pas en ${normal} valeurs simples. ` +
+            'Choisissez un autre rapport, ou sélectionnez les notes à grouper.',
+        )
+      }
+      const tupletId = newId(score, 't')
+      const ref = (): TupletRef => ({ id: tupletId, actual, normal })
+      const head = rewritten(flat[first].event, each)
+      const events: Event[] = [
+        { ...head, tuplet: ref() },
+        ...Array.from({ length: actual - 1 }, (): Event => ({
+          kind: 'rest',
+          id: newId(score, 'e'),
+          ...each,
+          tuplet: ref(),
+        })),
+      ]
+      const { placed } = writeAt(score, staff, start, events, capital(name))
+      divided = true
+      groups += 1
+      selected.push(...(head.kind === 'note' ? head.heads.map((h) => h.id) : [head.id]))
+      changed.push(...changedIdsOf(placed))
+      warnings.push(...rangeWarnings(staff, placed))
+      continue
+    }
+
+    // Several: they keep their written values and are grouped by `actual` units of the shortest.
+    const span = flat
+      .slice(first, last + 1)
+      .flatMap((placed) => movable(score, placed).map((event) => structuredClone(event)))
+    const lengths = span.map((event) => dottedLength(event.value, event.dots))
+    const unit = lengths.reduce((min, length) => (compare(length, min) < 0 ? length : min))
+    const group = mul(unit, frac(actual))
+    const total = sum(lengths)
+    const count = div(total, group)
+    const unitName = durationOf(unit)
+    if (count.d !== 1) {
+      const needed = unitName ? `${actual} ${valueWords(unitName)}` : `${actual} fois la plus courte`
+      throw new EngineError(
+        `${capital(name)} impossible sur ${staff.name} : il faut ${needed} (ou un multiple) ; ` +
+          'la sélection ne fait pas un compte juste.',
+      )
+    }
+    // Each group: `actual` times its shortest value (as the validation counts it), none astride two.
+    const astride = () =>
+      new EngineError(
+        `${capital(name)} impossible sur ${staff.name} : une note serait à cheval sur deux n-olets. ` +
+          'Sélectionnez des notes qui se groupent exactement.',
+      )
+    let into = ZERO
+    let shortest = group
+    let ref: TupletRef = { id: newId(score, 't'), actual, normal }
+    span.forEach((event, index) => {
+      if (isZero(into) && index > 0) ref = { id: newId(score, 't'), actual, normal }
+      event.tuplet = { ...ref }
+      into = add(into, lengths[index])
+      if (compare(lengths[index], shortest) < 0) shortest = lengths[index]
+      const over = compare(into, group)
+      if (over > 0) throw astride()
+      if (over === 0) {
+        if (!equals(shortest, unit)) throw astride()
+        into = ZERO
+        shortest = group
+      }
+    })
+    const newEnd = add(start, mul(total, frac(normal, actual)))
+    const events = [
+      ...span,
+      ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, capital(name), effects),
+    ]
+    const { placed, source } = writeAt(score, staff, start, events, capital(name))
+    const parts = placed.filter((part) => span.includes(source.get(part)!))
+    groups += count.n
+    changed.push(...changedIdsOf(parts))
+    warnings.push(...rangeWarnings(staff, parts))
+  }
+  if (groups === 0) throw new EngineError('Rien de sélectionné à mettre en n-olet.')
+  return {
+    divided,
+    selected,
+    groups,
+    ...effects,
+    changedIds: changed,
+    warnings,
+    summary: `Made ${groups} tuplet(s) ${actual}:${normal}`,
+  }
+}
+
+export interface RemoveTupletParams {
+  selection: SelectionInput
+  /** The time the notes take back: overwrite (default) or insert. */
+  mode?: WriteMode
+}
+
+export interface RemoveTupletResult extends OpResult, TimeEffects {
+  groups: number
+}
+
+/**
+ * Removes the tuplets the selection touches (whole groups): their notes keep their written values,
+ * so they take more time (fewer for a duplet); what follows is written over or moves, by the mode.
+ */
+export function removeTuplet(score: Score, params: RemoveTupletParams): RemoveTupletResult {
+  const selection = resolveSelection(score, params.selection)
+  const mode = params.mode ?? 'overwrite'
+  const effects = noEffects()
+  const changed: string[] = []
+  let groups = 0
+  for (const staff of selection.staves) {
+    const ids = [...new Set(ofStaff(selection.events, staff).flatMap((entry) => entry.event.tuplet?.id ?? []))]
+    for (const id of ids) {
+      const flat = placedEvents(score, staff)
+      const indexes = flat.flatMap((placed, index) => (placed.event.tuplet?.id === id ? [index] : []))
+      if (indexes.length === 0) continue
+      const first = indexes[0]
+      const last = indexes.at(-1)!
+      const start = startOf(score, flat[first])
+      const oldEnd = endOf(score, flat[last])
+      const span = flat.slice(first, last + 1).map(({ event }) => {
+        const copy = structuredClone(event)
+        delete copy.tuplet
+        return copy
+      })
+      const newEnd = add(start, sum(span.map((event) => dottedLength(event.value, event.dots))))
+      const events = [
+        ...span,
+        ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, 'Retrait du n-olet', effects),
+      ]
+      const { placed, source } = writeAt(score, staff, start, events, 'Retrait du n-olet')
+      changed.push(...changedIdsOf(placed.filter((part) => span.includes(source.get(part)!))))
+      groups += 1
+    }
+  }
+  if (groups === 0) throw new EngineError('La sélection n’est dans aucun n-olet.')
+  return { groups, ...effects, changedIds: changed, warnings: [], summary: `Removed ${groups} tuplet(s)` }
+}
+
+export interface ToggleTieResult extends OpResult {
+  /** Ties added (true) or removed (false). */
+  tied: boolean
+  count: number
+}
+
+/**
+ * The pairs of heads a tie would join: each pair of selected notes that follow each other, else (no
+ * such pair) each selected note and the next one, else the previous one tied to it. Only heads of
+ * the same pitch tie.
+ */
+function tiePairs(score: Score, input: SelectionInput): { from: NoteHead; to: NoteHead }[] {
+  const selection = resolveSelection(score, input)
+  const pairs: { from: NoteHead; to: NoteHead }[] = []
+  for (const staff of selection.staves) {
+    const events = staff.measures.flatMap((measure) => measure.events)
+    const chosen = new Set(ofStaff(selection.events, staff).map((entry) => entry.event))
+    const indexes = events.flatMap((event, index) => (chosen.has(event) ? [index] : []))
+    const pairOf = (a: Event | undefined, b: Event | undefined) => {
+      if (a?.kind !== 'note' || b?.kind !== 'note') return
+      for (const head of a.heads) {
+        const next = headOf(b, head.pitch)
+        if (next) pairs.push({ from: head, to: next })
+      }
+    }
+    const before = pairs.length
+    indexes.forEach((index) => chosen.has(events[index + 1]) && pairOf(events[index], events[index + 1]))
+    if (pairs.length === before) indexes.forEach((index) => pairOf(events[index], events[index + 1]))
+    if (pairs.length === before) {
+      indexes.forEach((index) => {
+        const previous = events[index - 1]
+        if (
+          previous?.kind === 'note' &&
+          previous.heads.some((head) => head.tieToNext && headOf(events[index], head.pitch))
+        ) {
+          pairOf(previous, events[index])
+        }
+      })
+    }
+  }
+  return pairs
+}
+
+/** Whether the selection is tied already (the tie button then unties); undefined: nothing to tie. */
+export function selectionTied(score: Score, input: SelectionInput): boolean | undefined {
+  const pairs = tiePairs(score, input)
+  return pairs.length === 0 ? undefined : pairs.every((pair) => pair.from.tieToNext)
+}
+
+/** The ratio of the first tuplet in the selection, if any. */
+export function selectionTuplet(score: Score, input: SelectionInput): { actual: number; normal: number } | undefined {
+  const ref = resolveSelection(score, input).events.find((entry) => entry.event.tuplet)?.event.tuplet
+  return ref ? { actual: ref.actual, normal: ref.normal } : undefined
+}
+
+/** Ties the selected notes (see `tiePairs`), or unties them when every one is tied already. */
+export function toggleTie(score: Score, params: { selection: SelectionInput }): ToggleTieResult {
+  const pairs = tiePairs(score, params.selection)
+  if (pairs.length === 0) {
+    throw new EngineError('Rien à lier : il faut une note suivie d’une note de même hauteur.')
+  }
+  const tied = !pairs.every((pair) => pair.from.tieToNext)
+  for (const pair of pairs) pair.from.tieToNext = tied
+  return {
+    tied,
+    count: pairs.length,
+    changedIds: [...new Set(pairs.flatMap((pair) => [pair.from.id, pair.to.id]))],
+    warnings: [],
+    summary: `${tied ? 'Tied' : 'Untied'} ${pairs.length} note(s)`,
+  }
+}
+
+const capital = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`
+
+/** "croches", "noires pointées": a value in the plural, for the messages. */
+function valueWords(duration: Duration): string {
+  const names: Record<NoteValue, string> = {
+    whole: 'rondes',
+    half: 'blanches',
+    quarter: 'noires',
+    eighth: 'croches',
+    '16th': 'doubles croches',
+    '32nd': 'triples croches',
+  }
+  return `${names[duration.value]}${duration.dots > 0 ? ' pointées' : ''}`
 }

@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems } from './radial'
+import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems, validRatio } from './radial'
 
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) })
 
 describe('radial menu', () => {
   it('offers insert or overwrite in every sub-menu that changes a length', () => {
-    for (const level of ['note', 'rest', 'duration', 'nudge'] as const) {
+    for (const level of ['note', 'rest', 'duration', 'nudge', 'tuplet'] as const) {
       const mode = radialItems(level, DEFAULT_PREFS).find((item) => item.key === 'mode')
       expect(mode?.toggle).toBeDefined()
     }
     const note = radialItems('note', DEFAULT_PREFS)
     expect(note.find((item) => item.key === 'quarter')?.action).toMatchObject({ kind: 'insert', mode: 'insert' })
     const toggled = note.find((item) => item.key === 'mode')!.toggle!
-    expect(toggled.modes).toEqual({ insert: 'overwrite', duration: 'overwrite', nudge: 'overwrite' })
+    expect(toggled.modes).toEqual({
+      insert: 'overwrite',
+      duration: 'overwrite',
+      nudge: 'overwrite',
+      tuplet: 'overwrite',
+    })
     expect(radialItems('note', toggled).find((item) => item.key === 'half')?.action).toMatchObject({
       mode: 'overwrite',
     })
@@ -46,7 +51,7 @@ describe('radial menu', () => {
   })
 
   it('has no way back in the ring: the center of a sub-menu is its parent', () => {
-    for (const level of ['pitch', 'note', 'rest', 'duration', 'nudge'] as const) {
+    for (const level of ['pitch', 'note', 'rest', 'duration', 'nudge', 'tuplet'] as const) {
       expect(radialItems(level, DEFAULT_PREFS).map((item) => item.key)).not.toContain('back')
     }
   })
@@ -59,5 +64,57 @@ describe('radial menu', () => {
     })
     expect(loadRadialPrefs(storage({ modes: { insert: 'sideways' }, value: 7 }))).toEqual(DEFAULT_PREFS)
     expect(loadRadialPrefs({ getItem: () => '{oops' })).toEqual(DEFAULT_PREFS)
+  })
+
+  it('offers the usual tuplets, another ratio, the last other one, and removes a tuplet', () => {
+    const keys = (items: { key: string }[]) => items.map((item) => item.key)
+    const plain = radialItems('tuplet', DEFAULT_PREFS)
+    expect(keys(plain)).toEqual([
+      'tuplet-3-2',
+      'tuplet-5-4',
+      'tuplet-6-4',
+      'tuplet-7-4',
+      'tuplet-2-3',
+      'tuplet-4-3',
+      'tuplet-other',
+      'mode',
+    ])
+    expect(plain[0]).toMatchObject({
+      glyph: 'tuplet-3',
+      title: 'Triolet 3:2 : 3 notes dans le temps de 2',
+      action: { kind: 'tuplet', actual: 3, normal: 2, mode: 'overwrite' },
+    })
+    expect(plain.find((item) => item.key === 'tuplet-other')?.form).toBe('tuplet')
+
+    const chopin = radialItems(
+      'tuplet',
+      { ...DEFAULT_PREFS, ratio: { actual: 11, normal: 8 } },
+      {
+        rests: false,
+        tuplet: { actual: 11, normal: 8 },
+      },
+    )
+    expect(chopin.find((item) => item.key === 'tuplet-11-8')).toMatchObject({ glyph: 'tuplet-11:8', current: true })
+    expect(chopin.find((item) => item.key === 'untuplet')?.action).toEqual({ kind: 'untuplet', mode: 'overwrite' })
+
+    expect(validRatio({ actual: 11, normal: 8 })).toBe(true)
+    expect(validRatio({ actual: 4, normal: 4 })).toBe(false)
+    expect(validRatio({ actual: 1, normal: 2 })).toBe(false)
+    expect(validRatio({ actual: 2.5, normal: 2 })).toBe(false)
+    expect(loadRadialPrefs(storage({ ratio: { actual: 11, normal: 8 } })).ratio).toEqual({ actual: 11, normal: 8 })
+    expect(loadRadialPrefs(storage({ ratio: { actual: 3, normal: 3 } })).ratio).toBeUndefined()
+  })
+
+  it('ties or unties from the duration sub-menu', () => {
+    const tie = (tied?: boolean) =>
+      radialItems('duration', DEFAULT_PREFS, { rests: false, ...(tied === undefined ? {} : { tied }) }).find(
+        (item) => item.key === 'tie',
+      )
+    expect(tie()).toMatchObject({
+      action: { kind: 'tie' },
+      current: false,
+      title: 'Lier à la note suivante de même hauteur',
+    })
+    expect(tie(true)).toMatchObject({ current: true, title: 'Délier' })
   })
 })

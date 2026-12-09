@@ -7,7 +7,17 @@ import { validateScore } from '../validate'
 import { addStaff } from './addStaff'
 import type { EngineError } from './errors'
 import { insertNotes, type NoteInput } from './insertNotes'
-import { changeDuration, insertEvent, movePitches, nudge, selectionDurations } from './manual'
+import {
+  changeDuration,
+  insertEvent,
+  makeTuplet,
+  movePitches,
+  nudge,
+  removeTuplet,
+  selectionDurations,
+  toggleTie,
+  tupletName,
+} from './manual'
 import { setKeyTime } from './setKeyTime'
 
 function flute(notes: NoteInput[], key: { tonic: string; mode: 'major' | 'minor' } = { tonic: 'C', mode: 'major' }) {
@@ -180,7 +190,7 @@ describe('insertEvent', () => {
     } catch (caught) {
       error = caught as EngineError
     }
-    expect(error?.message).toMatch(/n-olet décalé passerait une barre/)
+    expect(error?.message).toMatch(/n-olet passerait une barre/)
   })
 })
 
@@ -398,5 +408,181 @@ describe('insert and overwrite modes', () => {
     expect(c).toBeDefined()
     expectValid(later)
     expectValid(earlier)
+  })
+})
+
+describe('tuplets and ties', () => {
+  /** Like `measures`, with the tuplet ratio after each event in a tuplet. */
+  const written = (score: Score, staff = 0) =>
+    score.staves[staff].measures.map((measure) =>
+      measure.events
+        .map((event) => `${eventText(event)}${event.tuplet ? `@${event.tuplet.actual}:${event.tuplet.normal}` : ''}`)
+        .join(' '),
+    )
+  const groups = (score: Score) =>
+    new Set(score.staves[0].measures.flatMap((measure) => measure.events.flatMap((event) => event.tuplet?.id ?? [])))
+      .size
+  const message = (run: () => unknown) => {
+    try {
+      run()
+    } catch (caught) {
+      return (caught as EngineError).message
+    }
+    return undefined
+  }
+  const eighths = (pitches: string[]): NoteInput[] => pitches.map((pitch) => ({ pitch, duration: 'eighth' as const }))
+
+  it('names the ratios in French', () => {
+    expect(tupletName(3, 2)).toBe('triolet')
+    expect(tupletName(5, 4)).toBe('quintolet')
+    expect(tupletName(2, 3)).toBe('duolet')
+    expect(tupletName(11, 8)).toBe('n-olet 11:8')
+  })
+
+  it('divides one note into a tuplet: the note, then rests', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'quarter' },
+      { pitch: 'D5', duration: 'quarter' },
+      { pitch: 'E5', duration: 'half' },
+    ])
+    const [c] = noteIds(score, 1)
+    const result = makeTuplet(score, { selection: { notes: [c] }, actual: 3, normal: 2 })
+    expect(written(score)[0]).toBe('C5/eighth@3:2 r/eighth@3:2 r/eighth@3:2 D5/quarter E5/half')
+    expect(result).toMatchObject({ divided: true, groups: 1, selected: [c] })
+    expectValid(score)
+
+    // A half note into a quintuplet of eighths; a rest too.
+    const [, , , d, e] = noteIds(score, 1)
+    makeTuplet(score, { selection: { notes: [e] }, actual: 5, normal: 4 })
+    expect(written(score)[0]).toMatch(/E5\/eighth@5:4( r\/eighth@5:4){4}$/)
+    expect(d).toBeDefined()
+    expectValid(score)
+  })
+
+  it('refuses a division into values that do not exist, and a tuplet in a tuplet', () => {
+    const score = flute([{ pitch: 'C5', duration: 'quarter' }, ...eighths(['D5', 'E5', 'F5', 'G5', 'A5', 'B5'])])
+    const [c, d] = noteIds(score, 1)
+    expect(message(() => makeTuplet(score, { selection: { notes: [c] }, actual: 3, normal: 3 }))).toMatch(
+      /ne change rien/,
+    )
+    expect(message(() => makeTuplet(score, { selection: { notes: [c] }, actual: 5, normal: 3 }))).toMatch(
+      /ne se divise pas/,
+    )
+    makeTuplet(score, { selection: { notes: [c] }, actual: 3, normal: 2 })
+    expect(message(() => makeTuplet(score, { selection: { notes: [c] }, actual: 3, normal: 2 }))).toMatch(
+      /déjà dans un n-olet/,
+    )
+    expect(d).toBeDefined()
+  })
+
+  it('groups three eighths into a triplet, and six into two, leaving rests (overwrite)', () => {
+    const score = flute(eighths(['C5', 'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6']))
+    const ids = noteIds(score, 1)
+    const result = makeTuplet(score, { selection: { notes: ids.slice(0, 6) }, actual: 3, normal: 2 })
+    expect(written(score)[0]).toBe(
+      'C5/eighth@3:2 D5/eighth@3:2 E5/eighth@3:2 F5/eighth@3:2 G5/eighth@3:2 A5/eighth@3:2 r/quarter B5/eighth C6/eighth',
+    )
+    expect(result).toMatchObject({ divided: false, groups: 2, leftRests: true, selected: [] })
+    expect(groups(score)).toBe(2)
+    expectValid(score)
+  })
+
+  it('pulls what follows in insert mode, and groups mixed values', () => {
+    const score = flute([{ pitch: 'C5', duration: 'quarter' }, ...eighths(['D5', 'E5', 'F5', 'G5', 'A5', 'B5'])])
+    const [c, d] = noteIds(score, 1)
+    const result = makeTuplet(score, { selection: { notes: [c, d] }, actual: 3, normal: 2, mode: 'insert' })
+    expect(written(score)[0]).toBe(
+      'C5/quarter@3:2 D5/eighth@3:2 E5/eighth F5/eighth G5/eighth A5/eighth B5/eighth r/eighth',
+    )
+    expect(result).toMatchObject({ pulled: true })
+    expectValid(score)
+  })
+
+  it('makes a longer duplet over what follows, or pushes it in insert mode', () => {
+    const notes = [
+      ...eighths(['C5', 'D5']),
+      { pitch: 'E5', duration: 'quarter' as const },
+      { pitch: 'F5', duration: 'half' as const },
+    ]
+    const over = flute(notes)
+    const [c, d] = noteIds(over, 1)
+    const result = makeTuplet(over, { selection: { notes: [c, d] }, actual: 2, normal: 3 })
+    expect(written(over)[0]).toBe('C5/eighth@2:3 D5/eighth@2:3 r/eighth F5/half')
+    expect(result).toMatchObject({ overwrote: true })
+    expectValid(over)
+
+    const pushed = flute(notes)
+    const [c2, d2] = noteIds(pushed, 1)
+    makeTuplet(pushed, { selection: { notes: [c2, d2] }, actual: 2, normal: 3, mode: 'insert' })
+    expect(written(pushed)[0]).toBe('C5/eighth@2:3 D5/eighth@2:3 E5/quarter F5~/eighth F5~/quarter')
+    expect(written(pushed)[1]).toMatch(/^F5\/eighth /)
+    expectValid(pushed)
+  })
+
+  it('makes any ratio, like eleven sixteenths in the time of eight', () => {
+    const score = flute([
+      ...Array.from({ length: 11 }, (_, index) => ({ pitch: index % 2 ? 'D5' : 'C5', duration: '16th' as const })),
+      { rest: true, duration: '16th' },
+      { pitch: 'E5', duration: 'quarter' },
+    ])
+    const ids = noteIds(score, 1).slice(0, 11)
+    makeTuplet(score, { selection: { notes: ids }, actual: 11, normal: 8 })
+    const events = score.staves[0].measures[0].events
+    expect(events.filter((event) => event.tuplet?.actual === 11 && event.tuplet.normal === 8)).toHaveLength(11)
+    expect(written(score)[0]).toMatch(/r\/quarter( r\/16th)? E5\/quarter$|E5\/quarter$/)
+    expectValid(score)
+    expect(toMusicXml(score)).toContain('<actual-notes>11</actual-notes>')
+  })
+
+  it('explains a selection that does not group exactly', () => {
+    const score = flute(eighths(['C5', 'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6']))
+    const ids = noteIds(score, 1)
+    expect(message(() => makeTuplet(score, { selection: { notes: ids.slice(0, 4) }, actual: 3, normal: 2 }))).toMatch(
+      /il faut 3 croches \(ou un multiple\)/,
+    )
+  })
+
+  it('removes a tuplet: the notes take their written time again', () => {
+    const score = flute(eighths(['C5', 'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6']))
+    const ids = noteIds(score, 1)
+    makeTuplet(score, { selection: { notes: ids.slice(0, 3) }, actual: 3, normal: 2 })
+    expect(written(score)[0]).toMatch(/^C5\/eighth@3:2 D5\/eighth@3:2 E5\/eighth@3:2 r\/eighth/)
+    const result = removeTuplet(score, { selection: { notes: [ids[1]] } })
+    // The rest left by the triplet is taken back.
+    expect(written(score)[0]).toBe('C5/eighth D5/eighth E5/eighth F5/eighth G5/eighth A5/eighth B5/eighth C6/eighth')
+    expect(result).toMatchObject({ groups: 1, overwrote: false })
+    expectValid(score)
+    expect(message(() => removeTuplet(score, { selection: { notes: [ids[1]] } }))).toMatch(/aucun n-olet/)
+  })
+
+  it('ties a note to the next one of the same pitch, then unties', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'quarter' },
+      { pitch: 'C5', duration: 'quarter' },
+      { pitch: 'D5', duration: 'half' },
+    ])
+    const [c1, c2, d] = noteIds(score, 1)
+    expect(toggleTie(score, { selection: { notes: [c1] } })).toMatchObject({ tied: true, count: 1 })
+    expect(measures(score)[0]).toBe('C5~/quarter C5/quarter D5/half')
+    expectValid(score)
+    // From the second part too: it unties.
+    expect(toggleTie(score, { selection: { notes: [c2] } })).toMatchObject({ tied: false })
+    expect(measures(score)[0]).toBe('C5/quarter C5/quarter D5/half')
+    expect(message(() => toggleTie(score, { selection: { notes: [c2] } }))).toMatch(/Rien à lier/)
+    expect(message(() => toggleTie(score, { selection: { notes: [d] } }))).toMatch(/Rien à lier/)
+  })
+
+  it('ties the selected notes that follow each other, chord heads of the same pitch only', () => {
+    const score = flute([
+      { chord: ['C5', 'E5'], duration: 'quarter' },
+      { chord: ['C5', 'G5'], duration: 'quarter' },
+      { pitch: 'C5', duration: 'half' },
+    ])
+    const ids = score.staves[0].measures[0].events.map((event) => event.id)
+    toggleTie(score, { selection: { notes: ids } })
+    expect(measures(score)[0]).toBe('C5+E5~/quarter C5+G5~/quarter C5/half')
+    const heads = score.staves[0].measures[0].events.flatMap((event) => (event.kind === 'note' ? event.heads : []))
+    expect(heads.filter((head) => head.tieToNext).map((head) => formatPitch(head.pitch))).toEqual(['C5', 'C5'])
+    expectValid(score)
   })
 })

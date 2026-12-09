@@ -8,12 +8,14 @@ import {
   INSERT_VALUES,
   type InsertWhere,
   type ManualAction,
+  type SelectionInfo,
+  tupletText,
   valueName,
   type WriteMode,
 } from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge'
+export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet'
 
 export interface RadialItem {
   key: string
@@ -30,15 +32,45 @@ export interface RadialItem {
   cycle?: NoteValue
   /** Highlighted (the value used last, or the value of the selection). */
   current?: boolean
+  /** Opens the form of another tuplet ratio, in place of the ring. */
+  form?: 'tuplet'
 }
 
-/** The selection as the duration and nudge sub-menus show it: rests or notes, the value they share, the first value. */
-export interface SelectionDurations {
-  rests: boolean
-  value?: NoteValue
-  dotted?: boolean
-  first?: NoteValue
+/** The selection as the sub-menus show it: rests or notes, the value they share, the first value, tuplet, ties. */
+export type SelectionDurations = SelectionInfo
+
+/** A tuplet ratio: `actual` notes in the time of `normal`. */
+export interface Ratio {
+  actual: number
+  normal: number
 }
+
+/** The ratios of the tuplet sub-menu: the usual ones, then the other ratio used last. */
+export const TUPLET_PRESETS: readonly Ratio[] = [
+  { actual: 3, normal: 2 },
+  { actual: 5, normal: 4 },
+  { actual: 6, normal: 4 },
+  { actual: 7, normal: 4 },
+  { actual: 2, normal: 3 },
+  { actual: 4, normal: 3 },
+]
+
+/** A ratio the engine accepts: whole numbers, 2 to 64 notes in the time of 1 to 64, not equal. */
+export function validRatio(ratio: Ratio): boolean {
+  const { actual, normal } = ratio
+  return (
+    Number.isInteger(actual) &&
+    Number.isInteger(normal) &&
+    actual >= 2 &&
+    actual <= 64 &&
+    normal >= 1 &&
+    normal <= 64 &&
+    actual !== normal
+  )
+}
+
+const sameRatio = (a: Ratio | undefined, b: Ratio | undefined) =>
+  !!a && !!b && a.actual === b.actual && a.normal === b.normal
 
 /** The nudge value when the sub-menu opens: that of the first selected note or rest, else a quarter. */
 export function initialNudgeValue(durations: SelectionDurations | undefined): NoteValue {
@@ -46,7 +78,7 @@ export function initialNudgeValue(durations: SelectionDurations | undefined): No
 }
 
 /** The sub-menus with a choice between insert and overwrite. */
-export type ModeMenu = 'insert' | 'duration' | 'nudge'
+export type ModeMenu = 'insert' | 'duration' | 'nudge' | 'tuplet'
 
 /** The items of a level of the menu, clockwise from the top. The way back is the center of a sub-menu. */
 export function radialItems(
@@ -61,6 +93,7 @@ export function radialItems(
         { key: 'pitch', glyph: 'pitch', title: 'Hauteur : monter ou descendre', open: 'pitch' },
         { key: 'duration', glyph: 'duration', title: 'Durée : changer la valeur', open: 'duration' },
         { key: 'nudge', glyph: 'nudge', title: 'Décaler : plus tôt ou plus tard', open: 'nudge' },
+        { key: 'tuplet', glyph: 'tuplet', title: 'N-olets : triolet, quintolet… ou un autre rapport', open: 'tuplet' },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
         { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
@@ -82,7 +115,39 @@ export function radialItems(
         action: { kind: 'dot', mode },
         current: !!durations.dotted,
       }
-      return [...values, dot, modeItem(prefs, 'duration')]
+      const tie: RadialItem = {
+        key: 'tie',
+        glyph: 'tie',
+        title: durations.tied ? 'Délier' : 'Lier à la note suivante de même hauteur',
+        action: { kind: 'tie' },
+        current: !!durations.tied,
+      }
+      return [...values, dot, tie, modeItem(prefs, 'duration')]
+    }
+    case 'tuplet': {
+      const mode = prefs.modes.tuplet
+      const ratios = [...TUPLET_PRESETS]
+      if (prefs.ratio && !ratios.some((ratio) => sameRatio(ratio, prefs.ratio))) ratios.push(prefs.ratio)
+      const presets = ratios.map(({ actual, normal }): RadialItem => {
+        const preset = TUPLET_PRESETS.some((ratio) => sameRatio(ratio, { actual, normal }))
+        return {
+          key: `tuplet-${actual}-${normal}`,
+          glyph: preset ? `tuplet-${actual}` : `tuplet-${actual}:${normal}`,
+          title: `${tupletText(actual, normal).replace(/^./, (c) => c.toUpperCase())} : ${actual} notes dans le temps de ${normal}`,
+          action: { kind: 'tuplet', actual, normal, mode },
+          current: sameRatio(durations.tuplet, { actual, normal }),
+        }
+      })
+      const other: RadialItem = {
+        key: 'tuplet-other',
+        glyph: 'tuplet-other',
+        title: 'Autre rapport… (par exemple 11 pour 8)',
+        form: 'tuplet',
+      }
+      const remove: RadialItem[] = durations.tuplet
+        ? [{ key: 'untuplet', glyph: 'tuplet-remove', title: 'Retirer le n-olet', action: { kind: 'untuplet', mode } }]
+        : []
+      return [...presets, other, ...remove, modeItem(prefs, 'tuplet')]
     }
     case 'pitch':
       return [
@@ -202,11 +267,18 @@ export interface RadialPrefs {
   value?: NoteValue
   /** Insert or overwrite, for each sub-menu that changes a length. */
   modes: Record<ModeMenu, WriteMode>
+  /** The other tuplet ratio used last (« autre… »), offered next time. */
+  ratio?: Ratio
 }
 
 export const DEFAULT_PREFS: RadialPrefs = {
   where: 'after',
-  modes: { insert: defaultMode('insert'), duration: defaultMode('duration'), nudge: defaultMode('nudge') },
+  modes: {
+    insert: defaultMode('insert'),
+    duration: defaultMode('duration'),
+    nudge: defaultMode('nudge'),
+    tuplet: defaultMode('tuplet'),
+  },
 }
 
 const STORAGE_KEY = 'btm.radial'
@@ -219,10 +291,13 @@ export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
       const saved = raw.modes?.[menu]
       return saved === 'insert' || saved === 'overwrite' ? saved : DEFAULT_PREFS.modes[menu]
     }
+    const ratio =
+      raw.ratio && validRatio(raw.ratio) ? { actual: raw.ratio.actual, normal: raw.ratio.normal } : undefined
     return {
       where: raw.where === 'before' ? 'before' : 'after',
       ...(value(raw.value) ? { value: raw.value } : {}),
-      modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge') },
+      modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge'), tuplet: mode('tuplet') },
+      ...(ratio ? { ratio } : {}),
     }
   } catch {
     return structuredClone(DEFAULT_PREFS)

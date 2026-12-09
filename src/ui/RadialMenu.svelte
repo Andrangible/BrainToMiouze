@@ -11,7 +11,10 @@
     type RadialItem,
     type RadialLevel,
     type RadialPrefs,
+    type Ratio,
     type SelectionDurations,
+    TUPLET_PRESETS,
+    validRatio,
   } from './radial'
 
   interface Props {
@@ -52,6 +55,13 @@
   /** How far a nudge goes: the first selected value each time the sub-menu opens, then cycled by a tap. */
   let nudgeValue = $state<NoteValue>('quarter')
   let menu = $state<HTMLDivElement>()
+  /** The form of another tuplet ratio, open in place of the tuplet ring; its numbers start from the last one. */
+  let form = $state(false)
+  let actual = $state<number | null>(5)
+  let normal = $state<number | null>(4)
+  const ratio = $derived<Ratio>({ actual: Number(actual), normal: Number(normal) })
+  const ratioOk = $derived(actual !== null && normal !== null && validRatio(ratio))
+  let firstField = $state<HTMLInputElement>()
   const rootItems = $derived(radialItems('root', prefs, durations))
   const rootPositions = $derived(ringPositions(rootItems.length))
   const items = $derived(level === 'root' ? [] : radialItems(level, prefs, durations, nudgeValue))
@@ -67,8 +77,17 @@
   })
   const inPage = (point: { x: number; y: number }) => ({ x: point.x + origin.x, y: point.y + origin.y })
 
+  function back(): void {
+    level = 'root'
+    form = false
+  }
+
   function choose(item: RadialItem, index: number): void {
-    if (item.open) {
+    if (item.form) {
+      actual = prefs.ratio?.actual ?? 5
+      normal = prefs.ratio?.normal ?? 4
+      form = true
+    } else if (item.open) {
       parent = { index, glyph: item.glyph, title: item.title }
       if (item.open === 'nudge') nudgeValue = initialNudgeValue(durations)
       level = item.open
@@ -81,6 +100,25 @@
       if (item.action.kind === 'delete') onClose()
     }
   }
+
+  /** The other ratio: written as a tuplet, and offered in the ring next time. */
+  function submitRatio(event: SubmitEvent): void {
+    event.preventDefault()
+    if (!ratioOk || busy) return
+    const { actual, normal } = ratio
+    if (!TUPLET_PRESETS.some((preset) => preset.actual === actual && preset.normal === normal)) {
+      onPrefs({ ...prefs, ratio: { actual, normal } })
+    }
+    onAction({ kind: 'tuplet', actual, normal, mode: prefs.modes.tuplet })
+    form = false
+  }
+
+  $effect(() => {
+    if (form && firstField) {
+      firstField.focus()
+      firstField.select()
+    }
+  })
 
   // A press outside the buttons (the hole and the gaps between them included) closes the ring.
   $effect(() => {
@@ -114,7 +152,7 @@
       title={behind ? 'Fermer le sous-menu' : item.title}
       data-key={item.key}
       style:transform="translate({places[index].x}px, {places[index].y}px)"
-      onclick={() => (behind ? (level = 'root') : choose(item, index))}
+      onclick={() => (behind ? back() : choose(item, index))}
     >
       {@html glyph(item.glyph)}
     </button>
@@ -134,7 +172,45 @@
   <div class="ring" style:left="{inPage(rootCenter).x}px" style:top="{inPage(rootCenter).y}px">
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
-  {#if level !== 'root' && parent}
+  {#if level !== 'root' && parent && form}
+    <form
+      class="ratio"
+      style:left="{inPage(subCenter).x}px"
+      style:top="{inPage(subCenter).y}px"
+      data-testid="tuplet-form"
+      onsubmit={submitRatio}
+    >
+      <div class="fields">
+        <input
+          bind:this={firstField}
+          bind:value={actual}
+          type="number"
+          inputmode="numeric"
+          min="2"
+          max="64"
+          aria-label="Nombre de notes du n-olet"
+        />
+        <span>pour</span>
+        <input
+          bind:value={normal}
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="64"
+          aria-label="Dans le temps de combien de notes"
+        />
+      </div>
+      <p class="hint">
+        {ratioOk
+          ? `${ratio.actual} notes dans le temps de ${ratio.normal}`
+          : 'Deux nombres entiers différents, de 2 à 64 notes'}
+      </p>
+      <div class="actions">
+        <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
+        <button type="submit" class="plain ok" disabled={!ratioOk || busy}>OK</button>
+      </div>
+    </form>
+  {:else if level !== 'root' && parent}
     <div class="ring" style:left="{inPage(subCenter).x}px" style:top="{inPage(subCenter).y}px">
       {@render ring(items, positions, false)}
       <!-- The center of a sub-menu: the button that opened it, which leads back. -->
@@ -145,7 +221,7 @@
         aria-label="Retour"
         title="Retour ({parent.title})"
         data-key="back"
-        onclick={() => (level = 'root')}
+        onclick={back}
       >
         {@html glyph(parent.glyph)}
       </button>
@@ -168,7 +244,7 @@
   }
 
   /* Dark buttons, a little transparent: they stand out on the white score, which shows through. */
-  button {
+  .ring button {
     position: absolute;
     left: calc(var(--size) / -2);
     top: calc(var(--size) / -2);
@@ -191,17 +267,17 @@
     animation: appear 0.12s ease-out;
   }
 
-  button :global(svg) {
+  .ring button :global(svg) {
     display: block;
   }
 
-  button:hover:not(:disabled),
-  button:focus-visible {
+  .ring button:hover:not(:disabled),
+  .ring button:focus-visible {
     background: rgb(58 58 64 / 0.9);
     outline: none;
   }
 
-  button:active:not(:disabled) {
+  .ring button:active:not(:disabled) {
     background: var(--accent);
   }
 
@@ -248,8 +324,77 @@
     color: #ff9a8a;
   }
 
-  button:disabled:not(.behind) {
+  .ring button:disabled:not(.behind) {
     opacity: 0.5;
+    cursor: default;
+  }
+
+  /* The other tuplet ratio: a small dark card where the ring was. */
+  .ratio {
+    position: absolute;
+    z-index: 21;
+    transform: translate(-50%, -50%);
+    background: rgb(38 38 42 / 0.94);
+    color: #fff;
+    border-radius: 14px;
+    box-shadow: 0 2px 12px rgb(0 0 0 / 0.4);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    animation: appear 0.12s ease-out;
+  }
+
+  .fields {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1rem;
+  }
+
+  .fields input {
+    width: 3.4em;
+    font-size: 1.25rem;
+    text-align: center;
+    padding: 6px 4px;
+    border-radius: 8px;
+    border: 1px solid #8fb3ff;
+    background: rgb(255 255 255 / 0.95);
+    color: #111;
+  }
+
+  .hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #cfd6e4;
+    max-width: 14em;
+    text-align: center;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .plain {
+    min-width: 5em;
+    min-height: 40px;
+    border-radius: 20px;
+    border: 1px solid #8fb3ff;
+    background: transparent;
+    color: #fff;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+
+  .plain.ok {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .plain:disabled {
+    opacity: 0.45;
     cursor: default;
   }
 

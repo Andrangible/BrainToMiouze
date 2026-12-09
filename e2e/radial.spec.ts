@@ -262,6 +262,82 @@ test.describe('radial menu with a mouse and a keyboard', () => {
   })
 })
 
+test.describe('tuplets and ties from the radial menu', () => {
+  test('ties and unties; divides a note into a tuplet of any ratio, and removes it', async ({ page }) => {
+    await showTestScore(page)
+    // The flute's G5 is tied over measures 1 and 2: the tie button shows it, and unties.
+    await click(page, firstHead(page))
+    await click(page, firstHead(page))
+    await item(page, 'duration').click()
+    await expect(item(page, 'tie')).toHaveClass(/current/)
+    await item(page, 'tie').click()
+    await expect(items(page).last()).toContainText('Délier')
+    await expect(items(page).last()).toContainText('Délié (Flûte, mesures 1–2)')
+    await expect(item(page, 'tie')).not.toHaveClass(/current/)
+    await item(page, 'tie').click()
+    await expect(items(page).last()).toContainText('Lié (Flûte, mesures 1–2)')
+
+    // Two tied whole notes cannot become a triplet of whole notes: it would cross the barline.
+    await item(page, 'back').click()
+    await item(page, 'tuplet').click()
+    await expect(menu(page)).toHaveAttribute('data-level', 'tuplet')
+    await item(page, 'tuplet-3-2').click()
+    await expect(items(page).last()).toContainText('passerait une barre de mesure')
+    await page.keyboard.press('Escape')
+
+    // A quarter note (E flat of the piano's right hand): a triplet of eighths, the note then two rests.
+    const id = await page
+      .getByTestId('score')
+      .locator('g.note')
+      .nth(3)
+      .evaluate((element) => element.id)
+    const eb = page.getByTestId('score').locator(`g.note[id="${id}"] .notehead`)
+    await click(page, eb)
+    await expect(chip(page)).toContainText('Piano main droite, mesure 1 : Eb4, noire')
+    await click(page, eb)
+    await item(page, 'tuplet').click()
+    await item(page, 'tuplet-3-2').click()
+    await expect(items(page).last()).toContainText(
+      'Triolet 3:2 : la note suivie de silences (Piano main droite, mesure 1)',
+    )
+    await expect(item(page, 'tuplet-3-2')).toHaveClass(/current/)
+    await item(page, 'untuplet').click()
+    await expect(items(page).last()).toContainText('N-olet retiré (Piano main droite, mesure 1)')
+    await expect(item(page, 'untuplet')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(items(page).last()).toContainText('Annulé : « Triolet 3:2 »')
+
+    // Another ratio: 9 in the time of 8, offered in the ring afterwards (and after a reload).
+    // (The note stayed selected: a click opens the menu.)
+    await expect(chip(page)).toContainText('Eb4, noire')
+    await click(page, eb)
+    await item(page, 'tuplet').click()
+    await item(page, 'tuplet-other').click()
+    const form = page.getByTestId('tuplet-form')
+    await expect(page.getByLabel('Nombre de notes du n-olet')).toBeFocused()
+    await page.getByLabel('Nombre de notes du n-olet').fill('4')
+    await page.getByLabel('Dans le temps de combien de notes').fill('4')
+    await expect(form.getByRole('button', { name: 'OK' })).toBeDisabled()
+    await expect(form).toContainText('Deux nombres entiers différents')
+    await page.getByLabel('Nombre de notes du n-olet').fill('9')
+    await page.getByLabel('Dans le temps de combien de notes').fill('8')
+    await expect(form).toContainText('9 notes dans le temps de 8')
+    await page.keyboard.press('Enter')
+    await expect(items(page).last()).toContainText(
+      'N-olet 9:8 : la note suivie de silences (Piano main droite, mesure 1)',
+    )
+    await expect(form).toHaveCount(0)
+    await expect(item(page, 'tuplet-9-8')).toHaveClass(/current/)
+    await page.reload()
+    await page.getByTestId('score').locator('g.note').first().waitFor({ timeout: 30_000 })
+    await click(page, firstHead(page))
+    await click(page, firstHead(page))
+    await item(page, 'tuplet').click()
+    await expect(item(page, 'tuplet-9-8')).toHaveCount(1)
+  })
+})
+
 test('the toolbar and the history stay on screen while the score scrolls', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await showTestScore(page)

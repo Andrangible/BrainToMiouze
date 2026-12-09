@@ -26,6 +26,12 @@ export type GlyphName =
   | 'right'
   | 'mode-insert'
   | 'mode-overwrite'
+  | 'tuplet'
+  | `tuplet-${number}`
+  | `tuplet-${number}:${number}`
+  | 'tuplet-other'
+  | 'tuplet-remove'
+  | 'tie'
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -115,10 +121,36 @@ const OTHERS: Record<string, string> = {
   after: `<rect x="3" y="4.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>${head(18, 12)}`,
 }
 
+/** A tuplet bracket under its number (digits and a colon only, checked by the caller). */
+function tuplet(text: string): string {
+  const size = text.length <= 1 ? 11 : text.length <= 2 ? 10 : text.length <= 4 ? 8 : 6.5
+  return (
+    `<path d="M2.5 19v-4h19v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>` +
+    `<text x="12" y="${12 - (11 - size) / 3}" font-size="${size}" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">${text}</text>`
+  )
+}
+
+Object.assign(OTHERS, {
+  tuplet: tuplet('3'),
+  'tuplet-other': tuplet('x:y'),
+  // The bracket crossed out.
+  'tuplet-remove':
+    tuplet('3') + `<path d="M4 4l16 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`,
+  // Two quarter notes of the same pitch and the tie under them.
+  tie:
+    head(5.5, 12.5) +
+    stem(8.2, 1, 12) +
+    head(16.5, 12.5) +
+    stem(19.2, 1, 12) +
+    `<path d="M4 17c3 3.6 11.5 3.6 14.5 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
+})
+
 /** The SVG of a symbol (fixed markup of this module, never user text). */
 export function glyph(name: GlyphName): string {
   const [kind, value] = name.split(/-(.+)/) as [string, NoteValue]
+  const ratio = kind === 'tuplet' && /^\d{1,2}(:\d{1,2})?$/.test(value) ? tuplet(value) : undefined
   const body =
-    kind === 'note' && value in NOTES ? NOTES[value] : kind === 'rest' && value in RESTS ? RESTS[value] : OTHERS[name]
+    ratio ??
+    (kind === 'note' && value in NOTES ? NOTES[value] : kind === 'rest' && value in RESTS ? RESTS[value] : OTHERS[name])
   return `<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">${body ?? ''}</svg>`
 }
