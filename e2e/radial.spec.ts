@@ -153,12 +153,16 @@ test.describe('radial menu on a touch screen', () => {
     await expect(items(page).last()).toContainText('Décalé d’une noire plus tôt (Flûte')
     expect(await items(page).count()).toBe(count)
 
-    // A button of the faded ring opens its own sub-menu; the center leads back to the root.
-    await item(page, 'pitch').tap()
-    await expect(menu(page)).toHaveAttribute('data-level', 'pitch')
-    await item(page, 'back').tap()
+    // A button of the faded ring only closes the sub-menu, without its action.
+    const entries = await items(page).count()
+    await item(page, 'delete').tap()
     await expect(menu(page)).toHaveAttribute('data-level', 'root')
     await expect(item(page, 'pitch')).not.toHaveClass(/behind/)
+    expect(await items(page).count()).toBe(entries)
+    // The center leads back too.
+    await item(page, 'pitch').tap()
+    await item(page, 'back').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'root')
     // Each sub-menu has its own mode.
     await item(page, 'duration').tap()
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /écraser/)

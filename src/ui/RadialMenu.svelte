@@ -109,12 +109,12 @@
       class:current={item.current}
       class:danger={item.action?.kind === 'delete'}
       class:behind
-      disabled={!!item.action && busy}
-      aria-label={item.title}
-      title={item.title}
+      disabled={!behind && !!item.action && busy}
+      aria-label={behind ? `${item.title} (toucher pour fermer le sous-menu)` : item.title}
+      title={behind ? 'Fermer le sous-menu' : item.title}
       data-key={item.key}
       style:transform="translate({places[index].x}px, {places[index].y}px)"
-      onclick={() => choose(item, index)}
+      onclick={() => (behind ? (level = 'root') : choose(item, index))}
     >
       {@html glyph(item.glyph)}
     </button>
@@ -130,7 +130,7 @@
   bind:this={menu}
   style:--size="{BUTTON_SIZE}px"
 >
-  <!-- The root ring stays, faded, behind a sub-menu: it shows where one is, and its buttons still work. -->
+  <!-- The root ring stays, faded, behind a sub-menu: it shows where one is; a tap on it closes the sub-menu. -->
   <div class="ring" style:left="{inPage(rootCenter).x}px" style:top="{inPage(rootCenter).y}px">
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
