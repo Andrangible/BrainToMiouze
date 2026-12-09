@@ -3,10 +3,10 @@
  * remembers in this browser (insert before or after, the last value inserted).
  */
 import type { NoteValue } from '../engine/model/types'
-import { INSERT_VALUES, type InsertWhere, type ManualAction } from '../session/manual'
+import { INSERT_VALUES, type InsertWhere, type ManualAction, valueName } from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest'
+export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration'
 
 export interface RadialItem {
   key: string
@@ -23,28 +23,21 @@ export interface RadialItem {
   current?: boolean
 }
 
-const NOTE_NAMES: Record<NoteValue, string> = {
-  whole: 'ronde',
-  half: 'blanche',
-  quarter: 'noire',
-  eighth: 'croche',
-  '16th': 'double croche',
-  '32nd': 'triple croche',
-}
-
-const REST_NAMES: Record<NoteValue, string> = {
-  whole: 'pause',
-  half: 'demi-pause',
-  quarter: 'soupir',
-  eighth: 'demi-soupir',
-  '16th': 'quart de soupir',
-  '32nd': 'huitième de soupir',
-}
-
 export const BACK: RadialItem = { key: 'back', glyph: 'back', title: 'Retour' }
 
+/** The selection as the duration sub-menu shows it: rests or notes, and the value they share. */
+export interface SelectionDurations {
+  rests: boolean
+  value?: NoteValue
+  dotted?: boolean
+}
+
 /** The items of a level of the menu, clockwise from the top. */
-export function radialItems(level: RadialLevel, prefs: RadialPrefs): RadialItem[] {
+export function radialItems(
+  level: RadialLevel,
+  prefs: RadialPrefs,
+  durations: SelectionDurations = { rests: false },
+): RadialItem[] {
   switch (level) {
     case 'root':
       return [
@@ -52,7 +45,26 @@ export function radialItems(level: RadialLevel, prefs: RadialPrefs): RadialItem[
         { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
+        { key: 'duration', glyph: 'duration', title: 'Durée : changer la valeur', open: 'duration' },
       ]
+    case 'duration': {
+      const { rests } = durations
+      const values = INSERT_VALUES.map((value): RadialItem => ({
+        key: `duration-${value}`,
+        glyph: `${rests ? 'rest' : 'note'}-${value}`,
+        title: `Durée : ${valueName(value, rests)}`,
+        action: { kind: 'duration', value },
+        current: durations.value === value && !durations.dotted,
+      }))
+      const dot: RadialItem = {
+        key: 'dot',
+        glyph: rests ? 'dotted-rest' : 'dotted-note',
+        title: durations.dotted ? 'Retirer le point' : 'Ajouter le point',
+        action: { kind: 'dot' },
+        current: !!durations.dotted,
+      }
+      return [...values, dot, BACK]
+    }
     case 'pitch':
       return [
         pitchItem('up-semitone', 'up', 'Monter d’un demi-ton (↑)', 'semitone', 1),
@@ -64,12 +76,11 @@ export function radialItems(level: RadialLevel, prefs: RadialPrefs): RadialItem[
     case 'note':
     case 'rest': {
       const rest = level === 'rest'
-      const names = rest ? REST_NAMES : NOTE_NAMES
       const where = prefs.where === 'before' ? 'avant' : 'après'
       const values = INSERT_VALUES.map((value): RadialItem => ({
         key: value,
         glyph: `${rest ? 'rest' : 'note'}-${value}`,
-        title: `Insérer ${rest ? 'un silence' : 'une note'} (${names[value]}) ${where} la sélection`,
+        title: `Insérer ${rest ? 'un silence' : 'une note'} (${valueName(value, rest)}) ${where} la sélection`,
         action: { kind: 'insert', rest, value, where: prefs.where },
         current: prefs.value === value,
       }))

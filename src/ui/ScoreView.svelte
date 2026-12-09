@@ -27,11 +27,9 @@
      */
     fromStroke?: (ids: string[], previous: UISelection | undefined) => UISelection | undefined
     /**
-     * A gesture has just selected (tap, click, drag, stroke): where it ended, in client coordinates,
-     * and the pointer (mouse, touch, pen). The app opens the radial menu there.
+     * The radial menu, on the selection, at this point (client coordinates): a tap or a click on the
+     * selection (the first one only selects), a right click or a long press (which select first).
      */
-    onSelected?: (point: { x: number; y: number }, pointerType: string) => void
-    /** Right click or long press: the radial menu, on the selection (the element under the pointer if it is outside it). */
     onMenu?: (point: { x: number; y: number }) => void
   }
 
@@ -45,7 +43,6 @@
       kind: 'notes',
       ids: [...new Set([...(previous?.kind === 'notes' ? previous.ids : []), ...ids])],
     }),
-    onSelected,
     onMenu,
   }: Props = $props()
 
@@ -436,8 +433,6 @@
     const next = fromStroke(ids, done.additive ? selection : undefined)
     if (!next) return
     selection = next
-    const end = done.points[done.points.length - 1]
-    onSelected?.(end, done.pointerType)
   }
 
   function onpointerover(event: PointerEvent): void {
@@ -451,8 +446,20 @@
     if (event.pointerType === 'pen' && !stroke) penNear = false
   }
 
+  /** The press that closed the radial menu (set by the app before this component sees it). */
+  let closingPress: PointerEvent | undefined
+  /** Its click only closes the menu: it clears the selection, or keeps it when it is on it, and selects nothing. */
+  let closing = false
+
+  /** The press `event`, outside the radial menu, closed it: its tap or click must not select. */
+  export function closeMenuWith(event: PointerEvent): void {
+    closingPress = event
+  }
+
   function onpointerdown(event: PointerEvent): void {
     pointerType = event.pointerType
+    closing = event === closingPress
+    closingPress = undefined
     if (event.pointerType === 'touch') {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
       if (touches.size === 2) {
@@ -467,7 +474,7 @@
       }
       if (touches.size > 1) return
     }
-    if (event.button !== 0) return
+    if (event.button !== 0 || closing) return
     if (startsStroke(event)) {
       drag = undefined
       stroke = {
@@ -533,10 +540,8 @@
       return
     }
     // The click that follows a drag must not replace the dragged range.
-    if (drag?.moved) {
-      setTimeout(() => (drag = undefined))
-      if (selection) onSelected?.({ x: event.clientX, y: event.clientY }, event.pointerType)
-    } else drag = undefined
+    if (drag?.moved) setTimeout(() => (drag = undefined))
+    else drag = undefined
   }
 
   function onpointercancel(event: PointerEvent): void {
@@ -545,6 +550,7 @@
     if (touches.size === 0) pinched = false
     if (stroke?.pointerId === event.pointerId) cancelStroke()
     drag = undefined
+    closing = false
   }
 
   /** Shift+click: the browser would also select the text of the score (staff names). */
@@ -555,14 +561,23 @@
   function onclick(event: MouseEvent): void {
     if (drag?.moved || pinched || stroked) return
     const note = pickNote(event.clientX, event.clientY, event.target)
-    const point = { x: event.clientX, y: event.clientY }
+    const hit = pickMeasure(event.clientX, event.clientY)
+    const onSelection = inSelection(note?.id, hit)
+    if (closing) {
+      closing = false
+      if (!onSelection) selection = undefined
+      return
+    }
+    // A second tap or click on the selection opens its menu; the first one only selects.
+    if (onSelection && !event.shiftKey && onMenu) {
+      onMenu({ x: event.clientX, y: event.clientY })
+      return
+    }
     if (note?.id) {
       const ids = event.shiftKey && selection?.kind === 'notes' ? [...new Set([...selection.ids, note.id])] : [note.id]
       selection = { kind: 'notes', ids }
-      onSelected?.(point, pointerType)
       return
     }
-    const hit = pickMeasure(event.clientX, event.clientY)
     if (!hit) {
       selection = undefined
       return
@@ -579,7 +594,6 @@
     } else {
       selection = { kind: 'range', staffId: hit.staffId, from: hit.number, to: hit.number }
     }
-    onSelected?.(point, pointerType)
   }
 
   /** Whether an element (a note or rest id) or a measure of a staff is in the current selection. */
@@ -595,6 +609,11 @@
 
   /** Right click, or a long press: the menu of the selection, selecting what is under the pointer first. */
   function oncontextmenu(event: MouseEvent): void {
+    if (closing) {
+      // A long press that closed the menu: no browser menu, no new one.
+      event.preventDefault()
+      return
+    }
     if (!onMenu) return
     const note = pickNote(event.clientX, event.clientY, event.target)
     const hit = note ? undefined : pickMeasure(event.clientX, event.clientY)

@@ -18,6 +18,9 @@ export type GlyphName =
   | 'back'
   | 'before'
   | 'after'
+  | 'duration'
+  | 'dotted-note'
+  | 'dotted-rest'
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -84,6 +87,13 @@ const OTHERS: Record<string, string> = {
   // An eraser, tilted.
   erase: `<path d="M14.6 3.6 21 10l-9.5 9.5H7.4L3 15.1zM9.8 8.4l6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 19.5h9" stroke="currentColor" stroke-width="1.9"/>`,
   back: `<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // A note above a double arrow: its length.
+  duration:
+    head(8, 13) +
+    stem(10.7, 1.5, 12.5) +
+    `<path d="M3 20h18M6 17l-3 3 3 3M18 17l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+  'dotted-note': `<g transform="translate(-3 0)">${NOTES.quarter}</g><circle cx="17" cy="17.5" r="2.2"/>`,
+  'dotted-rest': `<g transform="translate(-3 0)">${RESTS.quarter}</g><circle cx="18" cy="12" r="2.2"/>`,
   // The selection as a box, the new event on one side of it.
   before: `${head(6, 12)}<rect x="12" y="4.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>`,
   after: `<rect x="3" y="4.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>${head(18, 12)}`,

@@ -7,7 +7,7 @@ import { validateScore } from '../validate'
 import { addStaff } from './addStaff'
 import type { EngineError } from './errors'
 import { insertNotes, type NoteInput } from './insertNotes'
-import { insertEvent, movePitches } from './manual'
+import { changeDuration, insertEvent, movePitches, selectionDurations } from './manual'
 import { setKeyTime } from './setKeyTime'
 
 function flute(notes: NoteInput[], key: { tonic: string; mode: 'major' | 'minor' } = { tonic: 'C', mode: 'major' }) {
@@ -181,5 +181,129 @@ describe('insertEvent', () => {
       error = caught as EngineError
     }
     expect(error?.message).toMatch(/n-olet décalé passerait une barre/)
+  })
+})
+
+describe('changeDuration', () => {
+  const scale = (): NoteInput[] => ['C5', 'D5', 'E5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const }))
+  const fail = (score: Score, ...args: Parameters<typeof changeDuration>[1][]) => {
+    try {
+      changeDuration(score, args[0])
+    } catch (caught) {
+      return (caught as EngineError).message
+    }
+    return undefined
+  }
+
+  it('lengthens a note over what follows, and shortens it with a rest after', () => {
+    const score = flute(scale())
+    const [c] = noteIds(score, 1)
+    const longer = changeDuration(score, { selection: { notes: [c] }, change: { value: 'half' } })
+    expect(measures(score)[0]).toBe('C5/half E5/quarter F5/quarter')
+    expect(longer).toMatchObject({ selected: [c], overwrote: true, leftRests: false })
+    const shorter = changeDuration(score, { selection: { notes: [c] }, change: { value: 'eighth' } })
+    expect(measures(score)[0]).toBe('C5/eighth r/eighth r/quarter E5/quarter F5/quarter')
+    expect(shorter).toMatchObject({ selected: [c], overwrote: false, leftRests: true })
+    expectValid(score)
+  })
+
+  it('leaves a rest where a note is only partly covered, and runs on past the barline with a tie', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'quarter' },
+      { pitch: 'D5', duration: 'half' },
+      { pitch: 'E5', duration: 'quarter' },
+    ])
+    const [c, , e] = noteIds(score, 1)
+    changeDuration(score, { selection: { notes: [c] }, change: { value: 'half' } })
+    expect(measures(score)[0]).toBe('C5/half r/quarter E5/quarter')
+    changeDuration(score, { selection: { notes: [e] }, change: { value: 'half' } })
+    expect(measures(score)).toEqual(['C5/half r/quarter E5~/quarter', 'E5/quarter r/quarter r/half'])
+    expectValid(score)
+  })
+
+  it('writes selected neighbours one after the other, notes and rests alike', () => {
+    const score = flute(scale())
+    const [c, d, e, f] = noteIds(score, 1)
+    changeDuration(score, { selection: { notes: [d, e] }, change: { value: 'eighth' } })
+    expect(measures(score)[0]).toBe('C5/quarter D5/eighth E5/eighth r/quarter F5/quarter')
+    // A range: everything in it, rests included.
+    changeDuration(score, { selection: { staff: 'flute', measures: { from: 1, to: 1 } }, change: { value: 'eighth' } })
+    expect(measures(score)).toEqual(['C5/eighth D5/eighth E5/eighth r/eighth F5/eighth r/eighth r/quarter'])
+    expect(
+      [c, d, e, f].every((id) =>
+        score.staves[0].measures[0].events.some((event) => event.kind === 'note' && event.heads[0].id === id),
+      ),
+    ).toBe(true)
+    expectValid(score)
+  })
+
+  it('changes a tied note as a whole, and keeps its first part selected', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'half' },
+      { pitch: 'G5', duration: 'half', tie: true },
+      { pitch: 'G5', duration: 'half' },
+      { pitch: 'A5', duration: 'half' },
+    ])
+    const g = noteIds(score, 1)[1]
+    const tail = noteIds(score, 2)[0]
+    expect(selectionDurations(score, { notes: [tail] }).durations).toEqual([{ value: 'whole', dots: 0 }])
+    const result = changeDuration(score, { selection: { notes: [tail] }, change: { value: 'quarter' } })
+    expect(measures(score)).toEqual(['C5/half G5/quarter r/quarter', 'r/half A5/half'])
+    expect(result.selected).toEqual([g])
+    expectValid(score)
+  })
+
+  it('adds a dot, then removes it', () => {
+    const score = flute(scale())
+    const [c, , e] = noteIds(score, 1)
+    const added = changeDuration(score, { selection: { notes: [c] }, change: { dot: true } })
+    expect(added.dotted).toBe(true)
+    expect(measures(score)[0]).toBe('C5/quarter. r/eighth E5/quarter F5/quarter')
+    // Mixed: every one gets a dot.
+    changeDuration(score, { selection: { notes: [c, e] }, change: { dot: true } })
+    expect(measures(score)[0]).toBe('C5/quarter. r/eighth E5/quarter. r/eighth')
+    const removed = changeDuration(score, { selection: { notes: [c, e] }, change: { dot: true } })
+    expect(removed.dotted).toBe(false)
+    expect(measures(score)[0]).toBe('C5/quarter r/eighth r/eighth E5/quarter r/eighth r/eighth')
+    expectValid(score)
+  })
+
+  it('changes a whole tuplet, and explains in French when it would cut one', () => {
+    const triplet = { actual: 3, normal: 2 }
+    const score = flute([
+      { pitch: 'C5', duration: 'eighth', tuplet: triplet },
+      { pitch: 'D5', duration: 'eighth', tuplet: triplet },
+      { pitch: 'E5', duration: 'eighth', tuplet: triplet },
+      { pitch: 'G5', duration: 'quarter' },
+      { pitch: 'C5', duration: 'eighth', tuplet: triplet },
+      { pitch: 'D5', duration: 'eighth', tuplet: triplet },
+      { pitch: 'E5', duration: 'eighth', tuplet: triplet },
+    ])
+    const [c, d, e, g] = noteIds(score, 1)
+    expect(fail(score, { selection: { notes: [d] }, change: { value: 'quarter' } })).toMatch(/n-olet serait coupé/)
+    expect(fail(score, { selection: { notes: [g] }, change: { dot: true } })).toMatch(/n-olet serait coupé/)
+    changeDuration(score, { selection: { notes: [c, d, e] }, change: { value: 'eighth' } })
+    expect(measures(score)[0]).toBe('C5/eighth D5/eighth E5/eighth r/eighth C5/eighth D5/eighth E5/eighth r/quarter')
+    expectValid(score)
+  })
+
+  it('changes rests too', () => {
+    const score = flute([
+      { pitch: 'C5', duration: 'quarter' },
+      { rest: true, duration: 'quarter' },
+      { pitch: 'E5', duration: 'quarter' },
+      { pitch: 'F5', duration: 'quarter' },
+    ])
+    const rest = score.staves[0].measures[0].events[1].id
+    expect(selectionDurations(score, { notes: [rest] }).rests).toBe(true)
+    changeDuration(score, { selection: { notes: [rest] }, change: { value: 'half' } })
+    expect(measures(score)[0]).toBe('C5/quarter r/half F5/quarter')
+    // A measure of rests only stays one whole-measure rest.
+    insertNotes(score, { staff: 'flute', measure: 2, notes: [{ rest: true, duration: 'whole' }] })
+    const whole = score.staves[0].measures[1].events[0].id
+    expect(selectionDurations(score, { notes: [whole] }).durations).toEqual([{ value: 'whole', dots: 0 }])
+    changeDuration(score, { selection: { notes: [whole] }, change: { value: 'quarter' } })
+    expect(measures(score)[1]).toBe('R')
+    expectValid(score)
   })
 })

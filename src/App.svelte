@@ -60,7 +60,7 @@
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
   import RadialMenu from './ui/RadialMenu.svelte'
   import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
-  import { type ManualAction, runManualCommand } from './session/manual'
+  import { type ManualAction, runManualCommand, selectionDurationInfo } from './session/manual'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
@@ -98,6 +98,7 @@
   let selection = $state<UISelection | undefined>()
   /** The radial menu of the selection, where it opened (client coordinates); a new object reopens it. */
   let radial = $state<{ x: number; y: number } | undefined>()
+  let scoreView = $state<ReturnType<typeof ScoreView>>()
   let radialPrefs = $state<RadialPrefs>(loadRadialPrefs())
   /** Heights of the toolbar and of the command bar, which stay on screen while the score scrolls. */
   let topHeight = $state(0)
@@ -514,9 +515,16 @@
     if (entry?.status === 'failed') showNotice(entry.summary, true)
   }
 
-  /** Opens the menu after a selection by touch or pen; a mouse opens it with a right click. */
-  function selected(point: { x: number; y: number }, pointerType: string): void {
-    radial = pointerType === 'mouse' ? undefined : point
+  /**
+   * A press outside the buttons of the radial menu closes it. On the score, it does not select: its
+   * tap clears the selection (or keeps it, when on it). On the bars and the history, it does what it does.
+   */
+  function radialOutside(event: PointerEvent): void {
+    radial = undefined
+    const target = event.target instanceof Element ? event.target : undefined
+    if (event.button === 0 && target?.closest('.score-area') && !target.closest('button')) {
+      scoreView?.closeMenuWith(event)
+    }
   }
 
   // The menu goes with its selection, and waits while the agent works.
@@ -870,13 +878,13 @@
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
         <ScoreView
+          bind:this={scoreView}
           {musicXml}
           bind:selection
           highlightIds={session.lastChangedIds}
           {measureIds}
           {staffIds}
           fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}
-          onSelected={selected}
           onMenu={(point) => (radial = point)}
         />
       {:else}
@@ -961,10 +969,12 @@
       y={radial.y}
       busy={!!pending}
       prefs={radialPrefs}
+      durations={selectionDurationInfo(score, selection)}
       margins={{ top: topHeight, bottom: bottomHeight }}
       onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
       onAction={manualCommand}
       onClose={() => (radial = undefined)}
+      onOutside={radialOutside}
     />
   {/key}
 {/if}

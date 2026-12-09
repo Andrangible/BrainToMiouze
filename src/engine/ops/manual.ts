@@ -3,7 +3,8 @@
  * the model. Unlike the tools' errors, read by the model in English, their errors are read by the
  * person, in French.
  */
-import { eventLength, measureLength } from '../model/duration'
+import { dottedLength, eventLength, measureLength, NOTE_VALUES } from '../model/duration'
+import { restValuesToFill } from '../measure'
 import { add, compare, type Fraction, isZero, sub, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import { chromaticNeighbor, midiNumber, samePitch, spellMidi, transposeOctaves } from '../model/pitch'
@@ -255,5 +256,268 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
     changedIds: changed,
     warnings,
     summary: `Inserted a ${params.rest ? 'rest' : 'note'} (${params.value}) ${params.where} the selection`,
+  }
+}
+
+/** Two events of a staff tied together (some head of `a` tied to the same pitch in `b`). */
+const tiedTo = (a: Event, b: Event): boolean =>
+  a.kind === 'note' && a.heads.some((head) => head.tieToNext && !!headOf(b, head.pitch))
+
+/**
+ * A note or rest as the person sees it: one event, or the events of a tie chain (they sound as one
+ * note), as a range of indexes into the staff's events.
+ */
+interface Unit {
+  first: number
+  last: number
+  /** The selected heads (single heads of chords), on the first event of the unit. */
+  heads?: Pitch[]
+}
+
+function unitAt(flat: Placed[], index: number): Unit {
+  let first = index
+  while (first > 0 && tiedTo(flat[first - 1].event, flat[first].event)) first -= 1
+  let last = index
+  while (last < flat.length - 1 && tiedTo(flat[last].event, flat[last + 1].event)) last += 1
+  return { first, last }
+}
+
+/** The selected units of a staff, in order, once each. */
+function selectedUnits(flat: Placed[], selected: SelectedEvent[]): Unit[] {
+  const units = new Map<number, Unit>()
+  for (const entry of selected) {
+    const index = flat.findIndex((placed) => placed.event === entry.event)
+    if (index < 0) continue
+    const unit = unitAt(flat, index)
+    const known = units.get(unit.first)
+    // Single heads of a chord stay single; a whole event selected makes it the whole chord.
+    const heads = entry.head ? [...(known ? (known.heads ?? []) : []), entry.head.pitch] : undefined
+    units.set(unit.first, { ...unit, heads: known && !known.heads ? undefined : heads })
+  }
+  return [...units.values()].sort((a, b) => a.first - b.first)
+}
+
+/** Sounding length of a unit, a whole-measure rest filling its measure. */
+function unitLength(score: Score, flat: Placed[], unit: Unit): Fraction {
+  let total = ZERO
+  for (let i = unit.first; i <= unit.last; i++) {
+    total = add(total, lengthIn(flat[i].event, measureLength(score.measures[flat[i].measure].time)))
+  }
+  return total
+}
+
+export interface Duration {
+  value: NoteValue
+  dots: number
+}
+
+/** The value of a unit: the single value (dotted or not) of its length, else that of its first event. */
+function unitDuration(score: Score, flat: Placed[], unit: Unit): Duration {
+  const length = unitLength(score, flat, unit)
+  for (const value of NOTE_VALUES) {
+    for (const dots of [0, 1, 2]) {
+      if (compare(dottedLength(value, dots), length) === 0) return { value, dots }
+    }
+  }
+  const { value, dots } = flat[unit.first].event
+  return { value, dots }
+}
+
+/** The durations of the selected notes and rests (a tied note once), and whether they are all rests. */
+export function selectionDurations(score: Score, input: SelectionInput): { durations: Duration[]; rests: boolean } {
+  const selection = resolveSelection(score, input)
+  const durations: Duration[] = []
+  for (const staff of selection.staves) {
+    const flat = placedEvents(score, staff)
+    for (const unit of selectedUnits(flat, ofStaff(selection.events, staff))) {
+      durations.push(unitDuration(score, flat, unit))
+    }
+  }
+  return { durations, rests: selection.events.every((entry) => entry.event.kind === 'rest') }
+}
+
+/** Measure index and offset `length` after a position, across barlines. */
+function advance(
+  score: Score,
+  measure: number,
+  offset: Fraction,
+  length: Fraction,
+): { measure: number; offset: Fraction } {
+  let remaining = length
+  let local = offset
+  let index = measure
+  for (;;) {
+    const room = sub(measureLength(score.measures[index].time), local)
+    if (compare(remaining, room) <= 0) return { measure: index, offset: add(local, remaining) }
+    remaining = sub(remaining, room)
+    index += 1
+    local = ZERO
+  }
+}
+
+/** Rests from one position to a later one, measure by measure. */
+function restsBetween(
+  score: Score,
+  from: { measure: number; offset: Fraction },
+  to: { measure: number; offset: Fraction },
+): Event[] {
+  const rests: Event[] = []
+  for (let index = from.measure; index <= to.measure; index++) {
+    const start = index === from.measure ? from.offset : ZERO
+    const end = index === to.measure ? to.offset : measureLength(score.measures[index].time)
+    for (const value of restValuesToFill(start, end))
+      rests.push({ kind: 'rest', id: newId(score, 'e'), value, dots: 0 })
+  }
+  return rests
+}
+
+export interface ChangeDurationParams {
+  selection: SelectionInput
+  /** A new value for each selected note and rest, or a dot added to each (removed when all have one). */
+  change: { value: NoteValue } | { dot: true }
+}
+
+export interface ChangeDurationResult extends OpResult {
+  /** The ids to keep selected: the selected heads or rests, on the first part of a tied note. */
+  selected: string[]
+  /** The new durations, one per note or rest. */
+  durations: Duration[]
+  /** Something after the selection was overwritten (longer), or rests were left after it (shorter). */
+  overwrote: boolean
+  leftRests: boolean
+  /** For a dot: added (true) or removed (false). */
+  dotted?: boolean
+}
+
+/** A unit as written again with its new duration: the first event, not tied, outside any tuplet. */
+function rewritten(event: Event, duration: Duration): Event {
+  if (event.kind === 'rest') return { kind: 'rest', id: event.id, ...duration }
+  const copy = structuredClone(event)
+  copy.value = duration.value
+  copy.dots = duration.dots
+  delete copy.tuplet
+  copy.heads.forEach((head) => (head.tieToNext = false))
+  return copy
+}
+
+/**
+ * Changes the duration of the selected notes and rests. A tied note is one note. Selected notes and
+ * rests that follow each other are written again one after the other from where the first started:
+ * longer, they overwrite what follows (a note partly covered leaves a rest); shorter, rests fill the
+ * rest of their former place. A tuplet changes only as a whole.
+ */
+export function changeDuration(score: Score, params: ChangeDurationParams): ChangeDurationResult {
+  const selection = resolveSelection(score, params.selection)
+  const selected: string[] = []
+  const durations: Duration[] = []
+  const changed: string[] = []
+  const warnings: string[] = []
+  let overwrote = false
+  let leftRests = false
+
+  // The dot: added to every unit, unless all have one already.
+  let dotted: boolean | undefined
+  if ('dot' in params.change) {
+    const current = selectionDurations(score, params.selection).durations
+    dotted = !current.every((duration) => duration.dots > 0)
+  }
+
+  for (const staff of selection.staves) {
+    const initial = placedEvents(score, staff)
+    // Units by the ids of their events: a unit overwritten by an earlier one is dropped.
+    let queue = selectedUnits(initial, ofStaff(selection.events, staff)).map((unit) => ({
+      ids: initial.slice(unit.first, unit.last + 1).map((placed) => placed.event.id),
+      heads: unit.heads,
+    }))
+    while (queue.length > 0) {
+      const flat = placedEvents(score, staff)
+      const indexOf = (id: string) => flat.findIndex((placed) => placed.event.id === id)
+      const alive = (ids: string[]) => ids.every((id) => indexOf(id) >= 0)
+      while (queue.length > 0 && !alive(queue[0].ids)) queue.shift()
+      if (queue.length === 0) break
+      // A run: units that follow each other with nothing in between.
+      const run = [queue.shift()!]
+      while (
+        queue.length > 0 &&
+        alive(queue[0].ids) &&
+        indexOf(queue[0].ids[0]) === indexOf(run.at(-1)!.ids.at(-1)!) + 1
+      ) {
+        run.push(queue.shift()!)
+      }
+      const first = indexOf(run[0].ids[0])
+      const last = indexOf(run.at(-1)!.ids.at(-1)!)
+      const oldLength = unitLength(score, flat, { first, last })
+
+      const written: Event[] = []
+      for (const unit of run) {
+        const range = { first: indexOf(unit.ids[0]), last: indexOf(unit.ids.at(-1)!) }
+        const current = unitDuration(score, flat, range)
+        const duration: Duration =
+          'value' in params.change
+            ? { value: params.change.value, dots: 0 }
+            : { value: current.value, dots: dotted ? Math.max(current.dots, 1) : 0 }
+        const event = rewritten(flat[range.first].event, duration)
+        written.push(event)
+        durations.push(duration)
+        if (event.kind === 'rest') selected.push(event.id)
+        else {
+          const heads = unit.heads?.flatMap((pitch) => headOf(event, pitch) ?? []) ?? []
+          selected.push(...(heads.length > 0 ? heads : event.heads).map((head) => head.id))
+        }
+      }
+      const newLength = written.reduce((total, event) => add(total, eventLength(event)), ZERO)
+      const start = { measure: flat[first].measure, offset: flat[first].start }
+      const fill: Event[] = []
+      if (compare(newLength, oldLength) < 0) {
+        leftRests = true
+        const end = advance(score, start.measure, start.offset, newLength)
+        const oldEnd = advance(score, start.measure, start.offset, oldLength)
+        try {
+          fill.push(...restsBetween(score, end, oldEnd))
+        } catch {
+          throw new EngineError(
+            `Durée impossible à changer sur ${staff.name}, mesure ${start.measure + 1} : la place laissée ne se remplit pas de silences simples.`,
+          )
+        }
+      } else if (compare(newLength, oldLength) > 0) {
+        // Notes under the new end are overwritten (rests only make room).
+        let covered = ZERO
+        const excess = sub(newLength, oldLength)
+        for (let i = last + 1; i < flat.length && compare(covered, excess) < 0; i++) {
+          if (flat[i].event.kind === 'note') overwrote = true
+          covered = add(covered, lengthIn(flat[i].event, measureLength(score.measures[flat[i].measure].time)))
+        }
+      }
+
+      let placed: Event[]
+      try {
+        placed = writeEvents(score, staff, start.measure, start.offset, [...written, ...fill]).placed
+      } catch (error) {
+        if (error instanceof EngineError && /tuplet/i.test(error.message)) {
+          throw new EngineError(
+            `Durée impossible à changer sur ${staff.name}, mesure ${start.measure + 1} : un n-olet serait coupé. ` +
+              'Sélectionnez tout le n-olet, ou choisissez une valeur qui s’arrête avant lui.',
+          )
+        }
+        if (error instanceof EngineError) {
+          throw new EngineError(`Durée impossible à changer sur ${staff.name} : ${error.message}`)
+        }
+        throw error
+      }
+      const parts = placed.filter((event) => !fill.includes(event))
+      changed.push(...changedIdsOf(parts))
+      warnings.push(...rangeWarnings(staff, parts))
+    }
+  }
+  if (durations.length === 0) throw new EngineError('Rien de sélectionné dont changer la durée.')
+  return {
+    selected,
+    durations,
+    overwrote,
+    leftRests,
+    ...(dotted === undefined ? {} : { dotted }),
+    changedIds: changed,
+    warnings,
+    summary: `Changed the duration of ${durations.length} note(s) or rest(s)`,
   }
 }

@@ -162,4 +162,34 @@ describe('manual commands', () => {
     ])
     expect(parseProject(serializeProject(back, 'p')).session.entries[0].pitchRun?.semitones).toBe(0)
   })
+
+  it('changes durations, as one step, with the selection kept', () => {
+    let state = start()
+    const [g] = headIds(state.score, 0)
+    const notes: UISelection = { kind: 'notes', ids: [g] }
+    let outcome = runManualCommand(state, { kind: 'duration', value: 'half' }, notes)
+    state = outcome.state
+    expect(state.entries.at(-1)).toMatchObject({
+      command: 'Durée : blanche',
+      status: 'done',
+      summary: 'Durée : blanche (Flûte, mesure 1) ; ce qui suivait est écrasé',
+    })
+    expect(outcome.selection).toEqual(notes)
+    outcome = runManualCommand(state, { kind: 'dot' }, notes)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Ajouter le point',
+      summary: 'Point ajouté (Flûte, mesure 1) ; ce qui suivait est écrasé',
+    })
+    expect(outcome.state.undoStack).toHaveLength(2)
+    state = undo(undo(outcome.state))
+    expect(state.score).toEqual(start().score)
+
+    // Rests are named as rests; a shorter value leaves rests.
+    const rest = headIds(state.score, 1).at(-1)!
+    const shorter = runManualCommand(state, { kind: 'duration', value: 'quarter' }, { kind: 'notes', ids: [rest] })
+    expect(shorter.state.entries.at(-1)).toMatchObject({
+      command: 'Durée : soupir',
+      summary: 'Durée : soupir (Violoncelles, mesure 1) ; des silences complètent la place',
+    })
+  })
 })

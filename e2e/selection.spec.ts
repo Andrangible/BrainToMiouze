@@ -116,8 +116,14 @@ test('dragging down across staves selects their measures; Shift+click extends wi
   await expect(staffGroup(page, 2, RIGHT_HAND)).toHaveClass(/selected-range/)
   await expect(staffGroup(page, 2, VIOLAS)).not.toHaveClass(/selected-range/)
 
-  // Click on the flute's measure 2, then Shift+click on the left hand's measure 3 (both whole notes).
+  // A click inside the range opens its menu: to select less, clear the selection first.
   const flute2 = (await staffGroup(page, 2, FLUTE).boundingBox())!
+  await page.mouse.click(flute2.x + flute2.width - 12, flute2.y + flute2.height / 2)
+  await expect(page.getByTestId('radial-menu').locator('button').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await chip(page).getByRole('button').click()
+
+  // Click on the flute's measure 2, then Shift+click on the left hand's measure 3 (both whole notes).
   await page.mouse.click(flute2.x + flute2.width - 12, flute2.y + flute2.height / 2)
   await expect(chip(page)).toContainText('Sélection : Flûte, mesure 2')
   const left = (await staffGroup(page, 3, LEFT_HAND).boundingBox())!
@@ -165,7 +171,11 @@ test('a pen draws a lasso around notes, without a mode to switch on', async ({ p
   await expect(chip(page)).toContainText('Sélection : Violoncelles, mesure 3 : 5 notes')
   // The pen over the score: it draws instead of scrolling.
   await expect(score).toHaveCSS('touch-action', 'none')
-  // A pen tap still selects one note.
+  // A pen tap on the selection opens its menu; once cleared, a pen tap selects one note.
+  await penStroke(page, [centres[0]])
+  await expect(page.getByTestId('radial-menu').locator('button').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await chip(page).getByRole('button').click()
   await penStroke(page, [centres[0]])
   await expect(chip(page)).toContainText(/Sélection : n\d+ \(Violoncelles, mesure 3 : C3, double croche\)/)
 })

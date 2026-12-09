@@ -5,7 +5,7 @@
  */
 import { EngineError, type OpResult } from '../engine/ops/errors'
 import { deleteSelection } from '../engine/ops/delete'
-import { insertEvent, movePitches } from '../engine/ops/manual'
+import { changeDuration, insertEvent, movePitches, selectionDurations } from '../engine/ops/manual'
 import type { SelectionInput } from '../engine/ops/selection'
 import type { NoteValue, Score } from '../engine/model/types'
 import { locate } from '../engine/query'
@@ -19,6 +19,8 @@ export type ManualAction =
   | { kind: 'pitch'; by: 'semitone' | 'octave'; direction: 1 | -1 }
   | { kind: 'delete' }
   | { kind: 'insert'; rest: boolean; value: NoteValue; where: InsertWhere }
+  | { kind: 'duration'; value: NoteValue }
+  | { kind: 'dot' }
 
 /** Note values offered by the menu, longest first. */
 export const INSERT_VALUES: readonly NoteValue[] = ['whole', 'half', 'quarter', 'eighth', '16th']
@@ -83,8 +85,8 @@ const stepOf = (action: Extract<ManualAction, { kind: 'pitch' }>) => ({
   octaves: action.by === 'octave' ? action.direction : 0,
 })
 
-/** French name of the command, as shown in the history. */
-export function manualLabel(action: ManualAction): string {
+/** French name of the command, as shown in the history (`rests`: the selection has only rests). */
+export function manualLabel(action: ManualAction, rests = false): string {
   switch (action.kind) {
     case 'pitch': {
       const { semitones, octaves } = stepOf(action)
@@ -94,8 +96,14 @@ export function manualLabel(action: ManualAction): string {
       return 'Effacer la sélection'
     case 'insert':
       return `Insérer ${withArticle(action.value, action.rest)} ${action.where === 'before' ? 'avant' : 'après'}`
+    case 'duration':
+      return `Durée : ${valueName(action.value, rests)}`
+    case 'dot':
+      return 'Ajouter ou retirer le point'
   }
 }
+
+const capitalized = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`
 
 /** The selection as the engine reads it: one input for notes, one per staff for a range. */
 function selectionInputs(score: Score, selection: UISelection): SelectionInput[] {
@@ -125,13 +133,49 @@ function whereText(score: Score, ids: string[]): string {
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
 
 interface Applied {
+  /** The name of the command, when the result tells it better (a dot added or removed). */
+  command?: string
   results: OpResult[]
   /** Selection after the command: the inserted notes, the rests left by an erase, or the same. */
   selection?: UISelection
   summary: string
 }
 
-function apply(score: Score, action: ManualAction, selection: UISelection, inputs: SelectionInput[]): Applied {
+/** What the duration sub-menu shows of the selection: rests or notes, and the value they all share. */
+export function selectionDurationInfo(
+  score: Score,
+  selection: UISelection,
+): { rests: boolean; value?: NoteValue; dotted?: boolean } {
+  const inputs = selectionInputs(score, selection)
+  try {
+    const durations = inputs.flatMap((input) => selectionDurations(score, input).durations)
+    const [first] = durations
+    const shared = first && durations.every((d) => d.value === first.value && d.dots === first.dots)
+    return {
+      rests: onlyRests(score, inputs),
+      ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
+    }
+  } catch {
+    return { rests: false }
+  }
+}
+
+/** Whether the selection has only rests (the names of the values are then those of rests). */
+function onlyRests(score: Score, inputs: SelectionInput[]): boolean {
+  try {
+    return inputs.length > 0 && inputs.every((input) => selectionDurations(score, input).rests)
+  } catch {
+    return false
+  }
+}
+
+function apply(
+  score: Score,
+  action: ManualAction,
+  selection: UISelection,
+  inputs: SelectionInput[],
+  rests: boolean,
+): Applied {
   switch (action.kind) {
     case 'pitch': {
       const results = inputs.map((selection) => movePitches(score, { selection, ...action }))
@@ -157,14 +201,39 @@ function apply(score: Score, action: ManualAction, selection: UISelection, input
       const inserted = results.flatMap((result) => result.inserted)
       const pitches = results.flatMap((result) => result.pitches).map(frenchPitch)
       const what = action.rest
-        ? `${valueName(action.value, true)[0].toUpperCase()}${valueName(action.value, true).slice(1)} inséré`
-        : `${valueName(action.value, false)[0].toUpperCase()}${valueName(action.value, false).slice(1)} ${pitches.join(', ')} insérée`
+        ? `${capitalized(valueName(action.value, true))} inséré`
+        : `${capitalized(valueName(action.value, false))} ${pitches.join(', ')} insérée`
       return {
         results,
         selection: { kind: 'notes', ids: inserted },
         summary:
           `${what} ${action.where === 'before' ? 'avant' : 'après'} (${whereText(score, inserted)}) ; ` +
           'la suite est décalée jusqu’au silence suivant',
+      }
+    }
+    case 'duration':
+    case 'dot': {
+      const results = inputs.map((input) =>
+        changeDuration(score, {
+          selection: input,
+          change: action.kind === 'dot' ? { dot: true } : { value: action.value },
+        }),
+      )
+      const selected = results.flatMap((result) => result.selected)
+      const where = whereText(score, selected)
+      const dotted = results.some((result) => result.dotted)
+      const what =
+        action.kind === 'dot' ? (dotted ? 'Point ajouté' : 'Point retiré') : `Durée : ${valueName(action.value, rests)}`
+      const after = [
+        results.some((result) => result.overwrote) ? 'ce qui suivait est écrasé' : '',
+        results.some((result) => result.leftRests) ? 'des silences complètent la place' : '',
+      ].filter(Boolean)
+      return {
+        command:
+          action.kind === 'dot' ? (dotted ? 'Ajouter le point' : 'Retirer le point') : manualLabel(action, rests),
+        results,
+        selection: selection.kind === 'range' ? selection : { kind: 'notes', ids: selected },
+        summary: `${what}${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
       }
     }
   }
@@ -181,7 +250,9 @@ export interface ManualOutcome {
  * and adds a failed entry with the reason, in French.
  */
 export function runManualCommand(state: SessionState, action: ManualAction, selection: UISelection): ManualOutcome {
-  const command = manualLabel(action)
+  const inputs = selectionInputs(state.score, selection)
+  const rests = onlyRests(state.score, inputs)
+  const command = manualLabel(action, rests)
   const selectionText = describeSelection(state.score, selection)
   const fail = (summary: string): ManualOutcome => {
     const pushed = pushEntry(state, {
@@ -197,13 +268,12 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
     })
     return { state: { ...state, entries: pushed.entries, nextEntryId: pushed.nextEntryId }, selection }
   }
-  const inputs = selectionInputs(state.score, selection)
   if (inputs.length === 0 || !selectionLabel(state.score, selection)) return fail('La sélection n’existe plus.')
 
   const score = structuredClone(state.score)
   let applied: Applied
   try {
-    applied = apply(score, action, selection, inputs)
+    applied = apply(score, action, selection, inputs, rests)
   } catch (error) {
     if (error instanceof EngineError) return fail(error.message)
     return fail(`Erreur interne du moteur : ${error instanceof Error ? error.message : String(error)}`)
@@ -271,7 +341,7 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
   }
 
   const pushed = pushEntry(state, {
-    command,
+    command: applied.command ?? command,
     kind: 'manual',
     status: 'done',
     summary: applied.summary,

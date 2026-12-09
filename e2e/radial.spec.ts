@@ -37,10 +37,13 @@ const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 test.describe('radial menu on a touch screen', () => {
   test.use(pixel)
 
-  test('a tap opens it on the note; pitch, insert and erase without the model, each undoable', async ({ page }) => {
+  test('a second tap opens it on the note; pitch, insert, duration and erase without the model', async ({ page }) => {
     await showTestScore(page)
+    // The first tap only selects; a tap on the selection opens the menu.
     await tap(page, firstHead(page))
     await expect(chip(page)).toContainText('Flûte, mesure 1 : G5, ronde')
+    await expect(menu(page)).toHaveCount(0)
+    await tap(page, firstHead(page))
     await expect(menu(page).locator('button').first()).toBeVisible()
     await expect(menu(page)).toHaveAttribute('data-level', 'root')
 
@@ -73,6 +76,20 @@ test.describe('radial menu on a touch screen', () => {
     await expect(item(page, 'where')).toHaveAttribute('aria-label', /avant/)
     await item(page, 'back').tap()
 
+    // Duration: the current value is marked; longer overwrites what follows; the dot is added.
+    await item(page, 'duration').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'duration')
+    await expect(item(page, 'duration-quarter')).toHaveClass(/current/)
+    await item(page, 'duration-half').tap()
+    await expect(items(page).last()).toContainText('Durée : blanche (Flûte, mesure 3)')
+    await expect(chip(page)).toContainText('G5, blanche')
+    await expect(item(page, 'duration-half')).toHaveClass(/current/)
+    await item(page, 'dot').tap()
+    await expect(items(page).last()).toContainText('Point ajouté (Flûte, mesure 3)')
+    await expect(item(page, 'dot')).toHaveClass(/current/)
+    await expect(item(page, 'dot')).toHaveAttribute('aria-label', 'Retirer le point')
+    await item(page, 'back').tap()
+
     // Erase: the menu closes, the note becomes a rest.
     await item(page, 'delete').tap()
     await expect(menu(page)).toHaveCount(0)
@@ -81,26 +98,42 @@ test.describe('radial menu on a touch screen', () => {
     await page.reload()
     await page.getByTestId('score').locator('g.note').first().waitFor({ timeout: 30_000 })
     await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
     await item(page, 'rest').tap()
     await expect(item(page, 'where')).toHaveAttribute('aria-label', /avant/)
   })
 
-  test('a tap outside closes it; a failure is explained', async ({ page }) => {
+  test('a tap elsewhere on the score closes it and clears the selection; a failure is explained', async ({ page }) => {
     await showTestScore(page)
     // A whole-measure rest: nothing to move.
     const rest = page.getByTestId('score').locator('g.mRest, g.rest').first()
+    await tap(page, rest)
     await tap(page, rest)
     await expect(menu(page).locator('button').first()).toBeVisible()
     await item(page, 'pitch').tap()
     await item(page, 'up-semitone').tap()
     await expect(items(page).last()).toContainText('aucune note')
+
+    // The bars work as usual: the menu closes, the selection stays.
     await page.getByRole('textbox').first().tap()
+    await expect(menu(page)).toHaveCount(0)
+    await expect(chip(page)).toHaveCount(1)
+
+    // Elsewhere on the score: the menu closes, nothing is selected.
+    await tap(page, rest)
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    await tap(page, firstHead(page))
+    await expect(menu(page)).toHaveCount(0)
+    await expect(chip(page)).toHaveCount(0)
+    // The next tap selects again.
+    await tap(page, firstHead(page))
+    await expect(chip(page)).toContainText('G5, ronde')
     await expect(menu(page)).toHaveCount(0)
   })
 })
 
 test.describe('radial menu with a mouse and a keyboard', () => {
-  test('a click selects without the menu, a right click opens it; arrows and Delete work alone', async ({ page }) => {
+  test('a click selects, a second click or a right click opens it; arrows and Delete work alone', async ({ page }) => {
     await showTestScore(page)
     await click(page, firstHead(page))
     await expect(chip(page)).toContainText('G5, ronde')
@@ -118,6 +151,9 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await expect(menu(page).locator('button').first()).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(menu(page)).toHaveCount(0)
+    await click(page, firstHead(page))
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    await page.keyboard.press('Escape')
 
     // Arrows in the command bar stay with the text.
     await page.getByRole('textbox').first().click()

@@ -9,27 +9,44 @@
     type RadialItem,
     type RadialLevel,
     type RadialPrefs,
+    type SelectionDurations,
   } from './radial'
 
   interface Props {
-    /** Where the menu opens, in client coordinates (the end of the gesture that selected). */
+    /** Where the menu opens, in client coordinates (the tap on the selection, the right click). */
     x: number
     y: number
     /** The agent is working: the commands wait. */
     busy?: boolean
     prefs: RadialPrefs
+    /** The selected notes or rests, for the duration sub-menu. */
+    durations?: SelectionDurations
     /** Heights of the bars at the top and the bottom of the screen: the ring stays between them. */
     margins?: { top: number; bottom: number }
     onPrefs: (prefs: RadialPrefs) => void
     onAction: (action: ManualAction) => void
+    /** Escape, or the selection erased. */
     onClose: () => void
+    /** A press outside the buttons: the menu closes, and the press does not select (see App). */
+    onOutside: (event: PointerEvent) => void
   }
 
-  let { x, y, busy = false, prefs, margins = { top: 0, bottom: 0 }, onPrefs, onAction, onClose }: Props = $props()
+  let {
+    x,
+    y,
+    busy = false,
+    prefs,
+    durations,
+    margins = { top: 0, bottom: 0 },
+    onPrefs,
+    onAction,
+    onClose,
+    onOutside,
+  }: Props = $props()
 
   let level = $state<RadialLevel>('root')
   let menu = $state<HTMLDivElement>()
-  const items = $derived(radialItems(level, prefs))
+  const items = $derived(radialItems(level, prefs, durations))
   const positions = $derived(ringPositions(items.length))
   // The ring stays where it opened in the page, so that it scrolls with the score.
   const origin = { x: scrollX, y: scrollY }
@@ -49,15 +66,15 @@
     else if (item.action && !busy) {
       if (item.action.kind === 'insert') onPrefs({ ...prefs, value: item.action.value })
       onAction(item.action)
-      // Erasing ends the work on the selection; moving a pitch or inserting goes on from the same place.
+      // Erasing ends the work on the selection; a pitch, a duration or an insertion goes on from there.
       if (item.action.kind === 'delete') onClose()
     }
   }
 
-  // A press outside the ring closes it (a tap on the score then selects again, and reopens it).
+  // A press outside the buttons (the hole and the gaps between them included) closes the ring.
   $effect(() => {
     const outside = (event: PointerEvent) => {
-      if (menu && !menu.contains(event.target as Node)) onClose()
+      if (menu && !menu.contains(event.target as Node)) onOutside(event)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
