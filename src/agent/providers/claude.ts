@@ -114,11 +114,15 @@ export function schemaComplexity(schema: unknown): { optional: number; unions: n
 
 /**
  * Which tools are sent with `strict: true`. The tools come in order of importance; each one is strict
- * while the totals stay within STRICT_LIMITS, otherwise it relies on the agent's Zod validation.
+ * while the totals stay within STRICT_LIMITS, otherwise it relies on the agent's Zod validation. A tool
+ * marked `notStrict` never is. The API also limits the size of the grammar compiled from the strict
+ * schemas ("The compiled grammar is too large"), which these counts do not predict: `drop` takes the
+ * last ones of the strict tools out of strict mode, after such a refusal.
  */
-export function strictTools(tools: readonly ProviderRequest['tools'][number][]): boolean[] {
+export function strictTools(tools: readonly ProviderRequest['tools'][number][], drop = 0): boolean[] {
   const total = { optional: 0, unions: 0, tools: 0 }
-  return tools.map((tool) => {
+  const strict = tools.map((tool) => {
+    if (tool.notStrict) return false
     const { optional, unions } = schemaComplexity(tool.inputSchema)
     const fits =
       total.tools + 1 <= STRICT_LIMITS.tools &&
@@ -131,7 +135,23 @@ export function strictTools(tools: readonly ProviderRequest['tools'][number][]):
     }
     return fits
   })
+  for (let index = strict.length - 1, left = drop; index >= 0 && left > 0; index--) {
+    if (strict[index]) {
+      strict[index] = false
+      left--
+    }
+  }
+  return strict
 }
+
+/**
+ * Strict tools taken out after a grammar refusal, by list of tools: kept for the page's life, so that
+ * only the first request pays for the refusal.
+ */
+const grammarDrops = new Map<string, number>()
+
+const isGrammarRefusal = (error: unknown) =>
+  error instanceof Anthropic.BadRequestError && /grammar is too large/i.test(error.message)
 
 /** Server-side refusal fallback exists for Opus, Sonnet and Fable, not for Haiku. */
 export function hasServerFallback(model: string): boolean {
@@ -164,35 +184,49 @@ export class ClaudeProvider implements LLMProvider {
   }
 
   async send(request: ProviderRequest, signal?: AbortSignal): Promise<ProviderResponse> {
-    let response: Anthropic.Beta.Messages.BetaMessage
-    const strict = strictTools(request.tools)
-    try {
-      response = await this.client.beta.messages.create(
-        {
-          model: this.model,
-          max_tokens: 16000,
-          // On a policy refusal, the API retries on the model's default fallback. Haiku has none.
-          ...(hasServerFallback(this.model)
-            ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
-            : {}),
-          output_config: { effort: this.effort },
-          // Two cache breakpoints: tools and system prompt, the same for every request; and the end of
-          // the messages, so that the next request of the command reads the conversation from cache.
-          cache_control: { type: 'ephemeral' },
-          system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
-          tools: request.tools.map((tool, index) => ({
-            name: tool.name,
-            description: tool.description,
-            input_schema: tool.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
-            ...(strict[index] ? { strict: true } : {}),
-          })),
-          messages: toClaudeMessages(request.messages),
-        },
-        { signal },
-      )
-    } catch (error) {
-      throw toProviderError(error)
+    const key = request.tools.map((tool) => tool.name).join(',')
+    for (;;) {
+      const drop = grammarDrops.get(key) ?? 0
+      const strict = strictTools(request.tools, drop)
+      try {
+        return await this.request(request, strict, signal)
+      } catch (error) {
+        // Too large a strict grammar: one strict tool less, and again (the score is not changed yet).
+        if (!isGrammarRefusal(error) || !strict.some(Boolean)) throw toProviderError(error)
+        grammarDrops.set(key, drop + 1)
+        console.warn(`Claude: strict grammar too large, ${drop + 1} strict tool(s) left out`)
+      }
     }
+  }
+
+  private async request(
+    request: ProviderRequest,
+    strict: boolean[],
+    signal: AbortSignal | undefined,
+  ): Promise<ProviderResponse> {
+    const response = await this.client.beta.messages.create(
+      {
+        model: this.model,
+        max_tokens: 16000,
+        // On a policy refusal, the API retries on the model's default fallback. Haiku has none.
+        ...(hasServerFallback(this.model)
+          ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+          : {}),
+        output_config: { effort: this.effort },
+        // Two cache breakpoints: tools and system prompt, the same for every request; and the end of
+        // the messages, so that the next request of the command reads the conversation from cache.
+        cache_control: { type: 'ephemeral' },
+        system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
+        tools: request.tools.map((tool, index) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
+          ...(strict[index] ? { strict: true } : {}),
+        })),
+        messages: toClaudeMessages(request.messages),
+      },
+      { signal },
+    )
 
     let text = ''
     const toolCalls: ProviderResponse['toolCalls'] = []

@@ -7,14 +7,19 @@ import { EngineError, type OpResult } from '../engine/ops/errors'
 import { deleteSelection } from '../engine/ops/delete'
 import {
   changeDuration,
+  changeVoice,
+  type ChangeVoiceResult,
   insertEvent,
   makeTuplet,
+  mergeStems,
   movePitches,
   nudge,
   removeTuplet,
   selectionDurations,
   selectionTied,
   selectionTuplet,
+  selectionVoices,
+  splitStems,
   type TimeEffects,
   toggleTie,
   tupletName,
@@ -44,6 +49,12 @@ export type ManualAction =
   | { kind: 'tuplet'; actual: number; normal: number; mode?: WriteMode }
   | { kind: 'untuplet'; mode?: WriteMode }
   | { kind: 'tie' }
+  /** Moves the selected notes (or single heads of chords) to voice 1 to 4. */
+  | { kind: 'voice'; voice: number }
+  /** Splits chords: the lower notes go to the next voice. */
+  | { kind: 'split' }
+  /** Merges notes of the same value at the same place in several voices into chords. */
+  | { kind: 'merge' }
 
 /** The commands that change lengths, with an insert or overwrite mode. */
 type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet'
@@ -194,6 +205,12 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return `Retirer le n-olet${modeSuffix(action)}`
     case 'tie':
       return 'Lier ou délier'
+    case 'voice':
+      return `Passer en voix ${action.voice}`
+    case 'split':
+      return 'Séparer les hampes'
+    case 'merge':
+      return 'Fusionner les hampes'
   }
 }
 
@@ -248,6 +265,8 @@ export interface SelectionInfo {
   tuplet?: { actual: number; normal: number }
   /** Tied already (the tie button unties), or not; absent: nothing to tie. */
   tied?: boolean
+  /** The voices (1-based) of the selected notes. */
+  voices?: number[]
 }
 
 /**
@@ -262,12 +281,14 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
     const shared = first && durations.every((d) => d.value === first.value && d.dots === first.dots)
     const tuplet = inputs.map((input) => selectionTuplet(score, input)).find(Boolean)
     const ties = inputs.map((input) => selectionTied(score, input)).filter((tied) => tied !== undefined)
+    const voices = [...new Set(inputs.flatMap((input) => selectionVoices(score, input)))].sort()
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
       ...(first ? { first: first.value } : {}),
       ...(tuplet ? { tuplet } : {}),
       ...(ties.length > 0 ? { tied: ties.every(Boolean) } : {}),
+      ...(voices.length > 0 ? { voices } : {}),
     }
   } catch {
     return { rests: false }
@@ -434,6 +455,43 @@ function apply(
         results,
         selection,
         summary: `${done ? 'Lié' : 'Délié'}${where ? ` (${where})` : ''}`,
+      }
+    }
+    case 'voice':
+    case 'split':
+    case 'merge': {
+      const run = (input: SelectionInput): ChangeVoiceResult =>
+        action.kind === 'voice'
+          ? changeVoice(score, { selection: input, voice: action.voice })
+          : action.kind === 'split'
+            ? splitStems(score, { selection: input })
+            : mergeStems(score, { selection: input })
+      // A range: each staff on its own, and those with nothing to do are left out (one at least must change).
+      const results: ChangeVoiceResult[] = []
+      let failure: unknown
+      for (const input of inputs) {
+        try {
+          results.push(run(input))
+        } catch (error) {
+          if (inputs.length === 1 || !(error instanceof EngineError)) throw error
+          failure ??= error
+        }
+      }
+      if (results.length === 0) throw failure
+      const moved = results.flatMap((result) => result.moved)
+      const where = whereText(score, moved)
+      const count = plural(moved.length, 'note')
+      const merged = results.some((result) => result.merged)
+      const what =
+        action.kind === 'voice'
+          ? `${capitalized(count)} en voix ${action.voice}${merged ? ', en accords avec les notes déjà là' : ''}`
+          : action.kind === 'split'
+            ? `Hampes séparées : ${count} en voix suivante`
+            : `Hampes fusionnées : ${count} en accords`
+      return {
+        results,
+        selection: selection.kind === 'notes' ? { kind: 'notes', ids: moved } : selection,
+        summary: `${what}${where ? ` (${where})` : ''}`,
       }
     }
   }

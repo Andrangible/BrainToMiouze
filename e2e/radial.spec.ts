@@ -1,4 +1,6 @@
 import { devices, expect, type Locator, test, type Page } from '@playwright/test'
+import { buildTestScore } from '../src/engine/fixtures/testScore'
+import { voiceEvents } from '../src/engine/voices'
 import { openTestScore } from './helpers'
 
 // The test score is in C minor; its flute starts with a G5 whole note (measure 1).
@@ -259,6 +261,35 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await click(page, firstHead(page))
     await page.keyboard.press('Delete')
     await expect(items(page).last()).toContainText('Effacer la sélection')
+  })
+})
+
+test.describe('voices from the radial menu', () => {
+  test('moves a note of the second voice to another voice, by the menu and by Ctrl+Alt+digit', async ({ page }) => {
+    await showTestScore(page)
+    // The test score: an inner voice in the right hand of the piano, measures 3–4 (G4 on beat 2 of measure 3).
+    const right = buildTestScore().staves.find((staff) => staff.name === 'Piano main droite')!
+    const inner = voiceEvents(right.measures[2], 1)![1]
+    const g4 = page.locator(`[id="${inner.kind === 'note' ? inner.heads[0].id : inner.id}"] .notehead`)
+    await click(page, g4)
+    await expect(chip(page)).toContainText('Piano main droite, mesure 3, voix 2 : G4, noire')
+    await click(page, g4)
+    await item(page, 'voice').click()
+    await expect(menu(page)).toHaveAttribute('data-level', 'voice')
+    await expect(item(page, 'voice-2')).toHaveClass(/current/)
+    await item(page, 'voice-3').click()
+    await expect(items(page).last()).toContainText('Passer en voix 3')
+    await expect(items(page).last()).toContainText('1 note en voix 3 (Piano main droite, mesure 3)')
+    await expect(chip(page)).toContainText('voix 3 : G4, noire')
+    await expect(item(page, 'voice-3')).toHaveClass(/current/)
+    // Voice 1 has a quarter note there too (D5): the G4 joins it as a chord.
+    await item(page, 'voice-1').click()
+    await expect(items(page).last()).toContainText('1 note en voix 1, en accords avec les notes déjà là')
+    await expect(chip(page)).toContainText('mesure 3 : G4, noire')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Alt+2')
+    await expect(items(page).last()).toContainText('1 note en voix 2 (Piano main droite, mesure 3)')
+    await expect(chip(page)).toContainText('voix 2 : G4, noire')
   })
 })
 

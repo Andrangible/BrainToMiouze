@@ -10,6 +10,8 @@ export interface ToolSpec {
   name: string
   description: string
   inputSchema: JsonSchema
+  /** Never sent in strict mode (Claude): left out to keep the strict grammar small enough. */
+  notStrict?: boolean
 }
 
 export interface ToolCall {

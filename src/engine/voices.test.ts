@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DOMParser } from '@xmldom/xmldom'
 import { describe, expect, it } from 'vitest'
-import { addInstrument, addStaff, createScore, note, rest, writeMeasure } from './build'
+import { addInstrument, addStaff, createScore, note, rest, triplet, writeMeasure } from './build'
 import { toMusicXml } from './export/musicxml'
 import { fromMusicXml, type XmlDocument } from './import/musicxml'
 import { frac } from './model/fraction'
@@ -14,7 +14,7 @@ import { addArticulation } from './ops/addArticulation'
 import { addDynamic } from './ops/addDynamic'
 import { deleteSelection } from './ops/delete'
 import { double } from './ops/double'
-import { changeDuration, insertEvent, movePitches, toggleTie } from './ops/manual'
+import { changeDuration, changeVoice, insertEvent, mergeStems, movePitches, splitStems, toggleTie } from './ops/manual'
 import { setKeyTime } from './ops/setKeyTime'
 import { writeEvents } from './ops/timeline'
 import { transpose } from './ops/transpose'
@@ -217,5 +217,76 @@ describe('several voices per staff', () => {
       encoding: 'utf8',
     })
     expect(result.status).toBe(0)
+  })
+
+  it('moves notes to another voice, where it has rests', () => {
+    const { score, right } = piano()
+    const melody = ids(voiceEvents(right.measures[1], 0))
+    const result = changeVoice(score, { selection: { notes: melody }, voice: 3 })
+    // Measure 2: voice 1 left with a whole-measure rest, the C5 in voice 3, voice 2 as it was.
+    expect(voice(right, 1)[1]).toBe('R')
+    expect(voice(right, 2)[1]).toBe('A4/half G4/half')
+    expect(voice(right, 3)[1]).toBe('C5/whole')
+    expect(result.moved).toEqual(melody)
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('refuses a voice that has other notes at that place, and moves a tie chain whole', () => {
+    const { score, right } = piano()
+    const [, g4, a4] = voiceEvents(right.measures[0], 1)!
+    // G4 on beat 2: voice 1 holds E5 there, a half note from beat 1.
+    expect(() => changeVoice(score, { selection: { notes: ids([g4]) }, voice: 1 })).toThrow(
+      'Impossible de passer ces notes dans la voix 1 (Piano main droite, mesure 1) : elle a déjà des notes',
+    )
+    // The A4 tied into measure 2 goes to voice 3 with the note it is tied to.
+    changeVoice(score, { selection: { notes: ids([a4]) }, voice: 3 })
+    expect(voice(right, 3).slice(0, 2)).toEqual(['r/half A4~/half', 'A4/half r/half'])
+    expect(voice(right, 2).slice(0, 2)).toEqual(['r/quarter G4/quarter r/half', 'r/half G4/half'])
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('splits the stems of a chord and merges them back', () => {
+    const { score, viola } = piano()
+    writeMeasure(score, viola, 3, [note(['C4', 'E4', 'G4'], 'half'), note(['D4', 'F4'], 'half')])
+    const [first, second] = voiceEvents(viola.measures[2], 0)!
+    splitStems(score, { selection: { notes: ids([first]) } })
+    expect(voice(viola, 1)[2]).toBe('G4/half D4+F4/half')
+    expect(voice(viola, 2)[2]).toBe('C4+E4/half r/half')
+    // One head of a chord: that head goes, to the voice chosen.
+    const f4 = second.kind === 'note' ? second.heads[1] : undefined
+    changeVoice(score, { selection: { notes: [f4!.id] }, voice: 2 })
+    expect(voice(viola, 1)[2]).toBe('G4/half D4/half')
+    expect(voice(viola, 2)[2]).toBe('C4+E4/half F4/half')
+    // Merging from voice 1 takes in the notes of the other voices with the same values.
+    const result = mergeStems(score, { selection: { staff: viola.id, measures: { from: 3, to: 3 } } })
+    expect(result.merged).toBe(true)
+    expect(voice(viola, 1)[2]).toBe('C4+E4+G4/half D4+F4/half')
+    expect(viola.measures[2].extraVoices).toBeUndefined()
+    expect(validateScore(score)).toEqual([])
+    expect(() => mergeStems(score, { selection: { notes: ids([first]) } })).toThrow('Rien à fusionner')
+    expect(() => splitStems(score, { selection: { notes: [voiceEvents(viola.measures[1], 0)![0].id] } })).toThrow()
+  })
+
+  it('takes the whole tuplet along, its other notes as rests', () => {
+    const { score, viola } = piano()
+    writeMeasure(score, viola, 3, [
+      triplet([note('C4', 'quarter'), note('D4', 'quarter'), note('E4', 'quarter')]),
+      note('F4', 'half'),
+    ])
+    const [, d4] = voiceEvents(viola.measures[2], 0)!
+    changeVoice(score, { selection: { notes: ids([d4]) }, voice: 2 })
+    expect(voice(viola, 1)[2]).toBe('C4/quarter r/quarter E4/quarter F4/half')
+    expect(voice(viola, 2)[2]).toBe('r/quarter D4/quarter r/quarter r/half')
+    expect(
+      voiceEvents(viola.measures[2], 1)!
+        .slice(0, 3)
+        .every((event) => event.tuplet?.actual === 3),
+    ).toBe(true)
+    expect(validateScore(score)).toEqual([])
+    // Back to voice 1: the rest there takes the note again, and voice 2 disappears.
+    changeVoice(score, { selection: { notes: ids([d4]) }, voice: 1 })
+    expect(voice(viola, 1)[2]).toBe('C4/quarter D4/quarter E4/quarter F4/half')
+    expect(viola.measures[2].extraVoices).toBeUndefined()
+    expect(validateScore(score)).toEqual([])
   })
 })

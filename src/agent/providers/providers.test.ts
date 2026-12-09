@@ -350,9 +350,63 @@ describe('Claude adapter', () => {
     expect(chosen.reduce((sum, c) => sum + c.optional, 0)).toBeLessThanOrEqual(STRICT_LIMITS.optional)
     expect(chosen.reduce((sum, c) => sum + c.unions, 0)).toBeLessThanOrEqual(STRICT_LIMITS.unions)
     expect(chosen.length).toBeLessThanOrEqual(STRICT_LIMITS.tools)
-    // The writing tools of the corpus's first commands come first, so they are strict.
+    // The writing tools of the corpus's first commands come first, so they are strict. insert_pattern
+    // never is: with it, the strict grammar was too large for the API (measured on 9 Dec. 2026).
     const names = request.tools.filter((_, index) => strict[index]).map((tool) => tool.name)
-    expect(names).toEqual(expect.arrayContaining(['add_staff', 'set_key_time', 'insert_notes', 'insert_pattern']))
+    expect(names).toEqual([
+      'add_staff',
+      'set_key_time',
+      'insert_notes',
+      'transpose',
+      'double',
+      'get_score_view',
+      'ask_user',
+      'record_audio',
+    ])
+    // After a grammar refusal, the last strict tools are left out one by one.
+    const fewer = strictTools(request.tools, 2)
+    expect(request.tools.filter((_, index) => fewer[index]).map((tool) => tool.name)).toEqual(names.slice(0, -2))
+  })
+
+  it('leaves one strict tool out and tries again when the strict grammar is too large', async () => {
+    const answer = {
+      id: 'msg_3',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-haiku-5-5',
+      content: [{ type: 'text', text: 'Fait.' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }
+    const refusal = {
+      type: 'error',
+      error: {
+        type: 'invalid_request_error',
+        message: 'The compiled grammar is too large, which would cause performance issues.',
+      },
+    }
+    const tools = [
+      ...request.tools,
+      {
+        name: 'grammar_test',
+        description: 'x',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      },
+    ]
+    const { fn, captured } = fakeFetch([
+      [400, refusal],
+      [200, answer],
+      [200, answer],
+    ])
+    const provider = new ClaudeProvider({ apiKey: 'sk-test', model: 'claude-haiku-5-5', fetch: fn })
+    const strictCount = (index: number) =>
+      (captured[index].body?.tools as { strict?: boolean }[]).filter((tool) => tool.strict).length
+    expect((await provider.send({ ...request, tools })).text).toBe('Fait.')
+    expect(strictCount(1)).toBe(strictCount(0) - 1)
+    // Remembered: the next request does not ask again with the larger grammar.
+    await provider.send({ ...request, tools })
+    expect(captured).toHaveLength(3)
+    expect(strictCount(2)).toBe(strictCount(1))
   })
 
   it('sends no fallback to Haiku, which has none', async () => {

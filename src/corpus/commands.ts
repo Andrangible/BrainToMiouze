@@ -9,6 +9,7 @@ import { midiNumber } from '../engine/model/pitch'
 import type { Event, NoteEvent, Score, Staff } from '../engine/model/types'
 import { onsets } from '../engine/measure'
 import { voiceEvents } from '../engine/voices'
+import type { ReferenceAnswer } from '../agent/providers/scripted'
 import type { SessionEntry, UISelection } from '../session/session'
 
 export interface CheckContext {
@@ -35,7 +36,7 @@ export interface CorpusCommand {
   /** Selection made in the app before typing the command. */
   selection?: (score: Score) => UISelection | undefined
   /** Reference answer for scripted runs (undo and redo need none: the app handles them). */
-  reference?: { toolCalls: { name: string; input: unknown }[]; summary: string }
+  reference?: ReferenceAnswer
   /** Returns the problems found (empty when the command succeeded). */
   check?: (context: CheckContext) => string[]
 }
@@ -74,6 +75,22 @@ const pianoHands = (score: Score): { right: Staff; left: Staff } | undefined => 
 /** Events of the given 1-based measures of a staff, as rhythm and pitch, for "unchanged" checks. */
 const measuresSignature = (staff: Staff | undefined, measures: number[]) =>
   signature(measures.flatMap((m) => staff?.measures[m - 1]?.events ?? [])).join(' ')
+
+/** Voice `voice` (1-based) of the given measures, as rhythm and pitch. */
+const voiceSignature = (staff: Staff | undefined, measures: number[], voice: number) =>
+  signature(measures.flatMap((m) => (staff ? (voiceEvents(staff.measures[m - 1], voice - 1) ?? []) : []))).join(' ')
+
+/**
+ * The note-head ids of a voice (1-based) of a staff in a measure, read in the score view with ids
+ * (get_score_view), as a model does: the staff is found by name, the voices are split at "&".
+ */
+export function voiceIdsInView(view: string, staffName: string, measure: number, voice: number): string[] {
+  const staffId = view.match(new RegExp(`^\\s+(\\S+) "${staffName}"`, 'm'))?.[1]
+  const line = view.split('\n').find((text) => text.startsWith(`${staffId} `))
+  const bar = line?.split(' | ').find((part) => part.replace(`${staffId} `, '').startsWith(`m${measure}:`))
+  const part = bar?.split(' & ')[voice - 1] ?? ''
+  return [...part.matchAll(/#(n\d+)/g)].map((match) => match[1])
+}
 
 const ALTERNATIVE =
   /trémolo|tremolo|autre lecture|ou bien|alternative|plutôt|sinon|si vous (préférez|vouliez|voulez)|interpr/i
@@ -756,6 +773,100 @@ export const CORPUS: CorpusCommand[] = [
       if (measuresSignature(hands.right, [1]) !== measuresSignature(pianoHands(previous)?.right, [1]))
         problems.push('the melody (voice 1) changed')
       if (hands.right.measures.slice(1).some((m) => m.extraVoices)) problems.push('voice 2 goes past measure 1')
+      return problems
+    },
+  },
+  {
+    id: '23',
+    command: 'main gauche mesures 1 et 2 une basse do2 tenue sous les accords',
+    expected: 'Voix 2 de la main gauche : do2 en rondes liées, m. 1–2, sous les accords inchangés',
+    milestone: 6,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'main gauche',
+            measure: 1,
+            voice: 2,
+            notes: [
+              { pitch: 'C2', duration: 'whole', tie: true },
+              { pitch: 'C2', duration: 'whole' },
+            ],
+          },
+        },
+      ],
+      summary: 'Basse do2 tenue en deuxième voix à la main gauche, mesures 1 et 2, sous les accords.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      const bass = voiceSignature(hands.left, [1, 2], 2)
+      if (bass !== '36/whole0 36/whole0')
+        problems.push(`voice 2 of the left hand, measures 1–2, is "${bass}", expected C2 C2 in whole notes`)
+      if (measuresSignature(hands.left, [1, 2]) !== measuresSignature(pianoHands(previous)?.left, [1, 2]))
+        problems.push('the chords (voice 1) changed')
+      return problems
+    },
+  },
+  {
+    id: '24',
+    command: 'la basse de la main gauche descend d’un ton',
+    expected: 'Basse de la main gauche (voix 2) en si♭1, m. 1–2 ; accords inchangés',
+    milestone: 6,
+    reference: {
+      toolCalls: [{ name: 'get_score_view', input: { from: 1, to: 2 } }],
+      then: (view) => [
+        {
+          name: 'transpose',
+          input: {
+            selection: {
+              notes: [
+                ...voiceIdsInView(view, 'Piano main gauche', 1, 2),
+                ...voiceIdsInView(view, 'Piano main gauche', 2, 2),
+              ],
+            },
+            interval: '-2M',
+          },
+        },
+      ],
+      summary: 'La basse de la main gauche descend d’un ton : si bémol 1, mesures 1 et 2.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      const bass = voiceSignature(hands.left, [1, 2], 2)
+      if (bass !== '34/whole0 34/whole0')
+        problems.push(`voice 2 of the left hand, measures 1–2, is "${bass}", expected Bb1 Bb1`)
+      if (measuresSignature(hands.left, [1, 2]) !== measuresSignature(pianoHands(previous)?.left, [1, 2]))
+        problems.push('the chords (voice 1) changed')
+      return problems
+    },
+  },
+  {
+    id: '25',
+    command: 'efface la voix du bas de la main droite',
+    expected: 'Plus de voix 2 à la main droite ; mélodie et main gauche inchangées',
+    milestone: 6,
+    reference: {
+      toolCalls: [{ name: 'get_score_view', input: { from: 1, to: 1 } }],
+      then: (view) => [
+        { name: 'delete', input: { selection: { notes: voiceIdsInView(view, 'Piano main droite', 1, 2) } } },
+      ],
+      summary: 'Voix du bas de la main droite effacée, mesure 1.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      const before = pianoHands(previous)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      if (hands.right.measures.some((m) => m.extraVoices)) problems.push('the right hand still has a second voice')
+      if (measuresSignature(hands.right, [1]) !== measuresSignature(before?.right, [1]))
+        problems.push('the melody changed')
+      if (voiceSignature(hands.left, [1, 2], 2) !== voiceSignature(before?.left, [1, 2], 2))
+        problems.push('the bass of the left hand changed')
       return problems
     },
   },

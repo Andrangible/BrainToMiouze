@@ -46,7 +46,8 @@ export function resolveSelection(score: Score, selection: SelectionInput = {}): 
     const events: SelectedEvent[] = []
     const seen = new Set<string>()
     for (const id of selection.notes) {
-      const location = locate(score, id)
+      // The score view writes "C4#n274": accept the id copied with its pitch or its "#".
+      const location = locate(score, id.slice(id.lastIndexOf('#') + 1))
       if (!location) throw new EngineError(`Unknown note id "${id}": use ids from the score view or the selection`)
       if (seen.has(location.event.id)) continue
       seen.add(location.event.id)

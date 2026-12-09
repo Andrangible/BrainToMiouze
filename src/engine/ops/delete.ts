@@ -18,7 +18,7 @@ export interface DeleteParams {
 }
 
 /** A measure made only of plain rests becomes a whole-measure rest. */
-function collapse(score: Score, events: Event[]): Event[] {
+export function collapseRests(score: Score, events: Event[]): Event[] {
   return events.every((event) => event.kind === 'rest' && !event.tuplet) ? [fullMeasureRest(score)] : events
 }
 
@@ -54,7 +54,7 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
     for (const { staff, measure } of selection.events) {
       const staffMeasure = staff.measures[measure]
       measureVoices(staffMeasure).forEach((events, voice) =>
-        setVoiceEvents(staffMeasure, voice, collapse(score, events)),
+        setVoiceEvents(staffMeasure, voice, collapseRests(score, events)),
       )
       trimVoices(staffMeasure)
     }

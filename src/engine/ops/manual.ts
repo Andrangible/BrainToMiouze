@@ -14,7 +14,8 @@ import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
 import { type ResolvedSelection, resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
 import { ensureMeasureCount, lengthIn, writeEvents } from './timeline'
-import { MAX_VOICES, voiceChain, voiceEvents } from '../voices'
+import { MAX_VOICES, measureVoices, setVoiceEvents, trimVoices, voiceChain, voiceEvents } from '../voices'
+import { collapseRests } from './delete'
 
 /** An event of a staff with its measure index and its offset in the measure. */
 interface Placed {
@@ -1087,4 +1088,315 @@ function valueWords(duration: Duration): string {
     '32nd': 'triples croches',
   }
   return `${names[duration.value]}${duration.dots > 0 ? ' pointées' : ''}`
+}
+
+const fullRest = (event: Event) => event.kind === 'rest' && !!event.fullMeasure
+
+/** Same place and same written length (value, dots, tuplet ratio): notes that can share a stem. */
+function aligned(a: Placed, b: Placed): boolean {
+  const ratio = (placed: Placed) => `${placed.event.tuplet?.actual ?? 1}:${placed.event.tuplet?.normal ?? 1}`
+  return (
+    a.measure === b.measure &&
+    equals(a.start, b.start) &&
+    a.event.value === b.event.value &&
+    a.event.dots === b.event.dots &&
+    fullRest(a.event) === fullRest(b.event) &&
+    ratio(a) === ratio(b)
+  )
+}
+
+/** The voice (0-based) of a measure that holds `placed`, or undefined for a measure without the voice. */
+function holder(staff: Staff, placed: Placed, voice: number): Event[] | undefined {
+  const events = voiceEvents(staff.measures[placed.measure], voice)
+  return events?.includes(placed.event) ? events : undefined
+}
+
+const byPitch = (a: NoteHead, b: NoteHead) => midiNumber(a.pitch) - midiNumber(b.pitch)
+
+/**
+ * Moves note heads of one voice of a staff to another voice, at the same place: `picks` gives, for
+ * each event, the heads that move (all of them: the whole note). A note tied to others moves with
+ * them; a note inside a tuplet takes the whole tuplet along, its other notes as rests. Where the
+ * other voice has notes of the same values at the same places, the heads join them as chords
+ * (`merged`); where it has rests, they are replaced; anything else is refused.
+ */
+function moveHeads(
+  score: Score,
+  staff: Staff,
+  voice: number,
+  picks: Map<Event, NoteHead[]>,
+  target: number,
+  options: { mergeOnly?: boolean } = {},
+): { moved: string[]; merged: boolean } {
+  const lane = { staff, voice }
+  const to = { staff, voice: target }
+  const flat = placedEvents(score, lane)
+  // The heads that move, by index into the voice, tie chains included.
+  const moving = new Map<number, Set<NoteHead>>()
+  for (const [event, heads] of picks) {
+    const index = flat.findIndex((placed) => placed.event === event)
+    if (index < 0) continue
+    for (const head of heads) {
+      for (const link of tieChain(flat, index, head)) {
+        const at = flat.indexOf(link.placed)
+        moving.set(at, (moving.get(at) ?? new Set()).add(link.head))
+      }
+    }
+  }
+  // Runs of consecutive events to write in the other voice: a tuplet goes whole.
+  const covered = new Set<number>()
+  for (const index of moving.keys()) {
+    const tuplet = flat[index].event.tuplet
+    if (!tuplet) covered.add(index)
+    else flat.forEach((placed, i) => placed.event.tuplet?.id === tuplet.id && covered.add(i))
+  }
+  const sorted = [...covered].sort((a, b) => a - b)
+  const runs: number[][] = []
+  for (const index of sorted) {
+    const run = runs.at(-1)
+    if (run && run.at(-1) === index - 1) run.push(index)
+    else runs.push([index])
+  }
+
+  const moved: string[] = []
+  let merged = false
+  const where = (placed: Placed) => `${staff.name}, mesure ${placed.measure + 1}`
+  for (const run of runs) {
+    const first = flat[run[0]]
+    const from = startOf(score, first)
+    const until = endOf(score, flat[run.at(-1)!])
+    const targetFlat = placedEvents(score, to)
+    const overlapping = targetFlat.filter(
+      (placed) => compare(startOf(score, placed), until) < 0 && compare(endOf(score, placed), from) > 0,
+    )
+    const pairs = run.map((index) => overlapping.find((placed) => aligned(placed, flat[index])))
+    const exact =
+      pairs.every(Boolean) &&
+      overlapping.length === run.length &&
+      overlapping.every((placed) => holder(staff, placed, target))
+    const notes = overlapping.some((placed) => placed.event.kind === 'note')
+    if (!exact && notes) {
+      throw new EngineError(
+        `Impossible de passer ces notes dans la voix ${target + 1} (${where(first)}) : ` +
+          'elle a déjà des notes à cet endroit, d’autres valeurs. Effacez-les, ou choisissez une autre voix.',
+      )
+    }
+    if (options.mergeOnly && !(exact && notes)) {
+      throw new EngineError(
+        `Rien à fusionner (${where(first)}) : il faut des notes de même valeur au même endroit dans les deux voix.`,
+      )
+    }
+
+    // What goes to the other voice: the moving heads, the other notes of a tuplet as rests.
+    const tuplets = new Map<string, TupletRef>()
+    const copies = run.map((index): Event => {
+      const { event } = flat[index]
+      const heads = moving.get(index)
+      const tuplet = event.tuplet && {
+        ...(tuplets.get(event.tuplet.id) ??
+          tuplets
+            .set(event.tuplet.id, { id: newId(score, 't'), actual: event.tuplet.actual, normal: event.tuplet.normal })
+            .get(event.tuplet.id)!),
+      }
+      const base = { value: event.value, dots: event.dots, ...(tuplet ? { tuplet } : {}) }
+      if (!heads || event.kind !== 'note') return { kind: 'rest', id: newId(score, 'e'), ...base }
+      const whole = heads.size === event.heads.length
+      if (whole) return { ...event, ...base, heads: [...event.heads].sort(byPitch) }
+      return {
+        kind: 'note',
+        id: newId(score, 'e'),
+        ...base,
+        heads: [...heads].sort(byPitch),
+        articulations: [...event.articulations],
+      }
+    })
+
+    // Where they were: a rest for a whole note, the other heads of a chord.
+    for (const index of run) {
+      const placed = flat[index]
+      const heads = moving.get(index)
+      if (!heads || placed.event.kind !== 'note') continue
+      const event = placed.event
+      if (heads.size < event.heads.length) {
+        event.heads = event.heads.filter((head) => !heads.has(head))
+        continue
+      }
+      const events = holder(staff, placed, voice)!
+      const rest: Event = {
+        kind: 'rest',
+        id: newId(score, 'e'),
+        value: event.value,
+        dots: event.dots,
+        ...(event.tuplet ? { tuplet: event.tuplet } : {}),
+      }
+      events.splice(events.indexOf(event), 1, rest)
+    }
+
+    if (exact) {
+      // Same values at the same places: chords with the notes there, notes in place of the rests.
+      run.forEach((index, k) => {
+        const copy = copies[k]
+        if (copy.kind !== 'note') return
+        const pair = pairs[k]!
+        const events = holder(staff, pair, target)!
+        const there = pair.event
+        if (there.kind === 'note') {
+          const fresh = copy.heads.filter((head) => !there.heads.some((other) => samePitch(other.pitch, head.pitch)))
+          there.heads = [...there.heads, ...fresh].sort(byPitch)
+          moved.push(...copy.heads.map((head) => there.heads.find((h) => samePitch(h.pitch, head.pitch))!.id))
+          merged = true
+        } else {
+          events.splice(events.indexOf(there), 1, { ...copy, ...(there.tuplet ? { tuplet: there.tuplet } : {}) })
+          moved.push(...copy.heads.map((head) => head.id))
+        }
+        void index
+      })
+    } else {
+      writeAt(score, to, from, copies, 'Changement de voix')
+      for (const copy of copies) if (copy.kind === 'note') moved.push(...copy.heads.map((head) => head.id))
+    }
+  }
+
+  untieDangling(lane)
+  untieDangling(to)
+  for (const measure of staff.measures) {
+    measureVoices(measure).forEach((events, index) => setVoiceEvents(measure, index, collapseRests(score, events)))
+    trimVoices(measure)
+  }
+  return { moved, merged }
+}
+
+export interface ChangeVoiceResult extends OpResult {
+  /** Ids of the heads moved, where they are now: the selection after the command. */
+  moved: string[]
+  /** Some heads joined notes of the other voice as chords. */
+  merged: boolean
+}
+
+/**
+ * The note heads chosen in each voice of each staff: whole notes, or single heads of chords. The
+ * resolved selection keeps one entry per note, so the heads chosen are read from the ids given.
+ */
+function picksOf(score: Score, input: SelectionInput): { lane: Lane; picks: Map<Event, NoteHead[]> }[] {
+  const ids = new Set(input.notes ?? [])
+  return lanesOf(resolveSelection(score, input)).flatMap((lane) => {
+    const picks = new Map<Event, NoteHead[]>()
+    for (const { event } of lane.selected) {
+      if (event.kind !== 'note') continue
+      const heads = event.heads.filter((head) => ids.has(head.id))
+      picks.set(event, ids.has(event.id) || heads.length === 0 ? event.heads : heads)
+    }
+    return picks.size > 0 ? [{ lane, picks }] : []
+  })
+}
+
+const NO_NOTES = 'La sélection ne contient aucune note (seulement des silences).'
+
+/** Moves the selected notes (or single heads of chords) to voice `voice` (1-based) of their staff. */
+export function changeVoice(score: Score, params: { selection: SelectionInput; voice: number }): ChangeVoiceResult {
+  const target = params.voice - 1
+  if (!Number.isInteger(params.voice) || target < 0 || target >= MAX_VOICES) {
+    throw new EngineError(`La voix ${params.voice} n’existe pas : une portée a les voix 1 à ${MAX_VOICES}.`)
+  }
+  const chosen = picksOf(score, params.selection)
+  if (chosen.length === 0) throw new EngineError(NO_NOTES)
+  const others = chosen.filter(({ lane }) => lane.voice !== target)
+  if (others.length === 0) throw new EngineError(`Les notes choisies sont déjà dans la voix ${params.voice}.`)
+  const moved: string[] = []
+  let merged = false
+  for (const { lane, picks } of others) {
+    const result = moveHeads(score, lane.staff, lane.voice, picks, target)
+    moved.push(...result.moved)
+    merged ||= result.merged
+  }
+  return {
+    moved,
+    merged,
+    changedIds: moved,
+    warnings: [],
+    summary: `Moved ${moved.length} note head(s) to voice ${params.voice}`,
+  }
+}
+
+/**
+ * Splits the stems of the selected chords: the lower notes go to the next voice, the highest one
+ * stays (with single heads chosen, those heads go). Notes of voice 4 cannot go further.
+ */
+export function splitStems(score: Score, params: { selection: SelectionInput }): ChangeVoiceResult {
+  const chosen = picksOf(score, params.selection)
+  if (chosen.length === 0) throw new EngineError(NO_NOTES)
+  const moved: string[] = []
+  for (const { lane, picks } of chosen) {
+    const lower = new Map<Event, NoteHead[]>()
+    for (const [event, heads] of picks) {
+      if (event.kind !== 'note' || event.heads.length < 2) continue
+      // A whole chord: all but its highest note. Single heads: those, keeping one note in place.
+      const going = heads.length === event.heads.length ? [...heads].sort(byPitch).slice(0, -1) : heads
+      if (going.length > 0) lower.set(event, going)
+    }
+    if (lower.size === 0) continue
+    if (lane.voice + 1 >= MAX_VOICES) {
+      throw new EngineError(
+        `${laneName(lane)} : la voix ${MAX_VOICES} est la dernière, ses accords ne se séparent pas.`,
+      )
+    }
+    moved.push(...moveHeads(score, lane.staff, lane.voice, lower, lane.voice + 1).moved)
+  }
+  if (moved.length === 0)
+    throw new EngineError('Rien à séparer : choisissez des accords (au moins deux notes ensemble).')
+  return { moved, merged: false, changedIds: moved, warnings: [], summary: `Split ${moved.length} note head(s)` }
+}
+
+/**
+ * Merges the stems of notes of several voices: a selected note joins, as a chord, the note of the
+ * lowest voice with the same value at the same place; a selected note of voice 1 takes in such
+ * notes of the other voices.
+ */
+export function mergeStems(score: Score, params: { selection: SelectionInput }): ChangeVoiceResult {
+  const chosen = picksOf(score, params.selection)
+  if (chosen.length === 0) throw new EngineError(NO_NOTES)
+  const moved: string[] = []
+  for (const { lane, picks } of chosen) {
+    const ownFlat = placedEvents(score, lane)
+    // Moves to make, by voice from and voice to.
+    const plans = new Map<string, { from: number; to: number; picks: Map<Event, NoteHead[]> }>()
+    const plan = (from: number, to: number, event: Event) => {
+      if (event.kind !== 'note') return
+      const key = `${from}>${to}`
+      const entry = plans.get(key) ?? { from, to, picks: new Map() }
+      entry.picks.set(event, event.heads)
+      plans.set(key, entry)
+    }
+    for (const event of picks.keys()) {
+      // Gone already: merged while an earlier voice of the selection was.
+      const placed = ownFlat.find((p) => p.event === event)
+      if (!placed) continue
+      const partner = (voice: number) =>
+        placedEvents(score, { staff: lane.staff, voice }).find(
+          (other) => other.event.kind === 'note' && aligned(other, placed) && holder(lane.staff, other, voice),
+        )
+      if (lane.voice > 0) {
+        const lower = Array.from({ length: lane.voice }, (_, voice) => voice).find((voice) => partner(voice))
+        if (lower !== undefined) plan(lane.voice, lower, event)
+      } else {
+        for (let voice = 1; voice < MAX_VOICES; voice++) {
+          const other = partner(voice)
+          if (other) plan(voice, 0, other.event)
+        }
+      }
+    }
+    for (const { from, to, picks: these } of plans.values()) {
+      moved.push(...moveHeads(score, lane.staff, from, these, to, { mergeOnly: true }).moved)
+    }
+  }
+  if (moved.length === 0) {
+    throw new EngineError('Rien à fusionner : il faut des notes de même valeur au même endroit dans deux voix.')
+  }
+  return { moved, merged: true, changedIds: moved, warnings: [], summary: `Merged ${moved.length} note head(s)` }
+}
+
+/** The voices (1-based) of the selected notes. */
+export function selectionVoices(score: Score, input: SelectionInput): number[] {
+  const events = resolveSelection(score, input).events.filter((entry) => entry.event.kind === 'note')
+  return [...new Set(events.map((entry) => entry.voice + 1))].sort()
 }

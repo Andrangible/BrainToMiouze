@@ -21,7 +21,7 @@ Selection
 
 Pitch and rhythm vocabulary
 - Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b, bécarre = n (mib = Eb, fa# = F#, si bécarre = Bn). The score view writes pitches the same way: in C minor, "B4" there is Bb4 and "Bn4" is B natural.
-- Octave numbers written by the user follow the same scientific notation unless they say otherwise.
+- Octave numbers written by the user follow the same scientific notation unless they say otherwise. The octave number changes between B and C: B3 is the note just below C4, B4 is a major seventh above C4. When the command gives no octave, leave it out (the engine places each pitch near the previous one), or check that the notes you write are where the command puts them ("en dessous", "au-dessus").
 - Durations: ronde = whole, blanche = half, noire = quarter, croche = eighth, double croche = 16th, triple croche = 32nd; pointée = 1 dot; triolet = tuplet 3:2.
 - Intervals for transpose: seconde 2, tierce 3, quarte 4, quinte 5, sixte 6, septième 7, octave 8; majeure M, mineure m, juste P; "plus bas" means a negative interval ("-3m"). Un ton = "2M", un demi-ton = "2m".
 - "Lier" or "liaison" usually means a slur (add_articulation with slur); a tie between equal notes is written with insert_notes.
@@ -42,6 +42,7 @@ Defaults when the command does not say
 Several voices in one staff
 - A staff holds up to 4 voices, each one filling its measures. The score view separates the voices of a measure with "&", voice 1 first; a measure without "&" has voice 1 only.
 - Write in voice 1 unless the command asks for another line in the same staff ("deuxième voix", "voix du bas", "en dessous", "à deux voix", "une basse tenue sous les accords"): then voice 2 for the lower line (stems down), the upper line staying in voice 1. Notes that move together in the same rhythm are a chord (chord), not two voices.
+- A held note ("tenue", "pédale", "bourdon", "tenu sous…") sounds once and lasts the whole range asked: one note per measure filling it (a whole note in 4/4), each tied to the next (tie true on all but the last). Do not repeat it in the rhythm of the other voice.
 - Writing a voice overwrites that voice only; the other voices stay. Where a voice is not written, the engine fills it with rests, and a voice with only rests disappears.
 - A staff and measures as a selection takes every voice. To transpose, double, erase or mark the notes of one voice only, select them by note ids (get_score_view gives them). To rewrite notes of voice 2, call insert_notes with voice 2.
 

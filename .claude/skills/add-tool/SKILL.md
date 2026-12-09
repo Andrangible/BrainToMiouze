@@ -26,6 +26,7 @@ Work through the steps in order; skip only those that clearly do not apply, and 
 
 - `z.strictObject({...})`, each field with `.describe(...)` in English, written for the model (default values, units, examples).
 - Only keywords every provider accepts: **no** `min`/`max`, `minItems`/`maxItems`, lengths or formats. The engine checks ranges and throws `EngineError`.
+- **Required properties first**: with strict tools Claude writes the keys in schema order, so an optional key placed before a required one can no longer be written once the required one is out (a note started with `duration` lost its `chord`).
 - **No property name may start another one in the same object** (`pitch` / `pitches`): with strict mode Claude could not write the second one and made up other keys. Pick another word (`chord`). `providers.test.ts` fails otherwise.
 - snake_case in the schema, camelCase in the engine: map in `run` when needed (see `add_dynamic`, `set_key_time`).
 - Add the tool with `defineTool({...})` to `TOOLS`. Tools answered by the person (`ask_user`, `record_audio`) are separate constants handled by the agent loop (`src/agent/agent.ts`), not entries of `TOOLS`.
@@ -44,6 +45,7 @@ Work through the steps in order; skip only those that clearly do not apply, and 
 
   If the list changed, say so to the user and update CLAUDE.md.
 
+- The API also refuses strict tools whose schemas compile into too large a grammar (400 "The compiled grammar is too large"), which no count predicts: one more required integer on `insert_notes` was enough on 9 Dec. 2026. After any change to a strict tool's schema, run `npm run check:strict -- --margin` against the real API (Haiku, a few cents; a key in `ANTHROPIC_API_KEY` or `BTM_ANTHROPIC_API_KEY`). If refused, mark the least error-prone strict tool `notStrict: true` (a flat schema). The adapter also retries with one strict tool less after such a refusal, but every page then pays one refused request.
 - The strict tools use 23 of the 24 optional parameters. A new parameter on a strict tool should rather be required in the JSON Schema with a Zod default (`z.int().default(1)`, as `voice`): a required parameter does not count, `sanitizeSchema` drops the `default` keyword, and calls that omit it still parse.
 - Nothing in the tool list may vary between requests (order, descriptions, dates): it would break the prompt cache.
 

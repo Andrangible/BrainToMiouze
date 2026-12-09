@@ -84,7 +84,8 @@ test('runs the whole corpus in the app: selection, undo and a question', async (
       .nth(CORPUS.length - 1)
       .locator('.badge'),
   ).toHaveText('annulée')
-  await expect.poll(() => notes(page).count()).toBeLessThan(before)
+  // The last command erases the lower voice of the right hand: undoing it brings its notes back.
+  await expect.poll(() => notes(page).count()).toBeGreaterThan(before)
   await page.getByRole('button', { name: 'Rétablir' }).click()
   await expect.poll(() => notes(page).count()).toBe(before)
 })

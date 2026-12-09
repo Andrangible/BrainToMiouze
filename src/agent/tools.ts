@@ -86,6 +86,9 @@ const setKeyTimeInput = z.strictObject({
 })
 
 const noteInput = z.strictObject({
+  // Required key first: with strict tools, Claude writes the keys in schema order, so a note started with
+  // "duration" could no longer get its pitch or chord (corpus run of 9 Dec. 2026).
+  duration: z.enum(NOTE_VALUES).describe('Written note value'),
   pitch: z
     .string()
     .optional()
@@ -99,7 +102,6 @@ const noteInput = z.strictObject({
       'Several pitches for a chord, instead of "pitch", written like "pitch". Without octaves, the first is placed near the central register and the next ones are stacked above it',
     ),
   rest: z.boolean().optional().describe('true for a rest instead of a note'),
-  duration: z.enum(NOTE_VALUES).describe('Written note value'),
   dots: z.int().optional().describe('0, 1 or 2 dots'),
   tie: z
     .boolean()
@@ -349,6 +351,11 @@ export interface ToolDefinition<S extends z.ZodType = z.ZodType> {
   schema: S
   /** Read-only tools do not change the score. */
   readOnly?: boolean
+  /**
+   * Never strict for Claude: the strict tools together must stay under the size limit of the API's
+   * compiled grammar (see `strictTools`). A flat schema the model rarely gets wrong gives way first.
+   */
+  notStrict?: boolean
   run(score: Score, input: z.infer<S>): ToolOutput
 }
 
@@ -407,6 +414,8 @@ export const TOOLS: ToolDefinition[] = [
       'Repeat a pitch pattern (arpeggio, ostinato) in one rhythm over a range of measures, filling each measure. ' +
       'Prefer it to insert_notes for repeated figures such as "arpèges do-mib-sol en triolets pendant 2 mesures".',
     schema: insertPatternInput,
+    // With it, the strict tools went over the grammar limit once insert_notes got a voice (9 Dec. 2026).
+    notStrict: true,
     run: (score, input) =>
       insertPattern(score, { ...input, pitches: inKey(input.pitches, fifthsAt(score, input.measures.from))! }),
   }),
@@ -537,5 +546,6 @@ export function toolSpecs(): ToolSpec[] {
     name: tool.name,
     description: tool.description,
     inputSchema: sanitizeSchema(z.toJSONSchema(tool.schema)) as JsonSchema,
+    ...('notStrict' in tool && tool.notStrict ? { notStrict: true } : {}),
   }))
 }

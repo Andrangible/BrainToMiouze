@@ -15,7 +15,7 @@ import {
 } from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet'
+export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet' | 'voice'
 
 export interface RadialItem {
   key: string
@@ -94,6 +94,12 @@ export function radialItems(
         { key: 'duration', glyph: 'duration', title: 'Durée : changer la valeur', open: 'duration' },
         { key: 'nudge', glyph: 'nudge', title: 'Décaler : plus tôt ou plus tard', open: 'nudge' },
         { key: 'tuplet', glyph: 'tuplet', title: 'N-olets : triolet, quintolet… ou un autre rapport', open: 'tuplet' },
+        {
+          key: 'voice',
+          glyph: 'voice',
+          title: 'Voix : changer de voix, séparer ou fusionner les hampes',
+          open: 'voice',
+        },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
         { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
@@ -148,6 +154,32 @@ export function radialItems(
         ? [{ key: 'untuplet', glyph: 'tuplet-remove', title: 'Retirer le n-olet', action: { kind: 'untuplet', mode } }]
         : []
       return [...presets, other, ...remove, modeItem(prefs, 'tuplet')]
+    }
+    case 'voice': {
+      // The voice of the selected notes is marked when they are all in one.
+      const only = durations.voices?.length === 1 ? durations.voices[0] : undefined
+      const voices = ([1, 2, 3, 4] as const).map((voice): RadialItem => ({
+        key: `voice-${voice}`,
+        glyph: `voice-${voice}`,
+        title: `Passer en voix ${voice}${voice === 1 ? ' (hampes en haut)' : voice === 2 ? ' (hampes en bas)' : ''} (Ctrl+Alt+${voice})`,
+        action: { kind: 'voice', voice },
+        current: only === voice,
+      }))
+      return [
+        ...voices,
+        {
+          key: 'split',
+          glyph: 'split',
+          title: 'Séparer les hampes : les notes du bas de l’accord en voix suivante',
+          action: { kind: 'split' },
+        },
+        {
+          key: 'merge',
+          glyph: 'merge',
+          title: 'Fusionner les hampes : les notes de même valeur en accords',
+          action: { kind: 'merge' },
+        },
+      ]
     }
     case 'pitch':
       return [
@@ -325,8 +357,12 @@ function globalStorage(): Storage | undefined {
 
 /** The manual command of a key press on the score, if any (desktop shortcuts). */
 export function shortcutAction(
-  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>,
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'> & { code?: string },
 ): ManualAction | undefined {
+  // Ctrl+Alt+1 to 4, as in MuseScore: the selection goes to that voice (the code, since Alt changes the key).
+  const digit =
+    /^(?:Digit|Numpad)([1-4])$/.exec(event.code ?? '')?.[1] ?? (/^[1-4]$/.test(event.key) ? event.key : undefined)
+  if (event.altKey && (event.ctrlKey || event.metaKey) && digit) return { kind: 'voice', voice: Number(digit) }
   if (event.altKey) return undefined
   const octave = event.ctrlKey || event.metaKey
   if (event.key === 'ArrowUp') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: 1 }

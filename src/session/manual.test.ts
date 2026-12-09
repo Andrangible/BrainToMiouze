@@ -315,4 +315,43 @@ describe('manual commands', () => {
     state = undo(outcome.state)
     expect(selectionDurationInfo(state.score, selection).tied).toBe(true)
   })
+
+  it('moves notes to another voice, splits and merges stems, each as one step', () => {
+    let state = start()
+    // A chord on the cello: C3 Eb3 G3 in a half note.
+    const score = structuredClone(state.score)
+    insertNotes(score, { staff: 'cello', measure: 1, notes: [{ chord: ['C3', 'Eb3', 'G3'], duration: 'half' }] })
+    state = newSession(score)
+    const chord = headIds(state.score, 1)
+    let outcome = runManualCommand(state, { kind: 'split' }, { kind: 'notes', ids: [chord[0]] })
+    // One head chosen: it goes to voice 2.
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Séparer les hampes',
+      status: 'done',
+      summary: 'Hampes séparées : 1 note en voix suivante (Violoncelles, mesure 1)',
+    })
+    expect(outcome.selection).toEqual({ kind: 'notes', ids: [chord[0]] })
+    expect(selectionDurationInfo(outcome.state.score, outcome.selection!).voices).toEqual([2])
+    outcome = runManualCommand(outcome.state, { kind: 'merge' }, outcome.selection!)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Fusionner les hampes',
+      summary: 'Hampes fusionnées : 1 note en accords (Violoncelles, mesure 1)',
+    })
+    expect(outcome.state.score.staves[1].measures[0].extraVoices).toBeUndefined()
+    // The flute's F5 to voice 2, then back by undo.
+    const [, f] = headIds(outcome.state.score, 0)
+    outcome = runManualCommand(outcome.state, { kind: 'voice', voice: 2 }, { kind: 'notes', ids: [f] })
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Passer en voix 2',
+      summary: '1 note en voix 2 (Flûte, mesure 1)',
+    })
+    expect(outcome.state.score.staves[0].measures[0].extraVoices).toHaveLength(1)
+    expect(undo(outcome.state).score.staves[0].measures[0].extraVoices).toBeUndefined()
+    // Already there: a failed entry, in French.
+    outcome = runManualCommand(outcome.state, { kind: 'voice', voice: 2 }, { kind: 'notes', ids: [f] })
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: 'Les notes choisies sont déjà dans la voix 2.',
+    })
+  })
 })

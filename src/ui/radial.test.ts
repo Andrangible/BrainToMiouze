@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems, validRatio } from './radial'
+import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems, shortcutAction, validRatio } from './radial'
 
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) })
 
@@ -116,5 +116,22 @@ describe('radial menu', () => {
       title: 'Lier à la note suivante de même hauteur',
     })
     expect(tie(true)).toMatchObject({ current: true, title: 'Délier' })
+  })
+
+  it('changes the voice, splits and merges stems, and marks the voice of the selection', () => {
+    const items = radialItems('voice', DEFAULT_PREFS, { rests: false, voices: [2] })
+    expect(items.map((item) => item.key)).toEqual(['voice-1', 'voice-2', 'voice-3', 'voice-4', 'split', 'merge'])
+    expect(items.filter((item) => item.current).map((item) => item.key)).toEqual(['voice-2'])
+    expect(items[0].action).toEqual({ kind: 'voice', voice: 1 })
+    expect(radialItems('voice', DEFAULT_PREFS, { rests: false, voices: [1, 2] }).some((item) => item.current)).toBe(
+      false,
+    )
+    expect(radialItems('root', DEFAULT_PREFS).find((item) => item.key === 'voice')?.open).toBe('voice')
+    const key = (code: string, more: Partial<KeyboardEvent> = {}) =>
+      shortcutAction({ key: 'x', code, ctrlKey: true, metaKey: false, altKey: true, ...more })
+    expect(key('Digit2')).toEqual({ kind: 'voice', voice: 2 })
+    expect(key('Numpad4')).toEqual({ kind: 'voice', voice: 4 })
+    expect(key('Digit5')).toBeUndefined()
+    expect(key('Digit1', { ctrlKey: false })).toBeUndefined()
   })
 })

@@ -32,6 +32,10 @@ export type GlyphName =
   | 'tuplet-other'
   | 'tuplet-remove'
   | 'tie'
+  | 'voice'
+  | `voice-${1 | 2 | 3 | 4}`
+  | 'split'
+  | 'merge'
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -143,6 +147,38 @@ Object.assign(OTHERS, {
     head(16.5, 12.5) +
     stem(19.2, 1, 12) +
     `<path d="M4 17c3 3.6 11.5 3.6 14.5 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
+})
+
+/** A small number in the upper right corner (a voice). */
+const corner = (text: string) =>
+  `<text x="19" y="9" font-size="9.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">${text}</text>`
+
+Object.assign(OTHERS, {
+  // Two notes on one beat: one stem up, one stem down.
+  voice: head(9, 9) + stem(11.7, 1, 8.5) + head(13, 16) + stem(9.6, 16.5, 23),
+  // A note with its stem up (voices 1 and 3) or down (2 and 4), and the number of the voice.
+  'voice-1': head(8, 18) + stem(10.7, 4, 17.5) + corner('1'),
+  'voice-2': head(10, 6) + stem(7.3, 6.5, 20) + corner('2'),
+  'voice-3': head(8, 18) + stem(10.7, 4, 17.5) + corner('3'),
+  'voice-4': head(10, 6) + stem(7.3, 6.5, 20) + corner('4'),
+  // A chord whose lower note leaves, its stem down: two stems.
+  split:
+    head(6, 8) +
+    stem(8.7, 1, 7.5) +
+    head(6, 14) +
+    `<path d="M11 11h5M14 8.6l2.4 2.4-2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    head(19, 15) +
+    stem(16.3, 15.5, 23),
+  // Two stems joined into one: a chord.
+  merge:
+    head(5, 8) +
+    stem(7.7, 1, 7.5) +
+    head(5, 15) +
+    stem(2.3, 15.5, 22) +
+    `<path d="M10 11.5h4.5M12.4 9.1l2.4 2.4-2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    head(19, 8) +
+    head(19, 15) +
+    stem(21.7, 1, 14.5),
 })
 
 /** The SVG of a symbol (fixed markup of this module, never user text). */
