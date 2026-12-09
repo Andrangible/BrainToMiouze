@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { toMusicXml } from '../engine/export/musicxml'
 import { buildTestScore } from '../engine/fixtures/testScore'
+import { measureEvents } from '../engine/voices'
 import { renderMusicXml } from './verovio'
 
 describe('Verovio rendering', () => {
@@ -13,10 +14,16 @@ describe('Verovio rendering', () => {
     const svgIds = (cls: string) =>
       [...svg.matchAll(new RegExp(`<g id="([^"]+)" class="${cls}"`, 'g'))].map((m) => m[1])
     const headIds = score.staves.flatMap((staff) =>
-      staff.measures.flatMap((m) => m.events.flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
+      staff.measures.flatMap((m) =>
+        measureEvents(m).flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : [])),
+      ),
     )
     const restIds = score.staves.flatMap((staff) =>
-      staff.measures.flatMap((m) => m.events.filter((e) => e.kind === 'rest').map((e) => e.id)),
+      staff.measures.flatMap((m) =>
+        measureEvents(m)
+          .filter((e) => e.kind === 'rest')
+          .map((e) => e.id),
+      ),
     )
     expect(svgIds('note').sort()).toEqual([...headIds].sort())
     expect(svgIds('rest').sort()).toEqual([...restIds].sort())

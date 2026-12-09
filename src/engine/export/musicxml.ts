@@ -19,7 +19,9 @@ import type {
   Score,
   Spanner,
   Staff,
+  StaffMeasure,
 } from '../model/types'
+import { measureEvents, measureVoices, staffVoiceCount, voiceChain } from '../voices'
 import { XmlWriter } from './xml'
 
 export interface MusicXmlOptions {
@@ -63,7 +65,7 @@ interface StaffContext {
   staff: Staff
   /** `<staff>` number in a multi-staff part (1 = top); undefined for a one-staff part. */
   staffNumber?: number
-  /** `<voice>`: 1 on the top staff, 5 on the second one (MuseScore's numbering). */
+  /** `<voice>` of voice 1: 1 on the top staff, 5 on the second one (MuseScore's numbering); voice n adds n - 1. */
   voice: number
   writtenShift: number
   /** Note heads that end a tie. */
@@ -106,28 +108,49 @@ function pushMark<K>(map: Map<K, SpanMark[]>, key: K, mark: SpanMark): void {
  */
 function buildStaffContext(score: Score, staff: Staff, staffIndex: number, staffCount: number): StaffContext {
   const numberBase = staffIndex * 8
-  const flat: Event[] = staff.measures.flatMap((measure) => measure.events)
-  const indexOf = new Map(flat.map((event, index) => [event.id, index]))
 
+  // Ties join a note to the next event of the same voice.
   const tieStops = new Set<Id>()
   const tieStarts = new Set<Id>()
-  flat.forEach((event, index) => {
-    if (event.kind !== 'note') return
-    const next = flat[index + 1]
-    for (const head of event.heads) {
-      if (!head.tieToNext || next?.kind !== 'note') continue
-      const target = next.heads.find((candidate) => samePitch(candidate.pitch, head.pitch))
-      if (!target) continue
-      tieStarts.add(head.id)
-      tieStops.add(target.id)
+  for (let voice = 0; voice < staffVoiceCount(staff); voice++) {
+    const chain = voiceChain(staff, voice)
+    chain.forEach((entry, index) => {
+      const event = entry?.event
+      if (event?.kind !== 'note') return
+      const next = chain[index + 1]?.event
+      for (const head of event.heads) {
+        if (!head.tieToNext || next?.kind !== 'note') continue
+        const target = next.heads.find((candidate) => samePitch(candidate.pitch, head.pitch))
+        if (!target) continue
+        tieStarts.add(head.id)
+        tieStops.add(target.id)
+      }
+    })
+  }
+
+  const measureStarts: Fraction[] = []
+  score.measures.reduce((start, info) => {
+    measureStarts.push(start)
+    return add(start, measureLength(info.time))
+  }, ZERO)
+  const absolute = (anchor: { measure: number; offset: Fraction }): number => {
+    const value = add(measureStarts[anchor.measure], anchor.offset)
+    return value.n / value.d
+  }
+
+  // Spans are numbered by the time of their events, whatever their voice.
+  const onsetOf = new Map<Id, number>()
+  staff.measures.forEach((measure, index) => {
+    for (const events of measureVoices(measure)) {
+      onsets(events).forEach((offset, i) => onsetOf.set(events[i].id, absolute({ measure: index, offset })))
     }
   })
-
   const position = (id: Id): number => {
-    const index = indexOf.get(id)
-    if (index === undefined) throw new Error(`Spanner refers to event ${id}, not found in ${staff.name}`)
-    return index
+    const value = onsetOf.get(id)
+    if (value === undefined) throw new Error(`Spanner refers to event ${id}, not found in ${staff.name}`)
+    return value
   }
+  const flat: Event[] = staff.measures.flatMap(measureEvents)
 
   const staffSpanners = score.spanners.filter((spanner) => spanner.staffId === staff.id)
   const slurSpans = staffSpanners.filter((s): s is Extract<Spanner, { kind: 'slur' }> => s.kind === 'slur')
@@ -159,15 +182,6 @@ function buildStaffContext(score: Score, staff: Staff, staffIndex: number, staff
     wavyLineStops.set(lineEnd(trill), numberBase + trillNumbers.get(trill)!)
   }
 
-  const measureStarts: Fraction[] = []
-  score.measures.reduce((start, info) => {
-    measureStarts.push(start)
-    return add(start, measureLength(info.time))
-  }, ZERO)
-  const absolute = (anchor: { measure: number; offset: Fraction }): number => {
-    const value = add(measureStarts[anchor.measure], anchor.offset)
-    return value.n / value.d
-  }
   const hairpins = staffSpanners.filter((s): s is Extract<Spanner, { kind: 'hairpin' }> => s.kind === 'hairpin')
   const wedgeNumbers = allocateNumbers(
     hairpins,
@@ -209,7 +223,7 @@ export function computeDivisions(score: Score): number {
   let divisions = 1
   for (const staff of score.staves) {
     for (const [index, measure] of staff.measures.entries()) {
-      for (const event of measure.events) {
+      for (const event of measureEvents(measure)) {
         const length =
           event.kind === 'rest' && event.fullMeasure ? measureLength(score.measures[index].time) : eventLength(event)
         divisions = lcm(divisions, mul(length, frac(4)).d)
@@ -335,7 +349,9 @@ interface NoteWriteContext {
   xml: XmlWriter
   ctx: StaffContext
   divisions: number
-  accidentals: AccidentalState
+  accidentals: AccidentalPlan
+  /** `<voice>` of the events written. */
+  voice: number
   beams: Map<Id, BeamType[]>
   tupletPosition: 'start' | 'stop' | 'middle' | undefined
   tupletBracket: boolean
@@ -347,8 +363,7 @@ function writeHead(w: NoteWriteContext, event: NoteEvent, head: NoteHead, isFirs
   const written = transposeOctaves(head.pitch, ctx.writtenShift)
   const tieStop = ctx.tieStops.has(head.id)
   const tieStart = ctx.tieStarts.has(head.id)
-  // A tied continuation never shows an accidental and does not change the accidentals in force.
-  const accidental = tieStop ? undefined : w.accidentals.apply(written)
+  const accidental = w.accidentals.heads.get(head.id)
 
   xml.open('note', { id: head.id })
   if (!isFirst) xml.leaf('chord')
@@ -358,7 +373,7 @@ function writeHead(w: NoteWriteContext, event: NoteEvent, head: NoteHead, isFirs
   xml.leaf('duration', duration)
   if (tieStop) xml.leaf('tie', undefined, { type: 'stop' })
   if (tieStart) xml.leaf('tie', undefined, { type: 'start' })
-  xml.leaf('voice', ctx.voice)
+  xml.leaf('voice', w.voice)
   xml.leaf('type', event.value)
   for (let i = 0; i < event.dots; i++) xml.leaf('dot')
   if (accidental) xml.leaf('accidental', accidental)
@@ -379,7 +394,7 @@ function writeHead(w: NoteWriteContext, event: NoteEvent, head: NoteHead, isFirs
       notations.push(() => xml.leaf('slur', undefined, { type: slur.type, number: slur.number, id: slur.id }))
     }
     pushTupletNotation(w, notations)
-    const ornaments = ornamentWriters(w, event, written)
+    const ornaments = ornamentWriters(w, event)
     if (ornaments.length > 0) {
       notations.push(() => {
         xml.open('ornaments')
@@ -425,22 +440,14 @@ function pushTupletNotation(w: NoteWriteContext, notations: (() => void)[]): voi
   }
 }
 
-function ornamentWriters(w: NoteWriteContext, event: NoteEvent, written: Pitch): (() => void)[] {
+function ornamentWriters(w: NoteWriteContext, event: NoteEvent): (() => void)[] {
   const { xml } = w
   const writers: (() => void)[] = []
   const ornament = event.ornament
-  let accidentalMark: string | undefined
   if (ornament?.type === 'trill') {
     writers.push(() => xml.leaf('trill-mark'))
     const number = w.ctx.wavyLineStarts.get(event.id)
     if (number !== undefined) writers.push(() => xml.leaf('wavy-line', undefined, { type: 'start', number }))
-    if (ornament.auxiliary) {
-      const auxiliary = transposeOctaves(ornament.auxiliary, w.ctx.writtenShift)
-      const defaultAuxiliary = diatonicStepAbove(written, w.fifths)
-      if (auxiliary.step === defaultAuxiliary.step && auxiliary.octave === defaultAuxiliary.octave) {
-        if (w.accidentals.expected(auxiliary) !== auxiliary.alter) accidentalMark = ACCIDENTALS[auxiliary.alter]
-      }
-    }
   } else if (ornament) {
     writers.push(() => xml.leaf(ornament.type))
   }
@@ -451,11 +458,48 @@ function ornamentWriters(w: NoteWriteContext, event: NoteEvent, written: Pitch):
   if (stopNumber !== undefined) {
     writers.push(() => xml.leaf('wavy-line', undefined, { type: 'stop', number: stopNumber }))
   }
+  const accidentalMark = w.accidentals.trillMarks.get(event.id)
   if (accidentalMark) {
-    const mark = accidentalMark
-    writers.push(() => xml.leaf('accidental-mark', mark, { placement: 'above' }))
+    writers.push(() => xml.leaf('accidental-mark', accidentalMark, { placement: 'above' }))
   }
   return writers
+}
+
+interface AccidentalPlan {
+  /** Accidental printed on each note head, if any. */
+  heads: Map<Id, string | undefined>
+  /** Accidental shown above a trill whose upper note leaves the key. */
+  trillMarks: Map<Id, string>
+}
+
+/**
+ * Accidentals of one staff in one measure. They hold for every voice of the staff, so they are
+ * decided in time order across the voices (voice 1 first at equal onsets).
+ */
+function planAccidentals(ctx: StaffContext, measure: StaffMeasure, fifths: number): AccidentalPlan {
+  const state = new AccidentalState(fifths)
+  const plan: AccidentalPlan = { heads: new Map(), trillMarks: new Map() }
+  const entries = measureVoices(measure).flatMap((events) => {
+    const starts = onsets(events)
+    return events.map((event, i) => ({ event, onset: starts[i] }))
+  })
+  entries.sort((a, b) => compare(a.onset, b.onset))
+  for (const { event } of entries) {
+    if (event.kind !== 'note') continue
+    event.heads.forEach((head, h) => {
+      const written = transposeOctaves(head.pitch, ctx.writtenShift)
+      // A tied continuation never shows an accidental and does not change the accidentals in force.
+      plan.heads.set(head.id, ctx.tieStops.has(head.id) ? undefined : state.apply(written))
+      const ornament = event.ornament
+      if (h !== 0 || ornament?.type !== 'trill' || !ornament.auxiliary) return
+      const auxiliary = transposeOctaves(ornament.auxiliary, ctx.writtenShift)
+      const defaultAuxiliary = diatonicStepAbove(written, fifths)
+      if (auxiliary.step === defaultAuxiliary.step && auxiliary.octave === defaultAuxiliary.octave) {
+        if (state.expected(auxiliary) !== auxiliary.alter) plan.trillMarks.set(event.id, ACCIDENTALS[auxiliary.alter])
+      }
+    })
+  }
+  return plan
 }
 
 function writeRest(w: NoteWriteContext, event: Event & { kind: 'rest' }, duration: number): void {
@@ -463,7 +507,7 @@ function writeRest(w: NoteWriteContext, event: Event & { kind: 'rest' }, duratio
   xml.open('note', { id: event.id })
   xml.leaf('rest', undefined, event.fullMeasure ? { measure: 'yes' } : {})
   xml.leaf('duration', duration)
-  xml.leaf('voice', w.ctx.voice)
+  xml.leaf('voice', w.voice)
   if (!event.fullMeasure) {
     xml.leaf('type', event.value)
     for (let i = 0; i < event.dots; i++) xml.leaf('dot')
@@ -514,39 +558,50 @@ function writeStaffMeasure(
     }
   }
 
-  const accidentals = new AccidentalState(info.key.fifths)
-  const beams = computeBeams(measure.events, info)
-  const starts = onsets(measure.events)
-  measure.events.forEach((event, i) => {
-    writeDirectionsAt(starts[i])
-    const previous = measure.events[i - 1]
-    const next = measure.events[i + 1]
-    const tupletId = event.tuplet?.id
-    const groupEvents = tupletId ? measure.events.filter((e) => e.tuplet?.id === tupletId) : []
-    const w: NoteWriteContext = {
-      xml,
-      ctx,
-      divisions,
-      accidentals,
-      beams,
-      fifths: info.key.fifths,
-      tupletPosition: !tupletId
-        ? undefined
-        : previous?.tuplet?.id !== tupletId
-          ? 'start'
-          : next?.tuplet?.id !== tupletId
-            ? 'stop'
-            : 'middle',
-      tupletBracket: groupEvents.some((e) => e.kind === 'rest' || beamCount(e.value) === 0),
-    }
-    if (event.kind === 'rest') {
-      writeRest(w, event, toDivisions(event.fullMeasure ? length : eventLength(event)))
-    } else {
-      const duration = toDivisions(eventLength(event))
-      event.heads.forEach((head, h) => writeHead(w, event, head, h === 0, duration))
-    }
+  // Directions are written in the first voice that has an event at their offset (voice 1 at the end).
+  const voices = measureVoices(measure)
+  const voiceStarts = voices.map((events) => onsets(events))
+  const ownerOf = (offset: Fraction): number => {
+    const owner = voiceStarts.findIndex((starts) => starts.some((start) => equals(start, offset)))
+    return owner === -1 ? 0 : owner
+  }
+  const accidentals = planAccidentals(ctx, measure, info.key.fifths)
+  voices.forEach((events, voice) => {
+    if (voice > 0) xml.open('backup').leaf('duration', toDivisions(length)).close()
+    const beams = computeBeams(events, info)
+    const starts = voiceStarts[voice]
+    events.forEach((event, i) => {
+      if (ownerOf(starts[i]) === voice) writeDirectionsAt(starts[i])
+      const previous = events[i - 1]
+      const next = events[i + 1]
+      const tupletId = event.tuplet?.id
+      const groupEvents = tupletId ? events.filter((e) => e.tuplet?.id === tupletId) : []
+      const w: NoteWriteContext = {
+        xml,
+        ctx,
+        divisions,
+        accidentals,
+        voice: ctx.voice + voice,
+        beams,
+        fifths: info.key.fifths,
+        tupletPosition: !tupletId
+          ? undefined
+          : previous?.tuplet?.id !== tupletId
+            ? 'start'
+            : next?.tuplet?.id !== tupletId
+              ? 'stop'
+              : 'middle',
+        tupletBracket: groupEvents.some((e) => e.kind === 'rest' || beamCount(e.value) === 0),
+      }
+      if (event.kind === 'rest') {
+        writeRest(w, event, toDivisions(event.fullMeasure ? length : eventLength(event)))
+      } else {
+        const duration = toDivisions(eventLength(event))
+        event.heads.forEach((head, h) => writeHead(w, event, head, h === 0, duration))
+      }
+    })
+    if (voice === 0) writeDirectionsAt(length)
   })
-  writeDirectionsAt(length)
 }
 
 /** Writes measure `index` of a part: its staves one after the other, with `<backup>` in between. */

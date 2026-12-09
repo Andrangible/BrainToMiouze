@@ -5,7 +5,7 @@ import { newId } from '../model/ids'
 import type { Articulation, Event, NoteEvent, Score, Staff } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
-import { staffEvents } from './timeline'
+import { staffVoiceCount, voiceChain, voiceEvents } from '../voices'
 
 export type ArticulationKind = Articulation | 'slur'
 export type SlurGrouping = 'selection' | 'tuplet' | 'beat' | 'measure'
@@ -18,6 +18,9 @@ export interface AddArticulationParams {
   /** Remove the articulation (or the slurs) instead of adding it. */
   remove?: boolean
 }
+
+/** Distance between the positions of two voices, more than the events of a staff. */
+const VOICE_SPACING = 1e7
 
 /** Articulations that replace each other on the same note. */
 const EXCLUSIVE: Partial<Record<Articulation, Articulation>> = {
@@ -36,10 +39,22 @@ function slurGroups(score: Score, staff: Staff, events: Set<string>, grouping: S
     current = []
     currentKey = undefined
   }
-  staff.measures.forEach((measure, index) => {
-    const starts = onsets(measure.events)
+  // Slurs stay in one voice: each voice is grouped on its own, through the staff.
+  for (let voice = 0; voice < staffVoiceCount(staff); voice++) {
+    flush()
+    staff.measures.forEach((measure, index) => {
+      const events = voiceEvents(measure, voice)
+      if (!events) return flush()
+      voiceSlurGroups(index, events)
+    })
+  }
+  flush()
+  return groups
+
+  function voiceSlurGroups(index: number, measureEvents: Event[]): void {
+    const starts = onsets(measureEvents)
     const beat = beatLength(score.measures[index].time)
-    measure.events.forEach((event, i) => {
+    measureEvents.forEach((event, i) => {
       if (!events.has(event.id) || event.kind !== 'note') {
         flush()
         return
@@ -57,9 +72,7 @@ function slurGroups(score: Score, staff: Staff, events: Set<string>, grouping: S
       current.push(event)
       currentKey = key
     })
-  })
-  flush()
-  return groups
+  }
 }
 
 /** Adds or removes an articulation, or slurs, on the selected notes. */
@@ -73,16 +86,30 @@ export function addArticulation(score: Score, params: AddArticulationParams): Op
     let count = 0
     for (const staff of selection.staves) {
       const selected = new Set(notes.filter((entry) => entry.staff === staff).map((entry) => entry.event.id))
-      const flat = staffEvents(staff).map((entry) => entry.event)
-      const position = new Map(flat.map((event, index) => [event.id, index]))
+      // Positions along each voice, far apart, so that spans of different voices never overlap.
+      const position = new Map<string, number>()
+      for (let voice = 0; voice < staffVoiceCount(staff); voice++) {
+        voiceChain(staff, voice).forEach((entry, index) => {
+          if (entry) position.set(entry.event.id, voice * VOICE_SPACING + index)
+        })
+      }
       const span = (start: string, end: string) => [position.get(start) ?? -1, position.get(end) ?? -1]
       const overlaps = (a: number[], b: number[]) => a[0] <= b[1] && b[0] <= a[1]
       if (params.remove) {
-        const selectedSpan = [...selected].map((id) => position.get(id) ?? -1)
-        const range = [Math.min(...selectedSpan), Math.max(...selectedSpan)]
+        // One range per voice, from the first to the last selected note of the voice.
+        const ranges = new Map<number, number[]>()
+        for (const id of selected) {
+          const at = position.get(id) ?? -1
+          const voice = Math.floor(at / VOICE_SPACING)
+          const range = ranges.get(voice)
+          ranges.set(voice, range ? [Math.min(range[0], at), Math.max(range[1], at)] : [at, at])
+        }
         const before = score.spanners.length
         score.spanners = score.spanners.filter(
-          (s) => s.kind !== 'slur' || s.staffId !== staff.id || !overlaps(span(s.start, s.end), range),
+          (s) =>
+            s.kind !== 'slur' ||
+            s.staffId !== staff.id ||
+            ![...ranges.values()].some((range) => overlaps(span(s.start, s.end), range)),
         )
         count += before - score.spanners.length
         continue

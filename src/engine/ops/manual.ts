@@ -12,8 +12,9 @@ import type { Event, NoteHead, NoteValue, Pitch, Score, Staff, TupletRef } from 
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
-import { resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
+import { type ResolvedSelection, resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
 import { ensureMeasureCount, lengthIn, writeEvents } from './timeline'
+import { MAX_VOICES, voiceChain, voiceEvents } from '../voices'
 
 /** An event of a staff with its measure index and its offset in the measure. */
 interface Placed {
@@ -22,12 +23,45 @@ interface Placed {
   start: Fraction
 }
 
-function placedEvents(score: Score, staff: Staff): Placed[] {
+/** One voice of one staff: the commands below work on each voice of the selection on its own. */
+interface Lane {
+  staff: Staff
+  /** 0-based. */
+  voice: number
+  /** The selected events of this voice, in order. */
+  selected: SelectedEvent[]
+}
+
+/** The voices of the selection, staff after staff, each with its selected events. */
+function lanesOf(selection: ResolvedSelection): Lane[] {
+  const lanes = new Map<string, Lane>()
+  for (const entry of selection.events) {
+    const key = `${entry.staff.id}/${entry.voice}`
+    const lane = lanes.get(key) ?? { staff: entry.staff, voice: entry.voice, selected: [] }
+    lane.selected.push(entry)
+    lanes.set(key, lane)
+  }
+  const order = (lane: Lane) => selection.staves.indexOf(lane.staff) * MAX_VOICES + lane.voice
+  return [...lanes.values()].sort((a, b) => order(a) - order(b))
+}
+
+/** The staff's name, with the voice when it is not the first ("Piano main droite, voix 2"). */
+const laneName = (lane: Pick<Lane, 'staff' | 'voice'>) =>
+  lane.voice > 0 ? `${lane.staff.name}, voix ${lane.voice + 1}` : lane.staff.name
+
+/**
+ * The events of one voice of a staff, in order. A measure without the voice counts as a
+ * whole-measure rest (not in the score: it is never written as such, only its place is).
+ */
+function placedEvents(score: Score, lane: Pick<Lane, 'staff' | 'voice'>): Placed[] {
   const list: Placed[] = []
-  staff.measures.forEach((measure, index) => {
+  lane.staff.measures.forEach((measure, index) => {
     const len = measureLength(score.measures[index].time)
     let start = ZERO
-    for (const event of measure.events) {
+    const events = voiceEvents(measure, lane.voice) ?? [
+      { kind: 'rest', id: `${measure.id}-v${lane.voice + 1}`, value: 'whole', dots: 0, fullMeasure: true },
+    ]
+    for (const event of events) {
       list.push({ event, measure: index, start })
       start = add(start, lengthIn(event, len))
     }
@@ -75,15 +109,15 @@ export function movePitches(score: Score, params: MovePitchesParams): MovePitche
   const moved = new Set<NoteHead>()
   const pitches: Pitch[] = []
   const touched = new Map<Staff, Set<Event>>()
-  const flats = new Map(selection.staves.map((staff) => [staff, placedEvents(score, staff)]))
+  const flats = new Map(lanesOf(selection).map((lane) => [`${lane.staff.id}/${lane.voice}`, placedEvents(score, lane)]))
   const move = (pitch: Pitch, measure: number): Pitch =>
     params.by === 'octave'
       ? transposeOctaves(pitch, params.direction)
       : chromaticNeighbor(pitch, params.direction, score.measures[measure].key)
 
-  for (const { staff, event, head } of selection.events) {
+  for (const { staff, event, head, voice } of selection.events) {
     if (event.kind !== 'note') continue
-    const flat = flats.get(staff)!
+    const flat = flats.get(`${staff.id}/${voice}`)!
     const index = flat.findIndex((placed) => placed.event === event)
     for (const target of head ? [head] : event.heads) {
       if (moved.has(target)) continue
@@ -113,9 +147,6 @@ export function movePitches(score: Score, params: MovePitchesParams): MovePitche
     summary: `Moved ${moved.size} note head(s) ${params.direction > 0 ? 'up' : 'down'} by a ${params.by}`,
   }
 }
-
-/** The selected events of one staff, in order. */
-const ofStaff = (events: SelectedEvent[], staff: Staff) => events.filter((entry) => entry.staff === staff)
 
 /**
  * How a change of length treats what follows: `insert` moves it later (or earlier) up to the next
@@ -220,10 +251,10 @@ function movable(score: Score, placed: Placed): Event[] {
 }
 
 /** A tie that no longer leads to the same pitch (what followed was moved or overwritten) is removed. */
-function untieDangling(staff: Staff): void {
-  const events = staff.measures.flatMap((measure) => measure.events)
+function untieDangling(lane: Pick<Lane, 'staff' | 'voice'>): void {
+  const events = voiceChain(lane.staff, lane.voice).map((entry) => entry?.event)
   events.forEach((event, index) => {
-    if (event.kind !== 'note') return
+    if (event?.kind !== 'note') return
     for (const head of event.heads) {
       if (head.tieToNext && !headOf(events[index + 1], head.pitch)) head.tieToNext = false
     }
@@ -236,7 +267,7 @@ function untieDangling(staff: Staff): void {
  */
 function writeAt(
   score: Score,
-  staff: Staff,
+  lane: Pick<Lane, 'staff' | 'voice'>,
   at: Fraction,
   events: Event[],
   verb: string,
@@ -244,9 +275,9 @@ function writeAt(
   const { measure, offset } = positionAt(score, at)
   let placed: Event[]
   try {
-    placed = writeEvents(score, staff, measure, offset, events).placed
+    placed = writeEvents(score, lane.staff, measure, offset, events, lane.voice).placed
   } catch (error) {
-    const where = `${verb} impossible sur ${staff.name}, mesure ${measure + 1}`
+    const where = `${verb} impossible sur ${laneName(lane)}, mesure ${measure + 1}`
     if (error instanceof EngineError && /crosses the barline/.test(error.message)) {
       throw new EngineError(
         `${where} : un n-olet passerait une barre de mesure. Choisissez une valeur ou une place qui le garde dans sa mesure.`,
@@ -260,7 +291,7 @@ function writeAt(
     if (error instanceof EngineError) throw new EngineError(`${where} : ${error.message}`)
     throw error
   }
-  untieDangling(staff)
+  untieDangling(lane)
   // A note split at a barline: its first part keeps the id, the next parts follow it.
   const byId = new Map(events.map((event) => [event.id, event]))
   const source = new Map<Event, Event>()
@@ -362,10 +393,10 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
   const pitches: Pitch[] = []
   const warnings: string[] = []
   let overwrote = false
-  for (const staff of selection.staves) {
-    const selected = ofStaff(selection.events, staff)
+  for (const lane of lanesOf(selection)) {
+    const { staff, selected } = lane
     if (selected.length === 0) continue
-    const flat = placedEvents(score, staff)
+    const flat = placedEvents(score, lane)
     const index = insertionIndex(flat, selected, params.where)
     const point = index < flat.length ? startOf(score, flat[index]) : staffEnd(score)
 
@@ -385,13 +416,13 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
     if (mode === 'overwrite') {
       if (params.where === 'before') at = sub(point, length)
       if (compare(at, ZERO) < 0) {
-        throw new EngineError(`Pas de place avant la sélection sur ${staff.name} : elle est au début de la portée.`)
+        throw new EngineError(`Pas de place avant la sélection sur ${laneName(lane)} : elle est au début de la portée.`)
       }
       overwrote = notesBetween(score, flat, at, add(at, length)) || overwrote
     } else {
       events = [event, ...pushedEvents(score, flat, index, length)]
     }
-    const { placed, source } = writeAt(score, staff, at, events, 'Insertion')
+    const { placed, source } = writeAt(score, lane, at, events, 'Insertion')
     const parts = placed.filter((part) => source.get(part) === event)
     inserted.push(...changedIdsOf(parts.slice(0, 1)))
     changed.push(...changedIdsOf(parts))
@@ -473,9 +504,9 @@ function unitDuration(score: Score, flat: Placed[], unit: Unit): Duration {
 export function selectionDurations(score: Score, input: SelectionInput): { durations: Duration[]; rests: boolean } {
   const selection = resolveSelection(score, input)
   const durations: Duration[] = []
-  for (const staff of selection.staves) {
-    const flat = placedEvents(score, staff)
-    for (const unit of selectedUnits(flat, ofStaff(selection.events, staff))) {
+  for (const lane of lanesOf(selection)) {
+    const flat = placedEvents(score, lane)
+    for (const unit of selectedUnits(flat, lane.selected)) {
       durations.push(unitDuration(score, flat, unit))
     }
   }
@@ -547,15 +578,16 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
     dotted = !current.every((duration) => duration.dots > 0)
   }
 
-  for (const staff of selection.staves) {
-    const initial = placedEvents(score, staff)
+  for (const lane of lanesOf(selection)) {
+    const { staff } = lane
+    const initial = placedEvents(score, lane)
     // Units by the ids of their events: a unit overwritten by an earlier one is dropped.
-    const queue = selectedUnits(initial, ofStaff(selection.events, staff)).map((unit) => ({
+    const queue = selectedUnits(initial, lane.selected).map((unit) => ({
       ids: initial.slice(unit.first, unit.last + 1).map((placed) => placed.event.id),
       heads: unit.heads,
     }))
     while (queue.length > 0) {
-      const flat = placedEvents(score, staff)
+      const flat = placedEvents(score, lane)
       const indexOf = (id: string) => flat.findIndex((placed) => placed.event.id === id)
       const alive = (ids: string[]) => ids.every((id) => indexOf(id) >= 0)
       while (queue.length > 0 && !alive(queue[0].ids)) queue.shift()
@@ -599,7 +631,7 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
         ...written,
         ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, 'Durée', effects),
       ]
-      const { placed, source } = writeAt(score, staff, start, events, 'Durée')
+      const { placed, source } = writeAt(score, lane, start, events, 'Durée')
       const parts = placed.filter((part) => written.includes(source.get(part)!))
       changed.push(...changedIdsOf(parts))
       warnings.push(...rangeWarnings(staff, parts))
@@ -647,9 +679,10 @@ export function nudge(score: Score, params: NudgeParams): NudgeResult {
   const changed: string[] = []
   const warnings: string[] = []
   const effects = noEffects()
-  for (const staff of selection.staves) {
-    const flat = placedEvents(score, staff)
-    const units = selectedUnits(flat, ofStaff(selection.events, staff))
+  for (const lane of lanesOf(selection)) {
+    const { staff } = lane
+    const flat = placedEvents(score, lane)
+    const units = selectedUnits(flat, lane.selected)
     if (units.length === 0) continue
     const first = units[0].first
     const last = units.at(-1)!.last
@@ -674,7 +707,9 @@ export function nudge(score: Score, params: NudgeParams): NudgeResult {
     } else {
       at = sub(start, length)
       if (compare(at, ZERO) < 0) {
-        throw new EngineError(`Impossible de décaler plus tôt sur ${staff.name} : la sélection est trop près du début.`)
+        throw new EngineError(
+          `Impossible de décaler plus tôt sur ${laneName(lane)} : la sélection est trop près du début.`,
+        )
       }
       if (notesBetween(score, flat, at, start)) effects.overwrote = true
       events = [...span]
@@ -687,7 +722,7 @@ export function nudge(score: Score, params: NudgeParams): NudgeResult {
         effects.leftRests = true
       }
     }
-    const { placed, source } = writeAt(score, staff, at, events, 'Décalage')
+    const { placed, source } = writeAt(score, lane, at, events, 'Décalage')
     const parts = placed.filter((part) => span.includes(source.get(part)!))
     moved.push(...span.flatMap((event) => (placed.some((part) => part.id === event.id) ? [event.id] : [])))
     changed.push(...changedIdsOf(parts))
@@ -809,15 +844,16 @@ export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletRe
   const warnings: string[] = []
   let divided = false
   let groups = 0
-  for (const staff of selection.staves) {
-    const flat = placedEvents(score, staff)
-    const units = selectedUnits(flat, ofStaff(selection.events, staff))
+  for (const lane of lanesOf(selection)) {
+    const { staff } = lane
+    const flat = placedEvents(score, lane)
+    const units = selectedUnits(flat, lane.selected)
     if (units.length === 0) continue
     const first = units[0].first
     const last = units.at(-1)!.last
     if (flat.slice(first, last + 1).some((placed) => placed.event.tuplet)) {
       throw new EngineError(
-        `${capital(name)} impossible sur ${staff.name} : la sélection est déjà dans un n-olet (retirez-le d’abord).`,
+        `${capital(name)} impossible sur ${laneName(lane)} : la sélection est déjà dans un n-olet (retirez-le d’abord).`,
       )
     }
     const start = startOf(score, flat[first])
@@ -829,7 +865,7 @@ export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletRe
       const each = durationOf(div(length, frac(normal)))
       if (!each) {
         throw new EngineError(
-          `${capital(name)} impossible sur ${staff.name} : cette durée ne se divise pas en ${normal} valeurs simples. ` +
+          `${capital(name)} impossible sur ${laneName(lane)} : cette durée ne se divise pas en ${normal} valeurs simples. ` +
             'Choisissez un autre rapport, ou sélectionnez les notes à grouper.',
         )
       }
@@ -845,7 +881,7 @@ export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletRe
           tuplet: ref(),
         })),
       ]
-      const { placed } = writeAt(score, staff, start, events, capital(name))
+      const { placed } = writeAt(score, lane, start, events, capital(name))
       divided = true
       groups += 1
       selected.push(...(head.kind === 'note' ? head.heads.map((h) => h.id) : [head.id]))
@@ -867,14 +903,14 @@ export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletRe
     if (count.d !== 1) {
       const needed = unitName ? `${actual} ${valueWords(unitName)}` : `${actual} fois la plus courte`
       throw new EngineError(
-        `${capital(name)} impossible sur ${staff.name} : il faut ${needed} (ou un multiple) ; ` +
+        `${capital(name)} impossible sur ${laneName(lane)} : il faut ${needed} (ou un multiple) ; ` +
           'la sélection ne fait pas un compte juste.',
       )
     }
     // Each group: `actual` times its shortest value (as the validation counts it), none astride two.
     const astride = () =>
       new EngineError(
-        `${capital(name)} impossible sur ${staff.name} : une note serait à cheval sur deux n-olets. ` +
+        `${capital(name)} impossible sur ${laneName(lane)} : une note serait à cheval sur deux n-olets. ` +
           'Sélectionnez des notes qui se groupent exactement.',
       )
     let into = ZERO
@@ -898,7 +934,7 @@ export function makeTuplet(score: Score, params: MakeTupletParams): MakeTupletRe
       ...span,
       ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, capital(name), effects),
     ]
-    const { placed, source } = writeAt(score, staff, start, events, capital(name))
+    const { placed, source } = writeAt(score, lane, start, events, capital(name))
     const parts = placed.filter((part) => span.includes(source.get(part)!))
     groups += count.n
     changed.push(...changedIdsOf(parts))
@@ -936,10 +972,11 @@ export function removeTuplet(score: Score, params: RemoveTupletParams): RemoveTu
   const effects = noEffects()
   const changed: string[] = []
   let groups = 0
-  for (const staff of selection.staves) {
-    const ids = [...new Set(ofStaff(selection.events, staff).flatMap((entry) => entry.event.tuplet?.id ?? []))]
+  for (const lane of lanesOf(selection)) {
+    const { staff } = lane
+    const ids = [...new Set(lane.selected.flatMap((entry) => entry.event.tuplet?.id ?? []))]
     for (const id of ids) {
-      const flat = placedEvents(score, staff)
+      const flat = placedEvents(score, lane)
       const indexes = flat.flatMap((placed, index) => (placed.event.tuplet?.id === id ? [index] : []))
       if (indexes.length === 0) continue
       const first = indexes[0]
@@ -956,7 +993,7 @@ export function removeTuplet(score: Score, params: RemoveTupletParams): RemoveTu
         ...span,
         ...following(score, staff, flat, last + 1, { oldEnd, newEnd }, mode, 'Retrait du n-olet', effects),
       ]
-      const { placed, source } = writeAt(score, staff, start, events, 'Retrait du n-olet')
+      const { placed, source } = writeAt(score, lane, start, events, 'Retrait du n-olet')
       changed.push(...changedIdsOf(placed.filter((part) => span.includes(source.get(part)!))))
       groups += 1
     }
@@ -979,9 +1016,9 @@ export interface ToggleTieResult extends OpResult {
 function tiePairs(score: Score, input: SelectionInput): { from: NoteHead; to: NoteHead }[] {
   const selection = resolveSelection(score, input)
   const pairs: { from: NoteHead; to: NoteHead }[] = []
-  for (const staff of selection.staves) {
-    const events = staff.measures.flatMap((measure) => measure.events)
-    const chosen = new Set(ofStaff(selection.events, staff).map((entry) => entry.event))
+  for (const lane of lanesOf(selection)) {
+    const events = voiceChain(lane.staff, lane.voice).map((entry) => entry?.event)
+    const chosen = new Set<Event | undefined>(lane.selected.map((entry) => entry.event))
     const indexes = events.flatMap((event, index) => (chosen.has(event) ? [index] : []))
     const pairOf = (a: Event | undefined, b: Event | undefined) => {
       if (a?.kind !== 'note' || b?.kind !== 'note') return

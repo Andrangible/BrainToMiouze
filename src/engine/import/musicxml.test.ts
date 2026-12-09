@@ -137,21 +137,39 @@ describe('MusicXML import: other files', () => {
     ])
   })
 
-  it('keeps one voice per staff and reports the others', () => {
-    const voice2 = n('C4', 4, 'half', '<voice>2</voice>') + n('D4', 4, 'half', '<voice>2</voice>')
+  it('keeps up to four voices per staff and reports the others', () => {
+    const voice = (number: number, a: string, b: string) =>
+      '<backup><duration>8</duration></backup>' +
+      n(a, 4, 'half', `<voice>${number}</voice>`) +
+      n(b, 4, 'half', `<voice>${number}</voice>`)
     const { score, warnings } = importXml(
       musicXml([
         {
           name: 'Violin',
           measures: [
-            attributes() + n('E5', 8, 'whole', '<voice>1</voice>') + '<backup><duration>8</duration></backup>' + voice2,
+            attributes() +
+              n('E5', 8, 'whole', '<voice>1</voice>') +
+              voice(2, 'C4', 'D4') +
+              voice(3, 'G4', 'A4') +
+              voice(6, 'E4', 'F4') +
+              voice(4, 'B3', 'C4'),
+            n('E5', 8, 'whole', '<voice>1</voice>') + voice(3, 'G4', 'A4'),
           ],
         },
       ]),
     )
-    expect(pitches(score.staves[0].measures[0].events)).toEqual(['E5'])
+    const [m1, m2] = score.staves[0].measures
+    expect(pitches(m1.events)).toEqual(['E5'])
+    // Voices by number: 1, 2, 3 and 4 are kept, 6 is the fifth.
+    expect(m1.extraVoices?.map(pitches)).toEqual([
+      ['C4', 'D4'],
+      ['G4', 'A4'],
+      ['B3', 'C4'],
+    ])
+    // Measure 2 has no voice 2: it is filled with a rest, so that voice 3 keeps its number.
+    expect(m2.extraVoices?.map(pitches)).toEqual([['r:whole'], ['G4', 'A4']])
     expect(warnings).toEqual([
-      '2 notes d’une autre voix que la voix 1 ignorées dans « Violin » (mesure 1) : une seule voix par portée.',
+      '2 notes d’une voix au-delà de la 4e ignorées dans « Violin » (mesure 1) : 4 voix au plus par portée.',
     ])
   })
 
@@ -388,6 +406,8 @@ describe('MusicXML import: a file in the style of MuseScore Studio', () => {
     const trill = violin.measures[2].events[1] as NoteEvent
     expect(trill.ornament).toEqual({ type: 'trill', lineEnd: trill.id })
     expect(violin.measures[2].events[0]).toMatchObject({ articulations: ['staccato'] })
+    // The second voice of the violin (a dotted half under the melody) is kept.
+    expect(violin.measures[1].extraVoices?.map(pitches)).toEqual([['A4']])
     expect(right.measures[1].events).toMatchObject([{ kind: 'rest', fullMeasure: true }])
     expect(left.measures.map((m) => pitches(m.events))).toEqual([
       ['r:half', 'r:quarter'],
@@ -400,7 +420,6 @@ describe('MusicXML import: a file in the style of MuseScore Studio', () => {
     ])
     expect(warnings).toEqual([
       '1 texte, indication de tempo ou repère ignoré.',
-      '1 note d’une autre voix que la voix 1 ignorée dans « Violin » (mesure 2) : une seule voix par portée.',
       'Point d’orgue : non pris en charge, ignoré (1×) (mesure 3).',
       'Levée complétée par des silences au début de la mesure 1.',
     ])

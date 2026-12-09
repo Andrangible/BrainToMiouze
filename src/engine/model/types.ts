@@ -106,8 +106,15 @@ export type Spanner =
 
 export interface StaffMeasure {
   id: Id
-  /** One voice; events always fill the measure exactly. */
+  /** Voice 1, the main voice; its events always fill the measure exactly. */
   events: Event[]
+  /**
+   * Voices 2 to 4 (index 0 is voice 2), each filling the measure exactly like voice 1. Absent when
+   * the measure has one voice; a voice with only rests is removed unless a later voice follows it.
+   * A voice continues in the next measure under the same number (ties, slurs).
+   */
+  extraVoices?: Event[][]
+  /** Directions of the staff: they sit on an onset of any voice or on the measure end. */
   dynamics: Dynamic[]
 }
 

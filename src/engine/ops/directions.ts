@@ -1,15 +1,15 @@
 /**
- * Dynamics and hairpins sit on event onsets (or the end of a measure). When a region is rewritten,
+ * Dynamics and hairpins sit on event onsets of any voice (or the end of a measure). When a region is rewritten,
  * an onset that carried one may disappear: the direction then moves to the nearest onset, so that the
  * score stays valid instead of failing with an internal error.
  */
-import { onsets } from '../measure'
 import { measureLength } from '../model/duration'
 import { compare, equals, type Fraction } from '../model/fraction'
 import type { Anchor, Dynamic, Score, Staff } from '../model/types'
+import { measureOnsets } from '../voices'
 
 function positions(score: Score, staff: Staff, index: number): { starts: Fraction[]; end: Fraction } {
-  return { starts: onsets(staff.measures[index].events), end: measureLength(score.measures[index].time) }
+  return { starts: measureOnsets(staff.measures[index]), end: measureLength(score.measures[index].time) }
 }
 
 /** The latest onset at or before `offset`. */

@@ -5,6 +5,7 @@
 import { formatPitchInKey } from '../engine/model/pitch'
 import type { Event, Score, Staff } from '../engine/model/types'
 import { describe, locate, type Location } from '../engine/query'
+import { measureEvents } from '../engine/voices'
 
 /**
  * What the user selected in the app: notes and rests by id, or a measure range (1-based, inclusive)
@@ -40,9 +41,10 @@ function staffNames(staves: Staff[]): string {
 /** "n12 C3", "e5 rest": an element as the model reads it, in the key of its measure. */
 function elementText(score: Score, location: Location, id: string): string {
   const fifths = score.measures[location.measureIndex].key.fifths
-  if (location.event.kind === 'rest') return `${id} rest`
+  const voice = location.voice > 0 ? ` (voice ${location.voice + 1})` : ''
+  if (location.event.kind === 'rest') return `${id} rest${voice}`
   const heads = location.head ? [location.head] : location.event.heads
-  return `${id} ${heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')}`
+  return `${id} ${heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')}${voice}`
 }
 
 interface Located {
@@ -96,7 +98,7 @@ export function describeSelection(score: Score, selection: UISelection | undefin
     const notes = staff.measures
       .slice(selection.from - 1, selection.to)
       .flatMap((measure) =>
-        measure.events.flatMap((event) =>
+        measureEvents(measure).flatMap((event) =>
           event.kind === 'note' ? event.heads.map((h) => `${h.id} ${formatPitchInKey(h.pitch, fifths)}`) : [],
         ),
       )
@@ -138,7 +140,9 @@ export function selectionLabel(score: Score, selection: UISelection | undefined)
 /** Ids of every note head and rest of the range: what it covers, as a note selection. */
 function rangeIds(score: Score, selection: Extract<UISelection, { kind: 'range' }>): string[] {
   return rangeStaves(score, selection).flatMap((staff) =>
-    staff.measures.slice(selection.from - 1, selection.to).flatMap((measure) => measure.events.flatMap(eventIds)),
+    staff.measures
+      .slice(selection.from - 1, selection.to)
+      .flatMap((measure) => measureEvents(measure).flatMap(eventIds)),
   )
 }
 
@@ -162,7 +166,7 @@ export function selectionFromIds(score: Score, ids: string[], previous?: UISelec
     staff.measures
       .slice(from - 1, to)
       .every((measure) =>
-        measure.events.every((event) => chosen.has(event.id) || eventIds(event).every((id) => chosen.has(id))),
+        measureEvents(measure).every((event) => chosen.has(event.id) || eventIds(event).every((id) => chosen.has(id))),
       ),
   )
   if (whole) {

@@ -1,5 +1,6 @@
 import { formatPitch as formatPitchOf, formatPitchInKey } from './model/pitch'
 import type { Event, Id, NoteHead, Pitch, Score, Staff } from './model/types'
+import { measureVoices } from './voices'
 
 export interface Location {
   staff: Staff
@@ -8,17 +9,21 @@ export interface Location {
   event: Event
   /** Set when the id is a note head. */
   head?: NoteHead
+  /** 0-based voice of the event in its measure. */
+  voice: number
 }
 
 /** Finds the event or note head with this id (as found on SVG elements rendered by Verovio). */
 export function locate(score: Score, id: Id): Location | undefined {
   for (const staff of score.staves) {
     for (const [measureIndex, measure] of staff.measures.entries()) {
-      for (const event of measure.events) {
-        if (event.id === id) return { staff, measureIndex, event }
-        if (event.kind !== 'note') continue
-        const head = event.heads.find((candidate) => candidate.id === id)
-        if (head) return { staff, measureIndex, event, head }
+      for (const [voice, events] of measureVoices(measure).entries()) {
+        for (const event of events) {
+          if (event.id === id) return { staff, measureIndex, event, voice }
+          if (event.kind !== 'note') continue
+          const head = event.heads.find((candidate) => candidate.id === id)
+          if (head) return { staff, measureIndex, event, head, voice }
+        }
       }
     }
   }
@@ -38,7 +43,7 @@ const VALUE_NAMES_FR: Record<Event['value'], string> = {
 export function describe(location: Location, fifths?: number): string {
   const formatPitch = (pitch: Pitch) => (fifths === undefined ? formatPitchOf(pitch) : formatPitchInKey(pitch, fifths))
   const { staff, measureIndex, event, head } = location
-  const where = `${staff.name}, mesure ${measureIndex + 1}`
+  const where = `${staff.name}, mesure ${measureIndex + 1}${location.voice > 0 ? `, voix ${location.voice + 1}` : ''}`
   if (event.kind === 'rest') return `${where} : silence`
   const pitches = head ? formatPitch(head.pitch) : event.heads.map((h) => formatPitch(h.pitch)).join('+')
   const dots = event.dots > 0 ? ' pointée' : ''

@@ -1,0 +1,221 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DOMParser } from '@xmldom/xmldom'
+import { describe, expect, it } from 'vitest'
+import { addInstrument, addStaff, createScore, note, rest, writeMeasure } from './build'
+import { toMusicXml } from './export/musicxml'
+import { fromMusicXml, type XmlDocument } from './import/musicxml'
+import { frac } from './model/fraction'
+import { formatPitch } from './model/pitch'
+import type { Event, Score, Staff } from './model/types'
+import { addArticulation } from './ops/addArticulation'
+import { addDynamic } from './ops/addDynamic'
+import { deleteSelection } from './ops/delete'
+import { double } from './ops/double'
+import { changeDuration, insertEvent, movePitches, toggleTie } from './ops/manual'
+import { setKeyTime } from './ops/setKeyTime'
+import { writeEvents } from './ops/timeline'
+import { transpose } from './ops/transpose'
+import { scoreView } from './scoreView'
+import { validateScore } from './validate'
+import { measureOnsets, voiceEvents } from './voices'
+
+const text = (events: Event[] | undefined) =>
+  events?.map((event) => {
+    const value = `${event.value}${'.'.repeat(event.dots)}`
+    if (event.kind === 'rest') return event.fullMeasure ? 'R' : `r/${value}`
+    const tie = event.heads.some((head) => head.tieToNext) ? '~' : ''
+    return `${event.heads.map((head) => formatPitch(head.pitch)).join('+')}${tie}/${value}`
+  })
+
+/** Voice `voice` (1-based) of each measure of a staff, as text; undefined where the measure lacks it. */
+const voice = (staff: Staff, number: number) =>
+  staff.measures.map((measure) => text(voiceEvents(measure, number - 1))?.join(' '))
+
+/** A piano: melody in the right hand, an inner voice under it in measures 1–2. */
+function piano(): { score: Score; right: Staff; left: Staff; viola: Staff } {
+  const score = createScore({
+    title: 'Voix',
+    key: { fifths: 0, mode: 'major' },
+    time: { beats: 4, beatType: 4 },
+    measureCount: 3,
+  })
+  const [right, left] = addInstrument(score, 'piano')
+  const viola = addStaff(score, 'viola')
+  writeMeasure(score, right, 1, [note('E5', 'half'), note('D5', 'half')])
+  writeMeasure(score, right, 2, [note('C5', 'whole')])
+  writeMeasure(score, right, 1, [rest('quarter'), note('G4', 'quarter'), note('A4', 'half', { tie: true })], {
+    voice: 2,
+  })
+  writeMeasure(score, right, 2, [note('A4', 'half'), note('G4', 'half')], { voice: 2 })
+  return { score, right, left, viola }
+}
+
+const ids = (events: Event[] | undefined) =>
+  (events ?? []).flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id]))
+
+describe('several voices per staff', () => {
+  it('validates each voice and refuses an empty last voice', () => {
+    const { score, right } = piano()
+    expect(validateScore(score)).toEqual([])
+    voiceEvents(right.measures[0], 1)!.pop()
+    expect(validateScore(score)).toContain(`${right.id} m1 voice 2 is not full`)
+    right.measures[2].extraVoices = [[{ kind: 'rest', id: 'e999', value: 'whole', dots: 0, fullMeasure: true }]]
+    expect(validateScore(score)).toContain(`${right.id} m3 ends with an empty voice`)
+  })
+
+  it('writes one voice without touching the others, and drops a voice left with rests only', () => {
+    const { score, right } = piano()
+    const events: Event[] = [{ kind: 'rest', id: 'e900', value: 'whole', dots: 0 }]
+    writeEvents(score, right, 1, frac(0), events, 1)
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'R'])
+    // The tie of measure 1 now leads nowhere: the export leaves it out (as for one voice).
+    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4~/half', undefined, undefined])
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('erases notes of the second voice, and whole measures with all their voices', () => {
+    const { score, right } = piano()
+    const inner = voiceEvents(right.measures[1], 1)!
+    deleteSelection(score, { selection: { notes: ids(inner) } })
+    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4~/half', undefined, undefined])
+    deleteSelection(score, { selection: { staff: right.id, measures: { from: 1, to: 1 } } })
+    expect(voice(right, 1)[0]).toBe('R')
+    expect(right.measures[0].extraVoices).toBeUndefined()
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('transposes every voice of a measure range', () => {
+    const { score, right } = piano()
+    transpose(score, { selection: { staff: right.id, measures: { from: 2, to: 2 } }, interval: '2M' })
+    expect(voice(right, 1)[1]).toBe('D5/whole')
+    expect(voice(right, 2)[1]).toBe('B4/half A4/half')
+    // The tie from measure 1 now leads to another pitch: export shows no tie, the view keeps "~".
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('refits every voice to a new time signature', () => {
+    const { score, right } = piano()
+    setKeyTime(score, { measure: 3, time: { beats: 3, beatType: 4 } })
+    writeMeasure(score, right, 3, [note('C4', 'half')], { voice: 2 })
+    setKeyTime(score, { measure: 3, time: { beats: 2, beatType: 4 } })
+    expect(voice(right, 2)[2]).toBe('C4/half')
+    expect(validateScore(score)).toEqual([])
+    // Measure 1 of the inner voice ends with a half note on beat 3: it no longer fits in 2/4.
+    writeMeasure(score, right, 1, [note('E5', 'half')])
+    expect(() => setKeyTime(score, { measure: 1, time: { beats: 2, beatType: 4 } })).toThrow(
+      'Measure 1 (voice 2) of Piano main droite has notes that no longer fit',
+    )
+  })
+
+  it('doubles each voice to the same voice of the target', () => {
+    const { score, right, viola } = piano()
+    double(score, { selection: { staff: right.id, measures: { from: 1, to: 2 } }, target: viola.id, octaves: -1 })
+    expect(voice(viola, 1)).toEqual(['E4/half D4/half', 'C4/whole', 'R'])
+    expect(voice(viola, 2)).toEqual(['r/quarter G3/quarter A3~/half', 'A3/half G3/half', undefined])
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('slurs each voice on its own', () => {
+    const { score, right } = piano()
+    addArticulation(score, {
+      selection: { staff: right.id, measures: { from: 1, to: 2 } },
+      articulation: 'slur',
+      slurGroups: 'measure',
+    })
+    const slurs = score.spanners.flatMap((spanner) => (spanner.kind === 'slur' ? [[spanner.start, spanner.end]] : []))
+    const melody = voiceEvents(right.measures[0], 0)!
+    const inner = voiceEvents(right.measures[0], 1)!
+    // Melody m1, inner voice m1 (from the G4: the rest is not slurred) and m2; the melody's m2 is one note.
+    expect(slurs).toEqual([
+      [melody[0].id, melody[1].id],
+      [inner[1].id, inner[2].id],
+      [voiceEvents(right.measures[1], 1)![0].id, voiceEvents(right.measures[1], 1)![1].id],
+    ])
+    // Removing the slurs of the inner voice leaves the melody's.
+    addArticulation(score, { selection: { notes: [inner[1].id] }, articulation: 'slur', remove: true })
+    expect(score.spanners.filter((spanner) => spanner.kind === 'slur')).toHaveLength(2)
+  })
+
+  it('places a dynamic where only the second voice has an onset', () => {
+    const { score, right } = piano()
+    // Beat 2 of measure 1: G4 of the inner voice; the melody holds E5.
+    addDynamic(score, { staff: right.id, measure: 1, beat: 2, mark: 'p' })
+    expect(measureOnsets(right.measures[0]).map((onset) => `${onset.n}/${onset.d}`)).toEqual(['0/1', '1/4', '1/2'])
+    expect(validateScore(score)).toEqual([])
+    const xml = toMusicXml(score)
+    // Written in the second voice, after the backup, just before the G4.
+    const inner = xml.slice(xml.indexOf('<backup>'))
+    expect(inner.indexOf('<dynamics>')).toBeLessThan(inner.indexOf('<step>G</step>'))
+  })
+
+  it('moves, inserts, changes and ties notes of the second voice from the menu', () => {
+    const { score, right } = piano()
+    const inner = () => voiceEvents(right.measures[0], 1)!
+    // The A4 tied into measure 2 moves with its tie.
+    movePitches(score, { selection: { notes: [inner()[2].id] }, by: 'semitone', direction: 1 })
+    expect(voice(right, 2).slice(0, 2)).toEqual(['r/quarter G4/quarter A#4~/half', 'A#4/half G4/half'])
+    changeDuration(score, { selection: { notes: [inner()[1].id] }, change: { value: 'eighth' } })
+    expect(voice(right, 2)[0]).toBe('r/quarter G4/eighth r/eighth A#4~/half')
+    insertEvent(score, { selection: { notes: [inner()[1].id] }, where: 'after', rest: false, value: 'eighth' })
+    expect(voice(right, 2)[0]).toBe('r/quarter G4/eighth G4/eighth A#4~/half')
+    toggleTie(score, { selection: { notes: [inner()[1].id, inner()[2].id] } })
+    expect(voice(right, 2)[0]).toBe('r/quarter G4~/eighth G4/eighth A#4~/half')
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'R'])
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('writes a note into a measure without the voice: the voice is created there', () => {
+    const { score, right } = piano()
+    const last = voiceEvents(right.measures[1], 1)!.at(-1)!
+    insertEvent(score, {
+      selection: { notes: [last.id] },
+      where: 'after',
+      rest: false,
+      value: 'half',
+      mode: 'overwrite',
+    })
+    expect(voice(right, 2)[2]).toBe('G4/half r/half')
+    expect(voice(right, 1)[2]).toBe('R')
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('prints an accidental once per measure across the voices, in time order', () => {
+    const score = createScore({
+      title: 'Altérations',
+      key: { fifths: 0, mode: 'major' },
+      time: { beats: 4, beatType: 4 },
+      measureCount: 1,
+    })
+    const [right] = addInstrument(score, 'piano')
+    // F#5 in voice 1 on beat 3, F#4 and then F#5 in voice 2 on beats 1 and 4.
+    writeMeasure(score, right, 1, [note('A5', 'half'), note('F#5', 'half')])
+    writeMeasure(score, right, 1, [note('F#4', 'half'), note('D5', 'quarter'), note('F#5', 'quarter')], { voice: 2 })
+    const xml = toMusicXml(score)
+    const notes = [...xml.matchAll(/<note id="[^"]+">([\s\S]*?)<\/note>/g)].map((m) => m[1])
+    const sharp = (body: string) => body.includes('<accidental>sharp</accidental>')
+    const pitched = notes.filter((body) => body.includes('<step>F</step>'))
+    // Voice 1 F#5 (beat 3) shows its sharp; voice 2 F#4 (beat 1) shows its own; voice 2 F#5 (beat 4) does not.
+    expect(pitched.map(sharp)).toEqual([true, true, false])
+  })
+
+  it('exports valid MusicXML and reads it back unchanged', (context) => {
+    const { score, right } = piano()
+    addDynamic(score, { staff: right.id, measure: 1, beat: 2, mark: 'p' })
+    const xml = toMusicXml(score)
+    const strip = (value: string) => value.replace(/ id="[^"]+"/g, '')
+    const again = fromMusicXml(new DOMParser().parseFromString(xml, 'application/xml') as unknown as XmlDocument)
+    expect(again.warnings).toEqual([])
+    expect(strip(toMusicXml(again.score))).toBe(strip(xml))
+    expect(scoreView(again.score)).toContain('m1: E5h D5h & rq !p!G4q A4h~ | m2: C5w & A4h G4h |')
+    if (spawnSync('xmllint', ['--version']).status !== 0) context.skip()
+    const file = join(mkdtempSync(join(tmpdir(), 'btm-')), 'voices.musicxml')
+    writeFileSync(file, xml)
+    const result = spawnSync('xmllint', ['--noout', '--nonet', '--schema', 'tools/musicxml-xsd/musicxml.xsd', file], {
+      encoding: 'utf8',
+    })
+    expect(result.status).toBe(0)
+  })
+})

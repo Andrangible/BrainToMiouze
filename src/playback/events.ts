@@ -3,6 +3,7 @@
  * Pure: reads the score only. Tied notes are merged, tuplets are exact, dynamics set the velocity.
  */
 import { onsets } from '../engine/measure'
+import { staffVoiceCount, voiceEvents } from '../engine/voices'
 import { eventLength, measureLength } from '../engine/model/duration'
 import { add, type Fraction, ZERO } from '../engine/model/fraction'
 import { midiNumber } from '../engine/model/pitch'
@@ -60,50 +61,55 @@ export function playbackNotes(
 
   const notes: PlaybackNote[] = []
   for (const staff of score.staves) {
-    let velocity = VELOCITY.mf
-    // Notes still sounding because of a tie, by MIDI number.
-    let tied = new Map<number, PlaybackNote>()
-    staff.measures.forEach((measure, index) => {
-      if (index < first) {
-        // Dynamics before the start still set the level.
-        for (const dynamic of measure.dynamics) velocity = VELOCITY[dynamic.mark]
-        return
-      }
-      const eventStarts = onsets(measure.events)
-      const dynamics = [...measure.dynamics].sort((a, b) => a.offset.n / a.offset.d - b.offset.n / b.offset.d)
-      measure.events.forEach((event, i) => {
-        const onset = eventStarts[i]
-        for (const dynamic of dynamics) {
-          if (dynamic.offset.n / dynamic.offset.d <= onset.n / onset.d) velocity = VELOCITY[dynamic.mark]
+    // Each voice is played on its own: dynamics apply to all, ties follow their voice.
+    for (let voice = 0; voice < staffVoiceCount(staff); voice++) {
+      let velocity = VELOCITY.mf
+      // Notes still sounding because of a tie, by MIDI number.
+      let tied = new Map<number, PlaybackNote>()
+      staff.measures.forEach((measure, index) => {
+        const dynamics = [...measure.dynamics].sort((a, b) => a.offset.n / a.offset.d - b.offset.n / b.offset.d)
+        const events = voiceEvents(measure, voice)
+        if (index < first || !events) {
+          // Dynamics before the start, or where the voice rests, still set the level.
+          for (const dynamic of dynamics) velocity = VELOCITY[dynamic.mark]
+          tied = new Map()
+          return
         }
-        const length = seconds(eventLength(event), wholeNote)
-        const next = new Map<number, PlaybackNote>()
-        if (event.kind === 'note') {
-          const staccato = event.articulations.includes('staccato') || event.articulations.includes('staccatissimo')
-          const accent = event.articulations.includes('accent') || event.articulations.includes('marcato')
-          for (const head of event.heads) {
-            const midi = midiNumber(head.pitch)
-            const continued = tied.get(midi)
-            let note: PlaybackNote
-            if (continued) {
-              continued.duration += length
-              note = continued
-            } else {
-              note = {
-                instrument: staff.instrument,
-                midi,
-                time: seconds(add(starts[index], onset), wholeNote),
-                duration: staccato ? length / 2 : length,
-                velocity: Math.min(127, velocity + (accent ? 15 : 0)),
-              }
-              notes.push(note)
-            }
-            if (head.tieToNext) next.set(midi, note)
+        const eventStarts = onsets(events)
+        events.forEach((event, i) => {
+          const onset = eventStarts[i]
+          for (const dynamic of dynamics) {
+            if (dynamic.offset.n / dynamic.offset.d <= onset.n / onset.d) velocity = VELOCITY[dynamic.mark]
           }
-        }
-        tied = next
+          const length = seconds(eventLength(event), wholeNote)
+          const next = new Map<number, PlaybackNote>()
+          if (event.kind === 'note') {
+            const staccato = event.articulations.includes('staccato') || event.articulations.includes('staccatissimo')
+            const accent = event.articulations.includes('accent') || event.articulations.includes('marcato')
+            for (const head of event.heads) {
+              const midi = midiNumber(head.pitch)
+              const continued = tied.get(midi)
+              let note: PlaybackNote
+              if (continued) {
+                continued.duration += length
+                note = continued
+              } else {
+                note = {
+                  instrument: staff.instrument,
+                  midi,
+                  time: seconds(add(starts[index], onset), wholeNote),
+                  duration: staccato ? length / 2 : length,
+                  velocity: Math.min(127, velocity + (accent ? 15 : 0)),
+                }
+                notes.push(note)
+              }
+              if (head.tieToNext) next.set(midi, note)
+            }
+          }
+          tied = next
+        })
       })
-    })
+    }
   }
   notes.sort((a, b) => a.time - b.time)
   return { notes, duration: total }

@@ -3,10 +3,11 @@ import { openTestScore } from './helpers'
 import { expect, type Page, test } from '@playwright/test'
 import { toMusicXml } from '../src/engine/export/musicxml'
 import { buildTestScore } from '../src/engine/fixtures/testScore'
+import { measureEvents, voiceEvents } from '../src/engine/voices'
 
 const score = buildTestScore()
 const headIds = score.staves.flatMap((staff) =>
-  staff.measures.flatMap((m) => m.events.flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
+  staff.measures.flatMap((m) => measureEvents(m).flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
 )
 
 async function startWithTestScore(page: Page): Promise<void> {
@@ -39,6 +40,18 @@ test('clicking a note selects it for the next command', async ({ page }) => {
   const paper = (await page.getByTestId('score').boundingBox())!
   await page.mouse.click(paper.x + paper.width - 5, paper.y + 5)
   await expect(selection).toHaveCount(0)
+})
+
+test('clicking a note of the second voice selects it, named with its voice', async ({ page }) => {
+  await startWithTestScore(page)
+  const right = score.staves.find((staff) => staff.name === 'Piano main droite')!
+  const inner = voiceEvents(right.measures[2], 1)![1]
+  const id = inner.kind === 'note' ? inner.heads[0].id : inner.id
+  const notehead = page.locator(`[id="${id}"] .notehead`)
+  await expect(notehead).toBeVisible({ timeout: 30_000 })
+  const box = (await notehead.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByTestId('selection')).toContainText('Piano main droite, mesure 3, voix 2 : G4, noire')
 })
 
 test('exports the MusicXML file', async ({ page }) => {

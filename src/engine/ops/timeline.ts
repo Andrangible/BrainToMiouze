@@ -10,6 +10,7 @@ import { newId } from '../model/ids'
 import type { Event, Id, NoteEvent, RestEvent, Score, Staff, StaffMeasure } from '../model/types'
 import { reanchorDirections } from './directions'
 import { EngineError } from './errors'
+import { MAX_VOICES, measureEvents, setVoiceEvents, trimVoices, voiceEvents } from '../voices'
 
 /** Appends measures (same key and time as the last one, whole-measure rests) up to `count`. */
 export function ensureMeasureCount(score: Score, count: number): void {
@@ -74,7 +75,7 @@ export function dropReferences(score: Score, staff: Staff, removed: Set<Id>): vo
     (spanner) => spanner.kind !== 'slur' || (!removed.has(spanner.start) && !removed.has(spanner.end)),
   )
   for (const measure of staff.measures) {
-    for (const event of measure.events) {
+    for (const event of measureEvents(measure)) {
       if (event.kind === 'note' && event.ornament?.type === 'trill' && event.ornament.lineEnd) {
         if (removed.has(event.ornament.lineEnd)) delete event.ornament.lineEnd
       }
@@ -83,20 +84,23 @@ export function dropReferences(score: Score, staff: Staff, removed: Set<Id>): vo
 }
 
 /**
- * Rebuilds one measure: keeps events before `regionStart` and after `regionEnd`, puts `written` in
- * between and fills the gaps with rests. Returns the ids of the events removed.
+ * Rebuilds one voice of one measure: keeps events before `regionStart` and after `regionEnd`, puts
+ * `written` in between and fills the gaps with rests. Returns the ids of the events removed.
  */
 function rebuildMeasure(
   score: Score,
   staff: Staff,
   index: number,
+  voice: number,
   regionStart: Fraction,
   regionEnd: Fraction,
   written: Event[],
 ): Set<Id> {
   const measure = staff.measures[index]
   const len = measureLength(score.measures[index].time)
-  const where = `measure ${index + 1} of ${staff.name}`
+  const where = `measure ${index + 1}${voice > 0 ? ` (voice ${voice + 1})` : ''} of ${staff.name}`
+  addVoice(score, measure, voice)
+  const current = voiceEvents(measure, voice)!
   const before: Event[] = []
   const after: Event[] = []
   const removed: Event[] = []
@@ -105,7 +109,7 @@ function rebuildMeasure(
   let beforeEnd = ZERO
   let afterStart: Fraction | undefined
   let position = ZERO
-  for (const event of measure.events) {
+  for (const event of current) {
     const end = add(position, lengthIn(event, len))
     if (compare(end, regionStart) <= 0) {
       before.push(event)
@@ -142,7 +146,8 @@ function rebuildMeasure(
     const existing = events.length === 1 && events[0].kind === 'rest' && events[0].fullMeasure
     events = existing ? events : [fullMeasureRest(score)]
   }
-  measure.events = events
+  setVoiceEvents(measure, voice, events)
+  trimVoices(measure)
   return new Set(removed.map((event) => event.id))
 }
 
@@ -153,9 +158,18 @@ export interface WriteResult {
   lastMeasure: number
 }
 
+/** Creates voice `voice` (0-based) of a measure, and the voices before it, as whole-measure rests. */
+export function addVoice(score: Score, measure: StaffMeasure, voice: number): void {
+  if (voice >= MAX_VOICES) throw new EngineError(`A staff has at most ${MAX_VOICES} voices`)
+  if (voice === 0) return
+  measure.extraVoices ??= []
+  while (measure.extraVoices.length < voice) measure.extraVoices.push([fullMeasureRest(score)])
+}
+
 /**
  * Writes `events` on `staff` from `offset` in measure `startIndex` (0-based), overwriting what was
- * there. Event ids are kept; a split note keeps its ids on its first part.
+ * there in the same voice (0-based, voice 1 by default); the other voices stay. Event ids are kept;
+ * a split note keeps its ids on its first part.
  */
 export function writeEvents(
   score: Score,
@@ -163,6 +177,7 @@ export function writeEvents(
   startIndex: number,
   offset: Fraction,
   events: Event[],
+  voice = 0,
 ): WriteResult {
   if (events.length === 0) throw new EngineError('No notes to write')
   ensureMeasureCount(score, startIndex + 1)
@@ -219,7 +234,7 @@ export function writeEvents(
     const written = placements.get(i) ?? []
     const regionStart = i === startIndex ? offset : ZERO
     const regionEnd = i === index ? local : measureLength(score.measures[i].time)
-    for (const id of rebuildMeasure(score, staff, i, regionStart, regionEnd, written)) removed.add(id)
+    for (const id of rebuildMeasure(score, staff, i, voice, regionStart, regionEnd, written)) removed.add(id)
   }
   for (const event of placed) removed.delete(event.id)
   dropReferences(score, staff, removed)
@@ -227,7 +242,7 @@ export function writeEvents(
   return { placed, lastMeasure: index }
 }
 
-/** All events of a staff in order, with their measure index. */
+/** All events of voice 1 of a staff in order, with their measure index. */
 export function staffEvents(staff: Staff): { event: Event; measure: number }[] {
   return staff.measures.flatMap((measure, index) => measure.events.map((event) => ({ event, measure: index })))
 }

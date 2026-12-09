@@ -3,12 +3,14 @@
  * It is not the agent tool layer: the typed tools of milestone 2 will be built on the engine model.
  * Measure numbers in this API are 1-based, as printed on the score.
  */
-import { fillMeasure, onsets } from './measure'
+import { fillMeasure } from './measure'
 import { addStaff as addStaffOperation } from './ops/addStaff'
 import { measureLength } from './model/duration'
 import { compare, equals, type Fraction, toString } from './model/fraction'
 import { newId } from './model/ids'
 import { parsePitch } from './model/pitch'
+import { addVoice } from './ops/timeline'
+import { MAX_VOICES, measureOnsets, setVoiceEvents, trimVoices } from './voices'
 import type {
   Anchor,
   Articulation,
@@ -137,10 +139,16 @@ function getMeasure(score: Score, staff: Staff, measureNumber: number): StaffMea
 }
 
 /**
- * Replaces the content of a measure and completes it with rests.
+ * Replaces the content of a measure (of one voice, 1 by default) and completes it with rests.
  * Returns the written events (without the filling rests), in order.
  */
-export function writeMeasure(score: Score, staff: Staff, measureNumber: number, specs: EventSpec[]): Event[] {
+export function writeMeasure(
+  score: Score,
+  staff: Staff,
+  measureNumber: number,
+  specs: EventSpec[],
+  options: { voice?: number } = {},
+): Event[] {
   const measure = getMeasure(score, staff, measureNumber)
   const written: Event[] = []
   for (const spec of specs) {
@@ -151,7 +159,11 @@ export function writeMeasure(score: Score, staff: Staff, measureNumber: number, 
       written.push(buildEvent(score, spec))
     }
   }
-  measure.events = fillMeasure(score, written, score.measures[measureNumber - 1].time)
+  const voice = (options.voice ?? 1) - 1
+  if (voice < 0 || voice >= MAX_VOICES) throw new Error(`Voice ${voice + 1} is not between 1 and ${MAX_VOICES}`)
+  addVoice(score, measure, voice)
+  setVoiceEvents(measure, voice, fillMeasure(score, written, score.measures[measureNumber - 1].time))
+  trimVoices(measure)
   return written
 }
 
@@ -165,7 +177,7 @@ export function addSlur(score: Score, staff: Staff, start: Event, end: Event): S
 function checkAnchor(score: Score, staff: Staff, measureNumber: number, offset: Fraction): void {
   const measure = getMeasure(score, staff, measureNumber)
   const end = measureLength(score.measures[measureNumber - 1].time)
-  const valid = [...onsets(measure.events), end].some((onset) => equals(onset, offset))
+  const valid = [...measureOnsets(measure), end].some((onset) => equals(onset, offset))
   if (!valid || compare(offset, end) > 0) {
     throw new Error(`Offset ${toString(offset)} is not an event onset in measure ${measureNumber} of ${staff.name}`)
   }

@@ -9,7 +9,8 @@ import { changedIdsOf } from './insertNotes'
 import { rangeWarnings } from './pitches'
 import { resolveSelection, type SelectionInput } from './selection'
 import { findStaff } from './staves'
-import { writeEvents } from './timeline'
+import { dropReferences, writeEvents } from './timeline'
+import { staffVoiceCount, trimVoices, voiceEvents } from '../voices'
 
 export interface DoubleParams {
   /** Notes of one staff (a staff and measures, or note ids). */
@@ -82,12 +83,15 @@ interface Placed {
   event: Event
 }
 
-/** Events of a staff with their positions; whole-measure rests are written out as ordinary rests. */
-function staffTimeline(score: Score, staff: Staff): Placed[] {
+/**
+ * Events of one voice of a staff with their positions; whole-measure rests are written out as
+ * ordinary rests. Measures without the voice are left out.
+ */
+function staffTimeline(score: Score, staff: Staff, voice: number): Placed[] {
   const result: Placed[] = []
   staff.measures.forEach((measure, index) => {
     let position = ZERO
-    for (const event of measure.events) {
+    for (const event of voiceEvents(measure, voice) ?? []) {
       const parts: Event[] =
         event.kind === 'rest' && event.fullMeasure
           ? restValuesToFill(ZERO, measureLength(score.measures[index].time)).map((value) => ({
@@ -119,35 +123,49 @@ export function double(score: Score, params: DoubleParams): OpResult {
   if (!Number.isInteger(octaves) || Math.abs(octaves) > 3)
     throw new EngineError(`Invalid octave shift ${octaves}: use -3 to 3`)
 
-  // Runs of consecutive events to copy, each written from the onset of its first event.
-  const all = staffTimeline(score, source)
-  let wanted: Set<string>
-  if (selection.byNotes) {
-    const tuplets = new Set(selection.events.flatMap((entry) => (entry.event.tuplet ? [entry.event.tuplet.id] : [])))
-    wanted = new Set([
-      ...selection.events.map((entry) => entry.event.id),
-      ...all.filter((entry) => entry.event.tuplet && tuplets.has(entry.event.tuplet.id)).map((entry) => entry.event.id),
-    ])
-  } else {
-    wanted = new Set(
-      all
-        .filter((entry) => entry.measure >= selection.from && entry.measure <= selection.to)
-        .map((entry) => entry.event.id),
-    )
-  }
-  const runs: Placed[][] = []
-  all.forEach((entry, index) => {
-    if (!wanted.has(entry.event.id)) return
-    const previous = all[index - 1]
-    if (runs.length > 0 && previous && wanted.has(previous.event.id)) runs[runs.length - 1].push(entry)
-    else runs.push([entry])
-  })
-
   const cloner = new Cloner(score, octaves)
   const placed: Event[] = []
-  for (const run of runs) {
-    const clones = run.map((entry) => cloner.event(entry.event))
-    placed.push(...writeEvents(score, target, run[0].measure, run[0].offset, clones).placed)
+  if (!selection.byNotes) {
+    // A measure range is copied whole: the voices of the target beyond those of the source go.
+    const removed = new Set<string>()
+    for (let index = selection.from; index <= selection.to; index++) {
+      const measure = target.measures[index]
+      const kept = source.measures[index].extraVoices?.length ?? 0
+      if (!measure.extraVoices || measure.extraVoices.length <= kept) continue
+      for (const events of measure.extraVoices.splice(kept)) events.forEach((event) => removed.add(event.id))
+      trimVoices(measure)
+    }
+    dropReferences(score, target, removed)
+  }
+  // Each voice goes to the same voice of the target, in runs of consecutive events, each written
+  // from the onset of its first event.
+  const tuplets = new Set(selection.events.flatMap((entry) => (entry.event.tuplet ? [entry.event.tuplet.id] : [])))
+  for (let voice = 0; voice < staffVoiceCount(source); voice++) {
+    const all = staffTimeline(score, source, voice)
+    const wanted = new Set(
+      selection.byNotes
+        ? [
+            ...selection.events.filter((entry) => entry.voice === voice).map((entry) => entry.event.id),
+            ...all
+              .filter((entry) => entry.event.tuplet && tuplets.has(entry.event.tuplet.id))
+              .map((entry) => entry.event.id),
+          ]
+        : all
+            .filter((entry) => entry.measure >= selection.from && entry.measure <= selection.to)
+            .map((entry) => entry.event.id),
+    )
+    const runs: Placed[][] = []
+    all.forEach((entry, index) => {
+      if (!wanted.has(entry.event.id)) return
+      const previous = all[index - 1]
+      const follows = previous && wanted.has(previous.event.id) && previous.measure >= entry.measure - 1
+      if (runs.length > 0 && follows) runs[runs.length - 1].push(entry)
+      else runs.push([entry])
+    })
+    for (const run of runs) {
+      const clones = run.map((entry) => cloner.event(entry.event))
+      placed.push(...writeEvents(score, target, run[0].measure, run[0].offset, clones, voice).placed)
+    }
   }
   cloner.fixTrillLines(placed)
 

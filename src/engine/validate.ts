@@ -2,12 +2,13 @@
  * Whole-score consistency checks, run after every tool call. A problem here is an engine bug,
  * never a mistake of the model.
  */
-import { isMeasureFull, onsets } from './measure'
+import { isMeasureFull } from './measure'
 import { dottedLength, measureLength } from './model/duration'
 import { add, compare, equals, frac, mul, ZERO } from './model/fraction'
 import { getInstrument } from './model/instruments'
 import type { Event, Score } from './model/types'
 import { captureProblems } from './ops/captures'
+import { MAX_VOICES, measureEvents, measureOnsets, measureVoices } from './voices'
 
 export function validateScore(score: Score): string[] {
   const problems: string[] = []
@@ -24,34 +25,42 @@ export function validateScore(score: Score): string[] {
       count(measure.id)
       const info = score.measures[index]
       if (!info) return
-      if (!isMeasureFull(measure.events, info.time)) problems.push(`${staff.id} m${index + 1} is not full`)
-      const starts = onsets(measure.events)
-      const valid = [...starts, measureLength(info.time)]
+      const voices = measureVoices(measure)
+      if (voices.length > MAX_VOICES) problems.push(`${staff.id} m${index + 1} has ${voices.length} voices`)
+      const last = measure.extraVoices?.at(-1)
+      if (measure.extraVoices && (!last || last.every((event) => event.kind === 'rest'))) {
+        problems.push(`${staff.id} m${index + 1} ends with an empty voice`)
+      }
+      voices.forEach((events, voice) => {
+        const where = `${staff.id} m${index + 1}${voices.length > 1 ? ` voice ${voice + 1}` : ''}`
+        if (!isMeasureFull(events, info.time)) problems.push(`${where} is not full`)
+        // Tuplets: contiguous groups inside one voice of one measure that add up to `actual` equal units.
+        const groups = new Map<string, Event[]>()
+        events.forEach((event) => {
+          count(event.id)
+          eventIds.add(event.id)
+          if (event.kind === 'note') event.heads.forEach((head) => count(head.id))
+          if (event.tuplet) groups.set(event.tuplet.id, [...(groups.get(event.tuplet.id) ?? []), event])
+        })
+        for (const [id, group] of groups) {
+          const first = events.indexOf(group[0])
+          if (events.slice(first, first + group.length).some((event) => event.tuplet?.id !== id)) {
+            problems.push(`tuplet ${id} is not contiguous in ${where}`)
+          }
+          const lengths = group.map((event) => dottedLength(event.value, event.dots))
+          const written = lengths.reduce(add, ZERO)
+          const unit = lengths.reduce((min, length) => (compare(length, min) < 0 ? length : min))
+          if (!equals(written, mul(unit, frac(group[0].tuplet!.actual)))) problems.push(`tuplet ${id} is incomplete`)
+        }
+      })
+      const valid = [...measureOnsets(measure), measureLength(info.time)]
       for (const dynamic of measure.dynamics) {
         count(dynamic.id)
         if (!valid.some((onset) => equals(onset, dynamic.offset))) problems.push(`${dynamic.id} is not on an onset`)
       }
-      // Tuplets: contiguous groups inside one measure that add up to `actual` equal units.
-      const groups = new Map<string, Event[]>()
-      measure.events.forEach((event) => {
-        count(event.id)
-        eventIds.add(event.id)
-        if (event.kind === 'note') event.heads.forEach((head) => count(head.id))
-        if (event.tuplet) groups.set(event.tuplet.id, [...(groups.get(event.tuplet.id) ?? []), event])
-      })
-      for (const [id, group] of groups) {
-        const first = measure.events.indexOf(group[0])
-        if (measure.events.slice(first, first + group.length).some((event) => event.tuplet?.id !== id)) {
-          problems.push(`tuplet ${id} is not contiguous in ${staff.id} m${index + 1}`)
-        }
-        const lengths = group.map((event) => dottedLength(event.value, event.dots))
-        const written = lengths.reduce(add, ZERO)
-        const unit = lengths.reduce((min, length) => (compare(length, min) < 0 ? length : min))
-        if (!equals(written, mul(unit, frac(group[0].tuplet!.actual)))) problems.push(`tuplet ${id} is incomplete`)
-      }
     })
     for (const measure of staff.measures) {
-      for (const event of measure.events) {
+      for (const event of measureEvents(measure)) {
         if (
           event.kind === 'note' &&
           event.ornament?.type === 'trill' &&
@@ -75,7 +84,7 @@ export function validateScore(score: Score): string[] {
             problems.push(`hairpin ${spanner.id} refers to a missing measure`)
             continue
           }
-          const valid = [...onsets(measure.events), measureLength(info.time)]
+          const valid = [...measureOnsets(measure), measureLength(info.time)]
           if (!valid.some((onset) => equals(onset, anchor.offset)))
             problems.push(`hairpin ${spanner.id} is not on an onset`)
         }

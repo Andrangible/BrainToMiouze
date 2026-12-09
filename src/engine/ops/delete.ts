@@ -1,5 +1,6 @@
 import { newId } from '../model/ids'
 import type { Event, Id, Score } from '../model/types'
+import { measureEvents, measureVoices, setVoiceEvents, trimVoices, voiceEvents } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
 import { findStaff } from './staves'
@@ -26,7 +27,7 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
   const removed = new Set<Id>()
   const changed: string[] = []
   if (selection.byNotes) {
-    for (const { staff, measure, event, head } of selection.events) {
+    for (const { staff, measure, event, head, voice } of selection.events) {
       const staffMeasure = staff.measures[measure]
       if (event.kind === 'rest') continue
       if (head && event.heads.length > 1) {
@@ -41,20 +42,30 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
         dots: event.dots,
         ...(event.tuplet ? { tuplet: event.tuplet } : {}),
       }
-      staffMeasure.events = staffMeasure.events.map((other) => (other === event ? rest : other))
+      const events = voiceEvents(staffMeasure, voice)!
+      setVoiceEvents(
+        staffMeasure,
+        voice,
+        events.map((other) => (other === event ? rest : other)),
+      )
       removed.add(event.id)
       changed.push(rest.id)
     }
     for (const { staff, measure } of selection.events) {
-      staff.measures[measure].events = collapse(score, staff.measures[measure].events)
+      const staffMeasure = staff.measures[measure]
+      measureVoices(staffMeasure).forEach((events, voice) =>
+        setVoiceEvents(staffMeasure, voice, collapse(score, events)),
+      )
+      trimVoices(staffMeasure)
     }
     for (const staff of selection.staves) dropReferences(score, staff, removed)
   } else {
     for (const staff of selection.staves) {
       for (let index = selection.from; index <= selection.to; index++) {
         const measure = staff.measures[index]
-        measure.events.forEach((event) => removed.add(event.id))
+        measureEvents(measure).forEach((event) => removed.add(event.id))
         measure.events = [fullMeasureRest(score)]
+        delete measure.extraVoices
         measure.dynamics = []
         changed.push(measure.events[0].id)
       }
@@ -84,7 +95,7 @@ function deleteMeasures(score: Score, params: DeleteParams): OpResult {
   for (const staff of score.staves) {
     staff.measures
       .slice(selection.from, selection.to + 1)
-      .forEach((measure) => measure.events.forEach((event) => removed.add(event.id)))
+      .forEach((measure) => measureEvents(measure).forEach((event) => removed.add(event.id)))
     staff.measures.splice(selection.from, count)
   }
   score.measures.splice(selection.from, count)

@@ -1,8 +1,8 @@
-import { onsets } from '../measure'
 import { measureLength } from '../model/duration'
 import { add, compare, equals, type Fraction, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import type { Anchor, DynamicMark, Score, Staff } from '../model/types'
+import { measureOnsets } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { beatOffset, measureIndex } from './position'
 import { findStaff } from './staves'
@@ -42,7 +42,7 @@ function anchorAt(score: Score, staff: Staff, measure: number, beat: number | un
     allowEnd && beat !== undefined && beat > score.measures[index].time.beats
       ? len
       : beatOffset(score, index, beat ?? 1)
-  const starts = onsets(staff.measures[index].events)
+  const starts = measureOnsets(staff.measures[index])
   const valid = allowEnd ? [...starts, len] : starts
   if (!valid.some((onset) => equals(onset, offset))) {
     const choices = starts.map((onset) => beatText(score, index, onset)).join(', ')

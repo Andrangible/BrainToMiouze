@@ -47,9 +47,9 @@ const plural = (count: number, one: string, many: string) => `${count} ${count >
 const inStaff = (staff?: string) => (staff ? ` dans « ${staff} »` : '')
 
 export const W = {
-  otherVoices: (staff: string, voice: string): WarningKind => ({
+  otherVoices: (staff: string, max: number): WarningKind => ({
     message: (n, where) =>
-      `${plural(n, 'note', 'notes')} d’une autre voix que la voix ${voice} ignorée${n > 1 ? 's' : ''}${inStaff(staff)}${where} : une seule voix par portée.`,
+      `${plural(n, 'note', 'notes')} d’une voix au-delà de la ${max}e ignorée${n > 1 ? 's' : ''}${inStaff(staff)}${where} : ${max} voix au plus par portée.`,
   }),
   grace: (staff: string): WarningKind => ({
     message: (n, where) => `${plural(n, 'appoggiature ignorée', 'appoggiatures ignorées')}${inStaff(staff)}${where}.`,

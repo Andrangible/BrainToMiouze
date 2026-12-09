@@ -4,6 +4,7 @@ import { eventLength, measureLength } from '../model/duration'
 import { add, compare, type Fraction, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import type { Event, KeySignature, Score, TimeSignature } from '../model/types'
+import { measureVoices, setVoiceEvents, trimVoices } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { measureIndex } from './position'
 import { fullMeasureRest } from './timeline'
@@ -80,12 +81,12 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
     const previous = score.measures[start].time
     for (let i = start; i < score.measures.length && sameTime(score.measures[i].time, previous); i++) {
       for (const staff of score.staves) {
-        staff.measures[i].events = refit(
-          score,
-          staff.measures[i].events,
-          measureLength(time),
-          `Measure ${i + 1} of ${staff.name}`,
-        )
+        const measure = staff.measures[i]
+        measureVoices(measure).forEach((events, voice) => {
+          const where = `Measure ${i + 1}${voice > 0 ? ` (voice ${voice + 1})` : ''} of ${staff.name}`
+          setVoiceEvents(measure, voice, refit(score, events, measureLength(time), where))
+        })
+        trimVoices(measure)
       }
       score.measures[i].time = { ...time }
     }

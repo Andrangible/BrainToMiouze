@@ -7,6 +7,7 @@ import type { Event, NoteHead, Score, Staff } from '../model/types'
 import { EngineError } from './errors'
 import { measureIndex } from './position'
 import { findStaff } from './staves'
+import { measureVoices, voiceEvents } from '../voices'
 
 export interface SelectionInput {
   /** Note head, rest or event ids. */
@@ -23,6 +24,8 @@ export interface SelectedEvent {
   event: Event
   /** When a single head of a chord was selected. */
   head?: NoteHead
+  /** 0-based voice of the event in its measure. */
+  voice: number
 }
 
 export interface ResolvedSelection {
@@ -30,7 +33,7 @@ export interface ResolvedSelection {
   /** 0-based inclusive measure range covered by the selection. */
   from: number
   to: number
-  /** Selected events, in score order (staff, then time). */
+  /** Selected events, in score order (staff, measure, voice, then time). */
   events: SelectedEvent[]
   byNotes: boolean
   /** Every staff and every measure (e.g. "transpose tout"). */
@@ -47,14 +50,13 @@ export function resolveSelection(score: Score, selection: SelectionInput = {}): 
       if (!location) throw new EngineError(`Unknown note id "${id}": use ids from the score view or the selection`)
       if (seen.has(location.event.id)) continue
       seen.add(location.event.id)
-      events.push({ staff: location.staff, measure: location.measureIndex, event: location.event, head: location.head })
+      const { staff, measureIndex: measure, event, head, voice } = location
+      events.push({ staff, measure, event, head, voice })
     }
-    const order = (entry: SelectedEvent) => score.staves.indexOf(entry.staff) * 1e6 + entry.measure * 1e3
-    events.sort(
-      (a, b) =>
-        order(a) - order(b) ||
-        a.staff.measures[a.measure].events.indexOf(a.event) - b.staff.measures[b.measure].events.indexOf(b.event),
-    )
+    const order = (entry: SelectedEvent) => score.staves.indexOf(entry.staff) * 1e6 + entry.measure * 10 + entry.voice
+    const indexIn = (entry: SelectedEvent) =>
+      voiceEvents(entry.staff.measures[entry.measure], entry.voice)!.indexOf(entry.event)
+    events.sort((a, b) => order(a) - order(b) || indexIn(a) - indexIn(b))
     const staves = [...new Set(events.map((entry) => entry.staff))]
     const measures = events.map((entry) => entry.measure)
     return { staves, from: Math.min(...measures), to: Math.max(...measures), events, byNotes: true, wholeScore: false }
@@ -67,7 +69,9 @@ export function resolveSelection(score: Score, selection: SelectionInput = {}): 
   const events: SelectedEvent[] = []
   for (const staff of staves) {
     for (let measure = from; measure <= to; measure++) {
-      for (const event of staff.measures[measure].events) events.push({ staff, measure, event })
+      measureVoices(staff.measures[measure]).forEach((list, voice) => {
+        for (const event of list) events.push({ staff, measure, event, voice })
+      })
     }
   }
   const wholeScore = !selection.staff && from === 0 && to === score.measures.length - 1

@@ -3,7 +3,7 @@
  * XML document through a few standard DOM properties (childNodes, nodeName, getAttribute, textContent),
  * shared by the browser's DOMParser and by xmldom in tests and scripts.
  *
- * What the model cannot hold (other voices, grace notes, clef changes, lyrics, repeats…) is dropped
+ * What the model cannot hold (a fifth voice on a staff, grace notes, clef changes, lyrics, repeats…) is dropped
  * and reported as warnings, never as errors. Pitches are stored as sounding pitches; measures are
  * completed with rests; ids are new.
  */
@@ -13,6 +13,7 @@ import { add, compare, equals, type Fraction, frac, mul, sub, ZERO } from '../mo
 import { newId } from '../model/ids'
 import { getInstrument, type InstrumentKey } from '../model/instruments'
 import { diatonicStepAbove, midiNumber } from '../model/pitch'
+import { MAX_VOICES, trimVoices } from '../voices'
 import type {
   Anchor,
   Articulation,
@@ -90,6 +91,8 @@ interface SpanMark {
 }
 
 interface RawEvent {
+  /** `<voice>` of the file ("1" when absent). */
+  voice: string
   /** Position in the measure from the file's durations, in whole notes (before a pickup shift). */
   onset: Fraction
   length: Fraction
@@ -122,6 +125,7 @@ interface RawDirection {
 }
 
 interface RawStaffMeasure {
+  /** Events of every voice, in file order. */
   events: RawEvent[]
   directions: RawDirection[]
 }
@@ -305,8 +309,6 @@ function readPart(
   let divisions = 1
   let transposition: Transposition = { diatonic: 0, chromatic: 0, octaveChange: 0 }
   let writtenFifths = 0
-  /** Voice kept on each staff: the first one that has a note or rest. */
-  const mainVoice = new Map<number, string>()
   const toWhole = (duration: number): Fraction => frac(Math.max(0, duration), 4 * divisions)
 
   children(partNode, 'measure').forEach((measureNode, index) => {
@@ -404,13 +406,7 @@ function readPart(
             warnings.add(`cue-${part.id}`, W.cue(label), measureNumber)
             break
           }
-          if (!mainVoice.has(staff)) mainVoice.set(staff, voice)
           const restNode = child(node, 'rest')
-          if (mainVoice.get(staff) !== voice) {
-            if (!restNode)
-              warnings.add(`voice-${part.id}-${staff}`, W.otherVoices(label, mainVoice.get(staff)!), measureNumber)
-            break
-          }
           const pitch = readPitch(node, transposition, part, warnings, measureNumber)
           const ties = [...children(node, 'tie'), ...children(node, 'notations').flatMap((n) => children(n, 'tied'))]
           const tieStart = ties.some((tie) => attr(tie, 'type') === 'start')
@@ -423,13 +419,23 @@ function readPart(
             }
             break
           }
-          const event = readEvent(node, onset, duration, pitch, tieStart, !!restNode, transposition, writtenFifths)
+          const event = readEvent(
+            node,
+            voice,
+            onset,
+            duration,
+            pitch,
+            tieStart,
+            !!restNode,
+            transposition,
+            writtenFifths,
+          )
           if (event.heads.length === 0 && !event.rest) break
           for (const head of event.heads) part.midiNumbers.push(midiNumber(head.pitch))
           readNotations(node, event, part, warnings, measureNumber)
           const target = staffMeasure(staff)
           // Two notes at the same time in one voice (some exporters): only the first is kept.
-          const previous = target.events.at(-1)
+          const previous = target.events.findLast((other) => other.voice === voice)
           if (previous && compare(onset, add(previous.onset, previous.length)) < 0) {
             warnings.add(`overlap-${part.id}`, W.chordedVoices(label), measureNumber)
             break
@@ -516,6 +522,7 @@ function readPitch(
 
 function readEvent(
   node: XmlNode,
+  voice: string,
   onset: Fraction,
   length: Fraction,
   pitch: Pitch | undefined,
@@ -530,6 +537,7 @@ function readEvent(
   const actual = modification ? int(text(modification, 'actual-notes')) : undefined
   const normal = modification ? int(text(modification, 'normal-notes')) : undefined
   const event: RawEvent = {
+    voice,
     onset,
     length,
     rest,
@@ -684,7 +692,7 @@ function restsBetween(score: Score, start: Fraction, end: Fraction): RestEvent[]
   }
 }
 
-/** Lays the kept voice of one staff in one measure out on the model's grid. */
+/** Lays one voice of one staff in one measure out on the model's grid. */
 function layOut(
   score: Score,
   raw: RawEvent[],
@@ -967,6 +975,21 @@ function buildStaff(
   const laidMeasures: Laid[] = []
   const rawMeasures: RawStaffMeasure[] = []
 
+  // Voices of the file on this staff, by number: the first four become voices 1 to 4 of the model.
+  // A voice with rests only (some exporters fill every voice) takes no place.
+  const fileVoices = new Map<string, boolean>()
+  for (const rawMeasure of part.measures) {
+    for (const r of rawMeasure?.staves[staffIndex]?.events ?? []) {
+      fileVoices.set(r.voice, (fileVoices.get(r.voice) ?? false) || !r.rest)
+    }
+  }
+  const voiceNumber = (voice: string) => int(voice) ?? Number.MAX_SAFE_INTEGER
+  const ranked = [...fileVoices.keys()]
+    .filter((voice) => fileVoices.get(voice))
+    .sort((a, b) => voiceNumber(a) - voiceNumber(b) || a.localeCompare(b))
+  if (ranked.length === 0) ranked.push(...fileVoices.keys())
+  const modelVoice = new Map(ranked.slice(0, MAX_VOICES).map((voice, index) => [voice, index]))
+
   score.measures.forEach((info, index) => {
     const capacity = measureLength(info.time)
     const rawMeasure = part.measures[index]
@@ -981,18 +1004,40 @@ function buildStaff(
     ) {
       warnings.add('incomplete', W.incomplete(), index + 1)
     }
-    let laid: Laid
-    try {
-      laid = layOut(score, raw.events, capacity, shift, (count) =>
-        warnings.add(`overfull-${staff.id}`, W.overfull(label), index + 1, count),
-      )
-    } catch (error) {
-      if (!(error instanceof LayoutError)) throw error
-      warnings.add(`unreadable-${staff.id}-${error.message}`, W.unreadable(label, error.message), index + 1)
-      const rest: RestEvent = { kind: 'rest', id: newId(score, 'e'), value: 'whole', dots: 0, fullMeasure: true }
-      laid = { events: [rest], byRaw: new Map(), points: [{ d: ZERO, t: ZERO }] }
+    const byVoice: RawEvent[][] = []
+    for (const r of raw.events) {
+      const voice = modelVoice.get(r.voice)
+      if (voice === undefined) {
+        if (!r.rest) warnings.add(`voice-${staff.id}`, W.otherVoices(label, MAX_VOICES), index + 1)
+        continue
+      }
+      while (byVoice.length <= voice) byVoice.push([])
+      byVoice[voice].push(r)
     }
-    const measure: StaffMeasure = { id: newId(score, 'm'), events: laid.events, dynamics: [] }
+    if (byVoice.length === 0) byVoice.push([])
+    const laid: Laid = { events: [], byRaw: new Map(), points: [] }
+    const voices = byVoice.map((events, voice) => {
+      let voiceLaid: Laid
+      try {
+        voiceLaid = layOut(score, events, capacity, shift, (count) =>
+          warnings.add(`overfull-${staff.id}`, W.overfull(label), index + 1, count),
+        )
+      } catch (error) {
+        if (!(error instanceof LayoutError)) throw error
+        const where = byVoice.length > 1 ? ` (voix ${voice + 1})` : ''
+        warnings.add(`unreadable-${staff.id}-${error.message}`, W.unreadable(label + where, error.message), index + 1)
+        const rest: RestEvent = { kind: 'rest', id: newId(score, 'e'), value: 'whole', dots: 0, fullMeasure: true }
+        voiceLaid = { events: [rest], byRaw: new Map(), points: [{ d: ZERO, t: ZERO }] }
+      }
+      for (const [r, event] of voiceLaid.byRaw) laid.byRaw.set(r, event)
+      laid.points.push(...voiceLaid.points)
+      return voiceLaid.events
+    })
+    laid.points.sort((a, b) => compare(a.d, b.d))
+    laid.events = voices[0]
+    const measure: StaffMeasure = { id: newId(score, 'm'), events: voices[0], dynamics: [] }
+    if (voices.length > 1) measure.extraVoices = voices.slice(1)
+    trimVoices(measure)
     staff.measures.push(measure)
     laidMeasures.push(laid)
     rawMeasures.push({

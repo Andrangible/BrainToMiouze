@@ -9,6 +9,7 @@ import { getInstrument, staffLayout } from './model/instruments'
 import { keyName } from './model/key'
 import { formatPitchInKey } from './model/pitch'
 import type { Event, Score, Staff, Pitch } from './model/types'
+import { hasVoices, measureEvents, measureVoices } from './voices'
 
 const DURATION: Record<Event['value'], string> = {
   whole: 'w',
@@ -27,6 +28,9 @@ export const VIEW_LEGEND =
   '"~" tied to the next note, "<C4 E4>q" chord, "r" rest, "R" whole-measure rest, "3[...]" triplet ' +
   '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks, ' +
   '"(" and ")" slur start and end, "!p!" dynamic, "!<(!" … "!<)!" crescendo hairpin, "!>(!" … "!>)!" diminuendo.'
+
+/** Added to the legend when a staff has several voices somewhere. */
+export const VOICES_LEGEND = '" & " separates the voices of a measure: voice 1 (stems up), then voice 2 (stems down)…'
 
 function eventText(event: Event, withIds: boolean, fifths: number): string {
   const formatPitch = (pitch: Pitch) => formatPitchInKey(pitch, fifths)
@@ -67,14 +71,21 @@ function marksAt(score: Score, staff: Staff, index: number, offset: Fraction): s
   return marks.join('')
 }
 
-function measureText(score: Score, staff: Staff, index: number, withIds: boolean): string {
-  const events = staff.measures[index].events
+function voiceText(
+  score: Score,
+  staff: Staff,
+  index: number,
+  events: Event[],
+  withIds: boolean,
+  marksHere: (offset: Fraction) => boolean,
+): string {
   const starts = onsets(events)
   const slurs = score.spanners.filter((s) => s.kind === 'slur' && s.staffId === staff.id)
   const text = (event: Event, i: number) => {
     const opens = slurs.filter((s) => s.kind === 'slur' && s.start === event.id).length
     const closes = slurs.filter((s) => s.kind === 'slur' && s.end === event.id).length
-    return `${marksAt(score, staff, index, starts[i])}${'('.repeat(opens)}${eventText(event, withIds, score.measures[index].key.fifths)}${')'.repeat(closes)}`
+    const marks = marksHere(starts[i]) ? marksAt(score, staff, index, starts[i]) : ''
+    return `${marks}${'('.repeat(opens)}${eventText(event, withIds, score.measures[index].key.fifths)}${')'.repeat(closes)}`
   }
   const parts: string[] = []
   let i = 0
@@ -93,15 +104,25 @@ function measureText(score: Score, staff: Staff, index: number, withIds: boolean
     const label = tuplet.actual === 3 && tuplet.normal === 2 ? '3' : `${tuplet.actual}:${tuplet.normal}`
     parts.push(`${label}[${group.join(' ')}]`)
   }
-  const end = marksAt(score, staff, index, measureLength(score.measures[index].time))
-  if (end) parts.push(end)
   return parts.join(' ')
+}
+
+function measureText(score: Score, staff: Staff, index: number, withIds: boolean): string {
+  const voices = measureVoices(staff.measures[index])
+  // Directions are shown once, in the first voice that has an event at their position.
+  const voiceStarts = voices.map((events) => onsets(events))
+  const owner = (offset: Fraction) => voiceStarts.findIndex((starts) => starts.some((start) => equals(start, offset)))
+  const texts = voices.map((events, voice) =>
+    voiceText(score, staff, index, events, withIds, (offset) => owner(offset) === voice),
+  )
+  const end = marksAt(score, staff, index, measureLength(score.measures[index].time))
+  return texts.join(' & ') + (end ? ` ${end}` : '')
 }
 
 /** 1-based number of the last measure with notes on this staff, or 0. */
 export function lastWrittenMeasure(staff: Staff): number {
   for (let index = staff.measures.length - 1; index >= 0; index--) {
-    if (staff.measures[index].events.some((event) => event.kind === 'note')) return index + 1
+    if (measureEvents(staff.measures[index]).some((event) => event.kind === 'note')) return index + 1
   }
   return 0
 }
@@ -158,7 +179,8 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
         (last ? `last written measure ${last}` : 'no notes yet'),
     )
   }
-  lines.push(VIEW_LEGEND)
+  const voices = score.staves.some((staff) => staff.measures.some(hasVoices))
+  lines.push(voices ? `${VIEW_LEGEND} ${VOICES_LEGEND}` : VIEW_LEGEND)
   if (from > 1 || to < total) lines.push(`Showing measures ${from}–${to} of ${total}.`)
   for (const staff of score.staves) {
     const measures = staff.measures
