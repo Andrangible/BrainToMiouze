@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, loadRadialPrefs, radialItems } from './radial'
+import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems } from './radial'
 
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) })
 
@@ -23,21 +23,26 @@ describe('radial menu', () => {
     })
   })
 
-  it('nudges by a value that a tap cycles through the note values', () => {
-    let prefs = DEFAULT_PREFS
+  it('nudges by the value of the first selected note, which a tap cycles through the note values', () => {
+    let value = initialNudgeValue({ rests: false, first: 'eighth' })
+    expect(initialNudgeValue(undefined)).toBe('quarter')
     const seen: string[] = []
     for (let i = 0; i < 6; i++) {
-      const items = radialItems('nudge', prefs)
-      seen.push(prefs.nudgeValue)
+      const items = radialItems('nudge', DEFAULT_PREFS, { rests: false }, value)
+      seen.push(value)
       expect(items.find((item) => item.key === 'nudge-later')?.action).toEqual({
         kind: 'nudge',
         direction: 1,
-        value: prefs.nudgeValue,
+        value,
         mode: 'overwrite',
       })
-      prefs = items.find((item) => item.key === 'nudge-value')!.toggle!
+      value = items.find((item) => item.key === 'nudge-value')!.cycle!
     }
-    expect(seen).toEqual(['quarter', 'eighth', '16th', 'whole', 'half', 'quarter'])
+    expect(seen).toEqual(['eighth', '16th', 'whole', 'half', 'quarter', 'eighth'])
+    // Without a value given, the first value of the selection.
+    expect(radialItems('nudge', DEFAULT_PREFS, { rests: true, first: 'half' })[1].action).toMatchObject({
+      value: 'half',
+    })
   })
 
   it('has no way back in the ring: the center of a sub-menu is its parent', () => {
@@ -51,11 +56,8 @@ describe('radial menu', () => {
       ...DEFAULT_PREFS,
       where: 'before',
       modes: { ...DEFAULT_PREFS.modes, duration: 'insert' },
-      nudgeValue: 'eighth',
     })
-    expect(loadRadialPrefs(storage({ modes: { insert: 'sideways' }, nudgeValue: 'breve', value: 7 }))).toEqual(
-      DEFAULT_PREFS,
-    )
+    expect(loadRadialPrefs(storage({ modes: { insert: 'sideways' }, value: 7 }))).toEqual(DEFAULT_PREFS)
     expect(loadRadialPrefs({ getItem: () => '{oops' })).toEqual(DEFAULT_PREFS)
   })
 })

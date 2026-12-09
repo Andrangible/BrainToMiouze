@@ -225,11 +225,25 @@ describe('manual commands', () => {
       summary: 'Décalé d’une croche plus tard (Flûte, mesure 1) ; ce qui suivait est écrasé',
     })
     expect(outcome.selection).toEqual(selection)
-    outcome = runManualCommand(outcome.state, { kind: 'nudge', direction: -1, value: 'eighth' }, selection)
-    expect(outcome.state.entries.at(-1)?.summary).toBe(
-      'Décalé d’une croche plus tôt (Flûte, mesure 1) ; des silences complètent la place',
+    // Nudges one after the other on the same notes: one entry and one undo step, with the net move.
+    outcome = runManualCommand(outcome.state, { kind: 'nudge', direction: 1, value: 'quarter' }, outcome.selection!)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Décaler de 3 croches plus tard',
+      summary: expect.stringMatching(/^Décalé de 3 croches plus tard \(Flûte, mesures? 1/),
+    })
+    outcome = runManualCommand(outcome.state, { kind: 'nudge', direction: -1, value: '16th' }, outcome.selection!)
+    expect(outcome.state.entries.at(-1)?.command).toBe('Décaler de 5 doubles croches plus tard')
+    expect(outcome.state.undoStack).toHaveLength(1)
+    expect(parseProject(serializeProject(outcome.state, 'p')).session.entries.at(-1)?.nudgeRun?.net).toBe(10)
+    // Another mode: a new step.
+    const other = runManualCommand(
+      outcome.state,
+      { kind: 'nudge', direction: -1, value: 'quarter', mode: 'insert' },
+      outcome.selection!,
     )
-    expect(outcome.state.undoStack).toHaveLength(2)
+    expect(other.state.entries.at(-1)?.command).toBe('Décaler d’une noire plus tôt (en insérant)')
+    expect(other.state.undoStack).toHaveLength(2)
+    expect(undo(outcome.state).score).toEqual(state.score)
 
     // Too early: a French reason, nothing changed.
     const failed = runManualCommand(state, { kind: 'nudge', direction: -1, value: 'half' }, { kind: 'notes', ids: [g] })

@@ -19,7 +19,7 @@ import type { NoteValue, Score } from '../engine/model/types'
 import { locate } from '../engine/query'
 import { validateScore } from '../engine/validate'
 import { describeSelection, rangeStaves, selectionLabel, type UISelection } from './selection'
-import { frenchPitch, pushEntry, type SessionState, UNDO_LIMIT } from './session'
+import { frenchPitch, pushEntry, type SessionEntry, type SessionState, UNDO_LIMIT } from './session'
 
 export type InsertWhere = 'before' | 'after'
 export type { WriteMode }
@@ -51,6 +51,31 @@ function modeSuffix(action: { kind: 'insert' | 'duration' | 'dot' | 'nudge'; mod
 /** "Décaler d’une noire plus tard", "Décaler d’un demi-soupir plus tôt" (the value as a note). */
 function nudgeText(value: NoteValue, direction: 1 | -1): string {
   return `Décaler d’${withArticle(value, false)} plus ${direction > 0 ? 'tard' : 'tôt'}`
+}
+
+/** Length of each value in 32nd notes: the unit of a run of nudges. */
+const THIRTY_SECONDS: Record<NoteValue, number> = { whole: 32, half: 16, quarter: 8, eighth: 4, '16th': 2, '32nd': 1 }
+
+const PLURAL_NOTE_NAMES: Record<NoteValue, string> = {
+  whole: 'rondes',
+  half: 'blanches',
+  quarter: 'noires',
+  eighth: 'croches',
+  '16th': 'doubles croches',
+  '32nd': 'triples croches',
+}
+
+/**
+ * The net move of a run of nudges (in 32nd notes, positive: later), in the largest value it counts:
+ * "Décaler d’une noire plus tard", "Décalé de 3 croches plus tôt", "Revenu à la place de départ".
+ */
+export function nudgeMoveText(net: number, form: 'command' | 'summary'): string {
+  if (net === 0) return form === 'command' ? 'Revenir à la place de départ' : 'Revenu à la place de départ'
+  const size = Math.abs(net)
+  const value = (Object.keys(THIRTY_SECONDS) as NoteValue[]).find((key) => size % THIRTY_SECONDS[key] === 0)!
+  const count = size / THIRTY_SECONDS[value]
+  const amount = count === 1 ? `d’${withArticle(value, false)}` : `de ${count} ${PLURAL_NOTE_NAMES[value]}`
+  return `${form === 'command' ? 'Décaler' : 'Décalé'} ${amount} plus ${net > 0 ? 'tard' : 'tôt'}`
 }
 
 /** What a change of length did around it, in words. */
@@ -184,11 +209,14 @@ interface Applied {
   summary: string
 }
 
-/** What the duration sub-menu shows of the selection: rests or notes, and the value they all share. */
+/**
+ * What the duration and nudge sub-menus show of the selection: rests or notes, the value they all
+ * share, and the value of the first one.
+ */
 export function selectionDurationInfo(
   score: Score,
   selection: UISelection,
-): { rests: boolean; value?: NoteValue; dotted?: boolean } {
+): { rests: boolean; value?: NoteValue; dotted?: boolean; first?: NoteValue } {
   const inputs = selectionInputs(score, selection)
   try {
     const durations = inputs.flatMap((input) => selectionDurations(score, input).durations)
@@ -197,6 +225,8 @@ export function selectionDurationInfo(
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
+      // The value of the first note or rest (without its dot): how far a nudge goes at first.
+      ...(first ? { first: first.value } : {}),
     }
   } catch {
     return { rests: false }
@@ -301,11 +331,11 @@ function apply(
       const ids = kept.length > 0 ? kept : fallback
       const where = whereText(score, ids)
       const after = effectsText(results, action.direction > 0 ? 'suivait' : 'précédait')
-      const done = nudgeText(action.value, action.direction).replace('Décaler', 'Décalé')
+      // The move itself is named by the run (see runManualCommand): one step or several.
       return {
         results,
         selection: selection.kind === 'range' ? selection : ids.length > 0 ? { kind: 'notes', ids } : undefined,
-        summary: `${done}${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
+        summary: `${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
       }
     }
   }
@@ -357,72 +387,85 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
   const changedIds = applied.results.flatMap((result) => result.changedIds)
   const warnings = applied.results.flatMap((result) => result.warnings)
 
+  // A pitch move or a nudge right after another one on the same selection (nothing else in between,
+  // nothing undone): the same entry and undo step, with the net move.
+  const last = state.entries.at(-1)
+  const snapshot = state.undoStack.at(-1)
+  const previous =
+    last?.kind === 'manual' && last.status === 'done' && snapshot?.entryId === last.id && state.redoStack.length === 0
+      ? last
+      : undefined
+  const same = (run: { selection: UISelection } | undefined) =>
+    !!run && JSON.stringify(run.selection) === JSON.stringify(selection)
+
+  let runEntry: Omit<SessionEntry, 'id'> | undefined
+  let merge = false
   if (action.kind === 'pitch') {
-    // One more step of a run of pitch moves on the same selection: the same entry and undo step.
     const step = stepOf(action)
-    const last = state.entries.at(-1)
-    const snapshot = state.undoStack.at(-1)
-    const run =
-      last?.kind === 'manual' &&
-      last.status === 'done' &&
-      last.pitchRun &&
-      snapshot?.entryId === last.id &&
-      state.redoStack.length === 0 &&
-      JSON.stringify(last.pitchRun.selection) === JSON.stringify(selection)
-        ? last.pitchRun
-        : undefined
+    const run = same(previous?.pitchRun) ? previous!.pitchRun : undefined
     const semitones = (run?.semitones ?? 0) + step.semitones
     const octaves = (run?.octaves ?? 0) + step.octaves
-    const entry = {
+    merge = !!run
+    runEntry = {
       command: pitchMoveText(semitones, octaves, 'command'),
-      kind: 'manual' as const,
-      status: 'done' as const,
+      kind: 'manual',
+      status: 'done',
       summary: pitchMoveText(semitones, octaves, 'summary') + applied.summary,
       warnings,
       calls: [],
       questions: [],
       provider: '',
-      selection: run ? last!.selection : selectionText,
+      selection: run ? previous!.selection : selectionText,
       pitchRun: { selection, semitones, octaves },
     }
-    if (run) {
-      return {
-        state: {
-          ...state,
-          score,
-          entries: [...state.entries.slice(0, -1), { ...entry, id: last!.id }],
-          undoStack: [...state.undoStack.slice(0, -1), { ...snapshot!, after: score }],
-          lastChangedIds: changedIds,
-        },
-        selection: applied.selection,
-      }
+  } else if (action.kind === 'nudge') {
+    const mode = action.mode ?? defaultMode('nudge')
+    const candidate = previous?.nudgeRun
+    const run = same(candidate) && candidate!.mode === mode ? candidate : undefined
+    const net = (run?.net ?? 0) + action.direction * THIRTY_SECONDS[action.value]
+    merge = !!run
+    const suffix = modeSuffix(action)
+    runEntry = {
+      command: nudgeMoveText(net, 'command') + suffix,
+      kind: 'manual',
+      status: 'done',
+      summary: nudgeMoveText(net, 'summary') + applied.summary,
+      warnings,
+      calls: [],
+      questions: [],
+      provider: '',
+      selection: run ? previous!.selection : selectionText,
+      // The selection the next nudge will come with: the same notes, after the move.
+      nudgeRun: { selection: applied.selection ?? selection, mode, net },
     }
-    const pushed = pushEntry(state, entry)
+  }
+  if (runEntry && merge) {
     return {
       state: {
         ...state,
         score,
-        entries: pushed.entries,
-        nextEntryId: pushed.nextEntryId,
-        undoStack: [...state.undoStack, { entryId: pushed.id, before: state.score, after: score }].slice(-UNDO_LIMIT),
-        redoStack: [],
+        entries: [...state.entries.slice(0, -1), { ...runEntry, id: last!.id }],
+        undoStack: [...state.undoStack.slice(0, -1), { ...snapshot!, after: score }],
         lastChangedIds: changedIds,
       },
       selection: applied.selection,
     }
   }
 
-  const pushed = pushEntry(state, {
-    command: applied.command ?? command,
-    kind: 'manual',
-    status: 'done',
-    summary: applied.summary,
-    warnings,
-    calls: [],
-    questions: [],
-    provider: '',
-    selection: selectionText,
-  })
+  const pushed = pushEntry(
+    state,
+    runEntry ?? {
+      command: applied.command ?? command,
+      kind: 'manual',
+      status: 'done',
+      summary: applied.summary,
+      warnings,
+      calls: [],
+      questions: [],
+      provider: '',
+      selection: selectionText,
+    },
+  )
   return {
     state: {
       ...state,

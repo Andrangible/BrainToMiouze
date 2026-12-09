@@ -57,6 +57,11 @@ export interface SessionEntry {
    * with the net move (semitones and octaves).
    */
   pitchRun?: { selection: UISelection; semitones: number; octaves: number }
+  /**
+   * Manual nudges made one after the other on the same selection, in the same mode: one entry and one
+   * undo step, with the net move in 32nd notes (positive: later).
+   */
+  nudgeRun?: { selection: UISelection; mode: 'insert' | 'overwrite'; net: number }
 }
 
 export interface Snapshot {

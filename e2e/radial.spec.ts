@@ -125,25 +125,41 @@ test.describe('radial menu on a touch screen', () => {
     const back = await middle(item(page, 'back'))
     expect(Math.hypot(back.x - nudgeButton.x, back.y - nudgeButton.y)).toBeLessThan(80)
 
-    // A quarter later, writing over what follows (default); the note stays selected.
+    // The root ring stays behind, faded.
+    await expect(item(page, 'pitch')).toHaveClass(/behind/)
+    await expect(item(page, 'nudge-later')).not.toHaveClass(/behind/)
+
+    // The value starts from the selected note (a whole note); a tap goes to the next one.
+    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /ronde/)
+    await item(page, 'nudge-value').tap()
+    await item(page, 'nudge-value').tap()
     await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /noire/)
+    // A quarter later, writing over what follows (default); the note stays selected.
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /écraser/)
     await item(page, 'nudge-later').tap()
     await expect(items(page).last()).toContainText('Décalé d’une noire plus tard (Flûte')
     await expect(chip(page)).toContainText('G5')
 
-    // An eighth earlier, in insert mode: both choices are remembered.
+    // An eighth earlier, in insert mode: a new step; twice: still one step, a quarter in all.
     await item(page, 'nudge-value').tap()
     await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /croche/)
     await item(page, 'mode').tap()
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
     await item(page, 'nudge-earlier').tap()
     await expect(items(page).last()).toContainText('Décaler d’une croche plus tôt (en insérant)')
-    await expect(items(page).last()).toContainText('Décalé d’une croche plus tôt (Flûte')
+    const count = await items(page).count()
+    await item(page, 'nudge-earlier').tap()
+    await expect(items(page).last()).toContainText('Décaler d’une noire plus tôt (en insérant)')
+    await expect(items(page).last()).toContainText('Décalé d’une noire plus tôt (Flûte')
+    expect(await items(page).count()).toBe(count)
 
-    // Back to the root, at its place; each sub-menu has its own mode.
+    // A button of the faded ring opens its own sub-menu; the center leads back to the root.
+    await item(page, 'pitch').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'pitch')
     await item(page, 'back').tap()
     await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    await expect(item(page, 'pitch')).not.toHaveClass(/behind/)
+    // Each sub-menu has its own mode.
     await item(page, 'duration').tap()
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /écraser/)
     await item(page, 'back').tap()
@@ -158,7 +174,9 @@ test.describe('radial menu on a touch screen', () => {
     await tap(page, firstHead(page))
     await tap(page, firstHead(page))
     await item(page, 'nudge').tap()
-    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /croche/)
+    // The mode is kept; the value starts again from the selection (its first note, as the chip names it).
+    const value = /G5, ([a-z]+)/.exec((await chip(page).textContent()) ?? '')![1]
+    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', new RegExp(`^Décaler d’une ${value} `))
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
   })
 

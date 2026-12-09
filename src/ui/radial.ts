@@ -1,6 +1,6 @@
 /**
  * The radial menu of the selection: its levels and items, the layout of the ring, and the choices it
- * remembers in this browser (insert before or after, insert or overwrite, the values used last).
+ * remembers in this browser (insert before or after, insert or overwrite, the value inserted last).
  */
 import type { NoteValue } from '../engine/model/types'
 import {
@@ -24,17 +24,25 @@ export interface RadialItem {
   action?: ManualAction
   /** Opens a sub-menu, around this button. */
   open?: RadialLevel
-  /** A choice that is not a command (before or after, insert or overwrite, a value): the prefs after a tap. */
+  /** A choice kept for next time (before or after, insert or overwrite): the prefs after a tap. */
   toggle?: RadialPrefs
+  /** The nudge value after a tap (not kept: it starts from the selection each time). */
+  cycle?: NoteValue
   /** Highlighted (the value used last, or the value of the selection). */
   current?: boolean
 }
 
-/** The selection as the duration sub-menu shows it: rests or notes, and the value they share. */
+/** The selection as the duration and nudge sub-menus show it: rests or notes, the value they share, the first value. */
 export interface SelectionDurations {
   rests: boolean
   value?: NoteValue
   dotted?: boolean
+  first?: NoteValue
+}
+
+/** The nudge value when the sub-menu opens: that of the first selected note or rest, else a quarter. */
+export function initialNudgeValue(durations: SelectionDurations | undefined): NoteValue {
+  return durations?.first ?? 'quarter'
 }
 
 /** The sub-menus with a choice between insert and overwrite. */
@@ -45,6 +53,7 @@ export function radialItems(
   level: RadialLevel,
   prefs: RadialPrefs,
   durations: SelectionDurations = { rests: false },
+  nudgeValue: NoteValue = initialNudgeValue(durations),
 ): RadialItem[] {
   switch (level) {
     case 'root':
@@ -83,15 +92,16 @@ export function radialItems(
         pitchItem('down-octave', 'octave-down', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
       ]
     case 'nudge': {
-      const value = prefs.nudgeValue
+      const value = nudgeValue
       const mode = prefs.modes.nudge
+      // From the selection's value, a tap goes to the next one (a 32nd: back to the whole note).
       const next = INSERT_VALUES[(INSERT_VALUES.indexOf(value) + 1) % INSERT_VALUES.length]
       return [
         {
           key: 'nudge-value',
           glyph: `note-${value}`,
           title: `Décaler d’une ${valueName(value, false)} (toucher pour changer : ${valueName(next, false)})`,
-          toggle: { ...prefs, nudgeValue: next },
+          cycle: next,
         },
         {
           key: 'nudge-later',
@@ -192,14 +202,11 @@ export interface RadialPrefs {
   value?: NoteValue
   /** Insert or overwrite, for each sub-menu that changes a length. */
   modes: Record<ModeMenu, WriteMode>
-  /** By how much the selection moves. */
-  nudgeValue: NoteValue
 }
 
 export const DEFAULT_PREFS: RadialPrefs = {
   where: 'after',
   modes: { insert: defaultMode('insert'), duration: defaultMode('duration'), nudge: defaultMode('nudge') },
-  nudgeValue: 'quarter',
 }
 
 const STORAGE_KEY = 'btm.radial'
@@ -216,7 +223,6 @@ export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
       where: raw.where === 'before' ? 'before' : 'after',
       ...(value(raw.value) ? { value: raw.value } : {}),
       modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge') },
-      nudgeValue: value(raw.nudgeValue) ? raw.nudgeValue : DEFAULT_PREFS.nudgeValue,
     }
   } catch {
     return structuredClone(DEFAULT_PREFS)
