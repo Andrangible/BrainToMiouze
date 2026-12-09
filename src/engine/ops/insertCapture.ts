@@ -13,7 +13,7 @@ import { findCapture } from './captures'
 import { EngineError, type OpResult } from './errors'
 import { buildEvents, changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
-import { beatOffset, measureIndex } from './position'
+import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
 import { writeEvents } from './timeline'
 
@@ -33,7 +33,9 @@ export interface InsertCaptureParams {
   /** Tempo of the recording in quarter notes per minute, instead of the count-in or the estimate. */
   tempo?: number
   /** Chords: keep all notes, the highest or the lowest. */
-  voice?: Voice
+  chords?: Voice
+  /** 1-based voice of the staff (default 1); the other voices stay. */
+  voice?: number
 }
 
 /** Pitch names with octave for keep "rhythm", resolved near the staff's center. */
@@ -62,6 +64,7 @@ export function renderedText(
 export function insertCapture(score: Score, params: InsertCaptureParams): OpResult {
   const capture = findCapture(score, params.capture)
   const staff = findStaff(score, params.staff)
+  const voice = voiceIndex(params.voice)
   const index = measureIndex(score, params.measure, { allowAppend: true })
   const offset = toTicks(beatOffset(score, index, params.beat ?? 1))
   if (offset === undefined) throw new EngineError(`Beat ${params.beat} is not a sixteenth or triplet position`)
@@ -75,14 +78,14 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
     grid: params.grid,
     keep: params.keep,
     qpm: params.tempo,
-    voice: params.voice,
+    voice: params.chords,
     octave: params.keep === 'rhythm' ? 0 : octave,
     sequence: params.keep === 'rhythm' ? rhythmSequence(staff, params.pitches, octave) : undefined,
   })
   const start = timeline.locate(rendered.regionStart)
-  const where = `${capture.id} on ${staff.name}`
+  const where = `${capture.id} on ${staff.name}${voiceText(voice)}`
   const events = buildEvents(score, staff, rendered.notes, where)
-  const { placed, lastMeasure } = writeEvents(score, staff, start.index, fromTicks(start.local), events)
+  const { placed, lastMeasure } = writeEvents(score, staff, start.index, fromTicks(start.local), events, voice)
   const notes = placed.filter((event) => event.kind === 'note')
   const heads = notes.flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : []))
   const register = heads.length > 0 ? `, ${formatMidiRange(Math.min(...heads), Math.max(...heads), placed)}` : ''
@@ -90,7 +93,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
     changedIds: changedIdsOf(placed),
     warnings: [...rendered.warnings, ...rangeWarnings(staff, placed)],
     summary:
-      `Wrote ${capture.id} (keep ${params.keep}) on ${staff.id} "${staff.name}", measures ${start.index + 1}–${lastMeasure + 1}: ` +
+      `Wrote ${capture.id} (keep ${params.keep}) on ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${start.index + 1}–${lastMeasure + 1}: ` +
       `${rendered.count} note(s) or chord(s)${register}; ${renderedText(rendered, params.grid)}` +
       (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : ''),
   }

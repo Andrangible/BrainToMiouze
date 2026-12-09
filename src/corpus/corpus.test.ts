@@ -12,7 +12,7 @@ import { runCorpus } from './run'
 const reference = () => referenceProvider((command) => CORPUS.find((c) => c.command === command)?.reference)
 
 describe('corpus', () => {
-  it('has the 21 commands of the architecture document (15 in two parts), all checked', () => {
+  it('has the 22 commands of the architecture document (15 in two parts), all checked', () => {
     expect(CORPUS.map((c) => c.id)).toEqual([
       '1',
       '2',
@@ -36,6 +36,7 @@ describe('corpus', () => {
       '19',
       '20',
       '21',
+      '22',
     ])
     expect(CORPUS.every((c) => c.check)).toBe(true)
     expect(CORPUS.filter((c) => !c.reference).map((c) => c.id)).toEqual(['10'])
@@ -44,7 +45,7 @@ describe('corpus', () => {
   it('passes all commands with the reference tool calls (milestone 3)', async () => {
     const { results, progress } = await runCorpus(reference(), CORPUS)
     for (const result of results) expect(result.problems, `command ${result.entry.id}`).toEqual([])
-    expect(results).toHaveLength(22)
+    expect(results).toHaveLength(23)
     expect(validateScore(progress.state.score)).toEqual([])
     if (spawnSync('xmllint', ['--version']).status === 0) {
       const file = join(mkdtempSync(join(tmpdir(), 'btm-')), 'corpus.musicxml')

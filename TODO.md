@@ -58,8 +58,8 @@ Modifier la sélection sans passer par le modèle. Fait les 8 et 9 déc. (`docs/
 Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés dans `docs/journal.md` (4 déc. 2026).
 
 - Étapes prévues (ordre revu le 9 déc. : les voix d'abord, prérequis de l'écriture des prises) :
-  1. **Plusieurs voix par portée**. Fait le 9 déc. dans le moteur, l'export et l'import MusicXML, l'affichage, la vue du modèle, l'écoute, le `.btm` et le menu radial (`docs/journal.md`). Reste :
-     - outils de l'agent : écrire dans une voix (`insert_notes`, `insert_pattern`, `insert_capture`, `apply_rhythm`, sélection par voix), sans faire sortir d'outil important du mode strict de Claude (skill `add-tool`) ; règle du prompt (voix 2 hampes en bas, basse tenue sous des accords) ; entrées du corpus (« main gauche : do2 en rondes sous les accords », « ajoute une deuxième voix à la flûte ») ;
+  1. **Plusieurs voix par portée**. Fait le 9 déc. dans le moteur, l'export et l'import MusicXML, l'affichage, la vue du modèle, l'écoute, le `.btm`, le menu radial et les outils de l'agent (`voice`, règle du prompt, commande 22 du corpus ; `docs/journal.md`). Reste :
+     - passer le corpus avec Haiku (commande 22) ; d'autres commandes de voix au corpus : « main gauche : do2 en rondes sous les accords », « efface la voix du bas de la main droite » (ids de notes), « la deuxième voix monte d'une tierce » ;
      - menu radial : changer une note de voix, séparer et fusionner les hampes (une note d'un accord vers la voix 2 et l'inverse) ;
      - silences cachés d'une voix partielle (`print-object="no"`), comme MuseScore quand on efface un silence de la voix 2 ;
      - capture écrite sur plusieurs voix (`capture/spell.ts`), avec la séparation des voix de l'étape 4.

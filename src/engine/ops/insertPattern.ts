@@ -6,7 +6,7 @@ import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { newId } from '../model/ids'
 import { centerMidi, rangeWarnings, resolveAscending } from './pitches'
-import { measureIndex } from './position'
+import { measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
 import { writeEvents } from './timeline'
 
@@ -35,6 +35,8 @@ export interface InsertPatternParams {
   rhythm: Rhythm
   /** Octave of the first pitch when names have no octave (default: the instrument's central register). */
   octave?: number
+  /** 1-based voice of the staff (default 1); the other voices stay. */
+  voice?: number
 }
 
 const RHYTHM_SPECS: Record<Rhythm, { value: NoteValue; triplet: boolean }> = {
@@ -74,6 +76,7 @@ function order(pitches: Pitch[], pattern: Pattern): Pitch[] {
 /** Repeats a pitch pattern in a rhythm over a range of measures, filling each measure completely. */
 export function insertPattern(score: Score, params: InsertPatternParams): OpResult {
   const staff = findStaff(score, params.staff)
+  const voice = voiceIndex(params.voice)
   const { from, to } = params.measures
   const start = measureIndex(score, from, { allowAppend: true })
   if (!Number.isInteger(to) || to < from) throw new EngineError(`Invalid measure range ${from}–${to}`)
@@ -117,12 +120,12 @@ export function insertPattern(score: Score, params: InsertPatternParams): OpResu
     }
   }
 
-  const { placed } = writeEvents(score, staff, start, frac(0), events)
+  const { placed } = writeEvents(score, staff, start, frac(0), events, voice)
   return {
     changedIds: changedIdsOf(placed),
     warnings: rangeWarnings(staff, placed),
     summary:
       `Wrote ${events.length} notes (${sequence.map((pitch) => formatPitchInKey(pitch, score.measures[from - 1].key.fifths)).join(' ')}, ${params.rhythm}) on ${staff.id} ` +
-      `"${staff.name}", measures ${from}–${to}`,
+      `"${staff.name}"${voiceText(voice)}, measures ${from}–${to}`,
   }
 }

@@ -1,6 +1,7 @@
 import { measureLength } from '../model/duration'
 import { compare, type Fraction, frac } from '../model/fraction'
 import type { Score } from '../model/types'
+import { MAX_VOICES } from '../voices'
 import { EngineError } from './errors'
 
 /** Converts a decimal such as 1.5 or 0.333333 to an exact fraction (denominators up to 96). */
@@ -33,4 +34,18 @@ export function beatOffset(score: Score, index: number, beat = 1): Fraction {
     throw new EngineError(`Beat ${beat} is beyond the end of measure ${index + 1} (${time.beats}/${time.beatType})`)
   }
   return offset
+}
+
+/** Validates a 1-based voice number (default 1) and returns its 0-based index. */
+export function voiceIndex(voice: number | undefined): number {
+  const value = voice ?? 1
+  if (!Number.isInteger(value) || value < 1 || value > MAX_VOICES) {
+    throw new EngineError(`Voice ${value} does not exist: a staff has voices 1 to ${MAX_VOICES} (1 = the main voice)`)
+  }
+  return value - 1
+}
+
+/** ", voice 2" for summaries; nothing for voice 1. */
+export function voiceText(voice: number): string {
+  return voice > 0 ? `, voice ${voice + 1}` : ''
 }

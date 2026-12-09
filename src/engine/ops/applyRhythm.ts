@@ -17,7 +17,9 @@ import { renderedText } from './insertCapture'
 import { buildEvents, changedIdsOf } from './insertNotes'
 import { rangeWarnings } from './pitches'
 import { resolveSelection, type SelectionInput } from './selection'
+import { voiceIndex, voiceText } from './position'
 import { writeEvents } from './timeline'
+import { measureVoices, voiceEvents } from '../voices'
 
 export interface ApplyRhythmParams {
   capture: string
@@ -26,6 +28,8 @@ export interface ApplyRhythmParams {
   grid: Grid
   /** Tempo of the recording in quarter notes per minute, instead of the count-in or the estimate. */
   tempo?: number
+  /** 1-based voice whose notes get the rhythm, for a range of measures (default 1); with note ids, their voice. */
+  voice?: number
 }
 
 /** A note attack of the staff: not tied from the previous note; chords kept. */
@@ -40,13 +44,15 @@ interface Attack {
   midTuplet: boolean
 }
 
-/** The attacks of a staff, in order, with their positions. */
-function staffAttacks(staff: Staff, timeline: Timeline): Attack[] {
+/** The attacks of one voice (0-based) of a staff, in order, with their positions. */
+function staffAttacks(staff: Staff, timeline: Timeline, voice: number): Attack[] {
   const result: Attack[] = []
   let previous: Event | undefined
   staff.measures.forEach((measure, index) => {
     let tick = timeline.start(index)
-    for (const event of measure.events) {
+    const events = voiceEvents(measure, voice)
+    if (!events) previous = undefined
+    for (const event of events ?? []) {
       const length = toTicks(eventLength(event)) ?? 0
       const midTuplet = !!event.tuplet && previous?.tuplet?.id === event.tuplet.id
       if (event.kind === 'note') {
@@ -88,9 +94,18 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
       )
     }
   }
-  const events = staff.measures.slice(from, to + 1).flatMap((measure) => measure.events)
+  // One voice gets the rhythm: that of the selected notes, or the one given for a range of measures.
+  const voices = [...new Set(selection.events.filter((entry) => entry.event.kind === 'note').map((e) => e.voice))]
+  if (selection.byNotes && voices.length > 1) {
+    throw new EngineError(
+      `The selected notes are in voices ${voices.map((v) => v + 1).join(' and ')} of ${staff.name}: ` +
+        'apply the rhythm to the notes of one voice at a time',
+    )
+  }
+  const voice = selection.byNotes && voices.length === 1 ? voices[0] : voiceIndex(params.voice)
+  const events = staff.measures.slice(from, to + 1).flatMap((measure) => voiceEvents(measure, voice) ?? [])
   const timeline = new Timeline(score)
-  const all = staffAttacks(staff, timeline)
+  const all = staffAttacks(staff, timeline, voice)
   const rangeStart = timeline.start(from)
   const rangeEnd = timeline.start(to + 1)
   const selectedIds = new Set(selection.events.map((entry) => entry.event.id))
@@ -102,7 +117,9 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
     throw new EngineError(
       selection.byNotes
         ? 'The selection has no note attacks: select notes, or give the staff and its measures'
-        : `There are no notes in measures ${from + 1}–${to + 1} of ${staff.name}: use insert_capture with keep "rhythm" and pitches`,
+        : `There are no notes in measures ${from + 1}–${to + 1} of ${staff.name}${voiceText(voice)}` +
+            otherVoicesWithNotes(staff, from, to, voice) +
+            ': use insert_capture with keep "rhythm" and pitches',
     )
   }
 
@@ -228,7 +245,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
     }
   }
 
-  const where = `measures ${from + 1}–${to + 1} of ${staff.name}`
+  const where = `measures ${from + 1}–${to + 1} of ${staff.name}${voiceText(voice)}`
   const marked = (event: Event) =>
     event.kind === 'note' && (event.articulations.length > 0 || !!event.ornament || !!event.tremolo)
   const slurred = (event: Event) =>
@@ -239,7 +256,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
   const lost = rewritten.some((event) => marked(event) || slurred(event))
   const built = buildEvents(score, staff, spell(spans, timeline, tuplets), where)
   const start = timeline.locate(regionStart)
-  const { placed: written } = writeEvents(score, staff, start.index, fromTicks(start.local), built)
+  const { placed: written } = writeEvents(score, staff, start.index, fromTicks(start.local), built, voice)
   const warnings = [...placed.warnings, ...rangeWarnings(staff, written)]
   if (lost) warnings.push(`The slurs, articulations and ornaments of the old notes in ${where} were removed`)
   const use = partial
@@ -256,7 +273,20 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
     warnings,
     summary:
       `Applied the rhythm of ${capture.id} (${placed.notes.length} attack(s), repeated every ${cycle / 12} quarter(s)) ` +
-      `to ${staff.id} "${staff.name}", ${where.split(' of ')[0]}; ${use}; ` +
+      `to ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${from + 1}–${to + 1}; ${use}; ` +
       renderedText({ qpm: placed.qpm, tempo: placed.tempo, tripletBeats: placed.ternary.size }, params.grid),
   }
+}
+
+/** " (voice 2 has notes there: pass voice 2)" when other voices of the measures have notes. */
+function otherVoicesWithNotes(staff: Staff, from: number, to: number, voice: number): string {
+  const found = new Set<number>()
+  for (const measure of staff.measures.slice(from, to + 1)) {
+    measureVoices(measure).forEach((events, index) => {
+      if (index !== voice && events.some((event) => event.kind === 'note')) found.add(index + 1)
+    })
+  }
+  if (found.size === 0) return ''
+  const list = [...found].sort()
+  return ` (voice ${list.join(' and ')} ${list.length > 1 ? 'have' : 'has'} notes there: pass voice ${list[0]})`
 }

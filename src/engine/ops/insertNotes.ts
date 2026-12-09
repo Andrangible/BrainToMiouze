@@ -5,9 +5,10 @@ import { formatPitchInKey, midiNumber, samePitch } from '../model/pitch'
 import type { Event, NoteEvent, NoteValue, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { centerMidi, rangeWarnings, resolveAscending, resolvePitch } from './pitches'
-import { beatOffset, measureIndex } from './position'
+import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
-import { staffEvents, writeEvents } from './timeline'
+import { writeEvents } from './timeline'
+import { voiceChain } from '../voices'
 
 export interface NoteInput {
   /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the previous note (the first: to the instrument's center). */
@@ -35,6 +36,8 @@ export interface InsertNotesParams {
   /** 1-based beat in the measure (default 1); decimals for off-beats, e.g. 2.5. */
   beat?: number
   notes: NoteInput[]
+  /** 1-based voice of the staff (default 1); the other voices stay. */
+  voice?: number
 }
 
 /** Assigns tuplet groups: consecutive notes with the same ratio, closed once they fill `actual` units. */
@@ -124,24 +127,24 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
   })
 }
 
-/** A trill on a note tied to the next ones gets a wavy line up to the end of the tie chain. */
-export function extendTrillLines(staff: Staff, placed: Event[]): void {
-  const flat = staffEvents(staff).map((entry) => entry.event)
+/** A trill on a note tied to the next ones gets a wavy line up to the end of the tie chain (of its voice, 0-based). */
+export function extendTrillLines(staff: Staff, placed: Event[], voice = 0): void {
+  const flat = voiceChain(staff, voice).map((entry) => entry?.event)
   for (const event of placed) {
     if (event.kind !== 'note' || event.ornament?.type !== 'trill') continue
     let index = flat.indexOf(event)
     if (index < 0) continue
     while (index < flat.length - 1) {
-      const current = flat[index]
+      const current = flat[index]!
       const next = flat[index + 1]
-      if (current.kind !== 'note' || next.kind !== 'note') break
+      if (current.kind !== 'note' || next?.kind !== 'note') break
       const tied = current.heads.some(
         (head) => head.tieToNext && next.heads.some((h) => samePitch(h.pitch, head.pitch)),
       )
       if (!tied) break
       index += 1
     }
-    const end = flat[index]
+    const end = flat[index]!
     if (end !== event) event.ornament.lineEnd = end.id
   }
 }
@@ -164,12 +167,13 @@ function isTiedFrom(previous: Event, event: Event): boolean {
 /** Writes notes on a staff from a measure and beat, overwriting what was there. */
 export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const staff = findStaff(score, params.staff)
+  const voice = voiceIndex(params.voice)
   const index = measureIndex(score, params.measure, { allowAppend: true })
   const offset = beatOffset(score, index, params.beat ?? 1)
-  const where = `measure ${params.measure} of ${staff.name}`
+  const where = `measure ${params.measure} of ${staff.name}${voiceText(voice)}`
   const events = buildEvents(score, staff, params.notes, where)
-  const { placed, lastMeasure } = writeEvents(score, staff, index, offset, events)
-  extendTrillLines(staff, placed)
+  const { placed, lastMeasure } = writeEvents(score, staff, index, offset, events, voice)
+  extendTrillLines(staff, placed, voice)
   const notes = placed.filter((event): event is NoteEvent => event.kind === 'note')
   // The pitches as written, accidentals explicit: the model's summary names the notes actually written
   // (a "la" said in C minor is Ab), not the names it sent.
@@ -182,7 +186,7 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
     changedIds: changedIdsOf(placed),
     warnings: rangeWarnings(staff, placed),
     summary:
-      `Wrote ${notes.length} note(s) on ${staff.id} "${staff.name}", measures ${index + 1}–${lastMeasure + 1}` +
+      `Wrote ${notes.length} note(s) on ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${index + 1}–${lastMeasure + 1}` +
       (shown ? `: ${shown}` : ''),
   }
 }

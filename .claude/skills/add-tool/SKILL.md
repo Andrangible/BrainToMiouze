@@ -44,6 +44,7 @@ Work through the steps in order; skip only those that clearly do not apply, and 
 
   If the list changed, say so to the user and update CLAUDE.md.
 
+- The strict tools use 23 of the 24 optional parameters. A new parameter on a strict tool should rather be required in the JSON Schema with a Zod default (`z.int().default(1)`, as `voice`): a required parameter does not count, `sanitizeSchema` drops the `default` keyword, and calls that omit it still parse.
 - Nothing in the tool list may vary between requests (order, descriptions, dates): it would break the prompt cache.
 
 ## 3. Prompt (`src/agent/prompt.ts`)

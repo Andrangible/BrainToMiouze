@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest'
+import { addInstrument, createScore, note, writeMeasure } from '../engine/build'
+import { performance } from '../engine/capture/performance'
+import { formatPitch } from '../engine/model/pitch'
+import type { Event, Score, Staff } from '../engine/model/types'
+import { addCapture } from '../engine/ops/captures'
+import { validateScore } from '../engine/validate'
+import { voiceEvents } from '../engine/voices'
+import { findTool, toolSpecs } from './tools'
+
+const text = (events: Event[] | undefined) =>
+  events
+    ?.map((event) => {
+      if (event.kind === 'rest') return event.fullMeasure ? 'R' : `r/${event.value}`
+      const tie = event.heads.some((head) => head.tieToNext) ? '~' : ''
+      return `${event.heads.map((head) => formatPitch(head.pitch)).join('+')}${tie}/${event.value}`
+    })
+    .join(' ')
+
+/** Voice `number` (1-based) of each measure, as text; undefined where the measure lacks it. */
+const voice = (staff: Staff, number: number) => staff.measures.map((measure) => text(voiceEvents(measure, number - 1)))
+
+/** A piano whose right hand has a melody in measures 1–2. */
+function piano(): { score: Score; right: Staff } {
+  const score = createScore({
+    title: 'Voix',
+    key: { fifths: 0, mode: 'major' },
+    time: { beats: 4, beatType: 4 },
+    measureCount: 2,
+  })
+  const [right] = addInstrument(score, 'piano')
+  writeMeasure(score, right, 1, [note('E5', 'half'), note('D5', 'half')])
+  writeMeasure(score, right, 2, [note('C5', 'whole')])
+  return { score, right }
+}
+
+/** Runs a tool as the agent loop does: arguments parsed by its Zod schema first. */
+function call(score: Score, name: string, input: unknown) {
+  const tool = findTool(name)!
+  const result = tool.run(score, tool.schema.parse(input))
+  expect(validateScore(score)).toEqual([])
+  return result
+}
+
+describe('agent tools and voices', () => {
+  it('ask the model for the voice of the writing tools without making it optional', () => {
+    for (const name of ['insert_notes', 'insert_pattern', 'insert_capture']) {
+      const schema = toolSpecs().find((spec) => spec.name === name)!.inputSchema as { required: string[] }
+      expect(schema.required, name).toContain('voice')
+    }
+  })
+
+  it('write voice 1 when the call omits the voice', () => {
+    const { score, right } = piano()
+    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ pitch: 'G5', duration: 'whole' }] })
+    expect(voice(right, 1)).toEqual(['G5/whole', 'C5/whole'])
+    expect(voice(right, 2)).toEqual([undefined, undefined])
+  })
+
+  it('write a second voice under the melody, leaving the melody as it is', () => {
+    const { score, right } = piano()
+    const result = call(score, 'insert_notes', {
+      staff: right.id,
+      measure: 1,
+      voice: 2,
+      notes: [
+        { pitch: 'C4', duration: 'half' },
+        { pitch: 'B3', duration: 'half' },
+      ],
+    })
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole'])
+    expect(voice(right, 2)).toEqual(['C4/half B3/half', undefined])
+    expect(result.summary).toMatch(/"Piano main droite", voice 2, measures 1–1: C4 B3/)
+    // Rewriting voice 2 overwrites it only; the voice disappears when only rests are left.
+    call(score, 'insert_notes', { staff: right.id, measure: 1, voice: 2, notes: [{ rest: true, duration: 'whole' }] })
+    expect(right.measures[0].extraVoices).toBeUndefined()
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole'])
+  })
+
+  it('refuse a voice that does not exist', () => {
+    const { score, right } = piano()
+    const input = { staff: right.id, measure: 1, voice: 5, notes: [{ pitch: 'C4', duration: 'whole' }] }
+    expect(() => call(score, 'insert_notes', input)).toThrow('Voice 5 does not exist: a staff has voices 1 to 4')
+  })
+
+  it('repeat a pattern in a second voice', () => {
+    const { score, right } = piano()
+    call(score, 'insert_pattern', {
+      staff: right.id,
+      measures: { from: 1, to: 2 },
+      pitches: ['C4', 'G4'],
+      rhythm: 'quarter',
+      voice: 2,
+    })
+    expect(voice(right, 2)).toEqual([
+      'C4/quarter G4/quarter C4/quarter G4/quarter',
+      'C4/quarter G4/quarter C4/quarter G4/quarter',
+    ])
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole'])
+  })
+
+  it('draw the trill line of a tied note along its own voice', () => {
+    const { score, right } = piano()
+    call(score, 'insert_notes', {
+      staff: right.id,
+      measure: 1,
+      voice: 2,
+      notes: [
+        { pitch: 'G4', duration: 'whole', tie: true, ornament: { type: 'trill' } },
+        { pitch: 'G4', duration: 'whole' },
+      ],
+    })
+    const [first] = voiceEvents(right.measures[0], 1)!
+    const [last] = voiceEvents(right.measures[1], 1)!
+    expect(first.kind === 'note' && first.ornament).toEqual({ type: 'trill', lineEnd: last.id })
+    // add_ornament on the measures: the melody gets a trill too, and voice 2 keeps its line.
+    call(score, 'add_ornament', { selection: { staff: right.id, measures: { from: 1, to: 2 } }, ornament: 'trill' })
+    const melody = voiceEvents(right.measures[0], 0)!
+    expect(melody.every((event) => event.kind === 'note' && event.ornament?.type === 'trill')).toBe(true)
+    expect(first.kind === 'note' && first.ornament).toEqual({ type: 'trill', lineEnd: last.id })
+  })
+
+  it('write a capture in a second voice, with "chords" keeping the lowest notes', () => {
+    const { score, right } = piano()
+    addCapture(score, performance('<C4 E4>h <B3 D4>h'))
+    call(score, 'insert_capture', {
+      capture: 'c1',
+      staff: right.id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'bottom',
+      voice: 2,
+    })
+    expect(voice(right, 2)[0]).toBe('C4/half B3/half')
+    expect(voice(right, 1)[0]).toBe('E5/half D5/half')
+  })
+
+  it('apply a rhythm to the notes of one voice', () => {
+    const { score, right } = piano()
+    call(score, 'insert_notes', {
+      staff: right.id,
+      measure: 1,
+      voice: 2,
+      notes: [
+        { pitch: 'C4', duration: 'half' },
+        { pitch: 'B3', duration: 'half' },
+      ],
+    })
+    addCapture(score, performance('xq xq', { taps: true }))
+    // A range applies to voice 1 unless told otherwise.
+    const result = call(score, 'apply_rhythm', {
+      capture: 'c1',
+      selection: { staff: right.id, measures: { from: 1, to: 1 } },
+      grid: 'auto',
+      voice: 2,
+    })
+    expect(voice(right, 2)[0]).toBe('C4/quarter B3/quarter C4/quarter B3/quarter')
+    expect(voice(right, 1)[0]).toBe('E5/half D5/half')
+    expect(result.summary).toMatch(/"Piano main droite", voice 2, measures 1–1/)
+    // Note ids: their own voice, without giving it.
+    const inner = voiceEvents(right.measures[0], 1)!.slice(0, 2)
+    const again = call(score, 'apply_rhythm', {
+      capture: 'c1',
+      selection: { notes: inner.map((event) => event.id) },
+      grid: 'auto',
+    })
+    expect(again.summary).toMatch(/"Piano main droite", voice 2/)
+    expect(voice(right, 1)[0]).toBe('E5/half D5/half')
+    // Notes of two voices at once are refused.
+    const both = [voiceEvents(right.measures[0], 0)![0].id, voiceEvents(right.measures[0], 1)![0].id]
+    expect(() => call(score, 'apply_rhythm', { capture: 'c1', selection: { notes: both }, grid: 'auto' })).toThrow(
+      'The selected notes are in voices 1 and 2',
+    )
+  })
+
+  it('point to the voice that has notes when the one given is empty', () => {
+    const { score, right } = piano()
+    writeMeasure(score, right, 1, [note('C4', 'whole')], { voice: 2 })
+    // Voice 1 empty in measure 2, voice 2 there: write voice 2 notes only.
+    writeMeasure(score, right, 2, [note('B3', 'whole')], { voice: 2 })
+    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ rest: true, duration: 'whole' }] })
+    call(score, 'insert_notes', { staff: right.id, measure: 2, notes: [{ rest: true, duration: 'whole' }] })
+    addCapture(score, performance('xq xq', { taps: true }))
+    expect(() =>
+      call(score, 'apply_rhythm', {
+        capture: 'c1',
+        selection: { staff: right.id, measures: { from: 1, to: 2 } },
+        grid: 'auto',
+      }),
+    ).toThrow('(voice 2 has notes there: pass voice 2)')
+  })
+})

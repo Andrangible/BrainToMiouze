@@ -8,6 +8,7 @@ import { equals, ZERO } from '../engine/model/fraction'
 import { midiNumber } from '../engine/model/pitch'
 import type { Event, NoteEvent, Score, Staff } from '../engine/model/types'
 import { onsets } from '../engine/measure'
+import { voiceEvents } from '../engine/voices'
 import type { SessionEntry, UISelection } from '../session/session'
 
 export interface CheckContext {
@@ -25,7 +26,7 @@ export interface CorpusCommand {
   command: string
   expected: string
   /** Milestone whose validation includes this command. */
-  milestone: 2 | 3 | 5
+  milestone: 2 | 3 | 5 | 6
   /**
    * A recording that goes with the command: made just before it with the record button ("before"),
    * or played when the agent asks for it with record_audio ("during").
@@ -715,6 +716,46 @@ export const CORPUS: CorpusCommand[] = [
         problems.push('the left hand does not play the cello notes of measure 4 at the unison')
       if (hands.right.measures[3]?.events.some((e) => e.kind === 'note'))
         problems.push('the right hand plays in measure 4')
+      return problems
+    },
+  },
+  {
+    id: '22',
+    command: 'main droite mesure 1 ajoute une deuxième voix en dessous do et si bécarre en blanches',
+    expected: 'Voix 2 de la main droite, m. 1 : do4 et si♮3 en blanches sous la mélodie, inchangée',
+    milestone: 6,
+    reference: {
+      toolCalls: [
+        {
+          name: 'insert_notes',
+          input: {
+            staff: 'main droite',
+            measure: 1,
+            voice: 2,
+            notes: [
+              { pitch: 'C4', duration: 'half' },
+              { pitch: 'Bn3', duration: 'half' },
+            ],
+          },
+        },
+      ],
+      summary: 'Deuxième voix à la main droite, mesure 1 : do4 et si bécarre 3 en blanches, sous la mélodie.',
+    },
+    check: ({ score, previous }) => {
+      const hands = pianoHands(score)
+      if (!hands) return ['no piano part']
+      const problems: string[] = []
+      const inner = voiceEvents(hands.right.measures[0], 1) ?? []
+      const notes = inner.filter((e): e is NoteEvent => e.kind === 'note')
+      const names = notes.map(pitchClass).join(' ')
+      if (inner.length !== 2 || names !== 'C0 B0' || notes.some((e) => e.value !== 'half'))
+        problems.push(
+          `voice 2 of the right hand, measure 1, is ${names || 'empty'}, expected C and B natural in half notes`,
+        )
+      if (midis(notes).some((value) => value > 60 || value < 55)) problems.push('voice 2 is not just under middle C')
+      if (measuresSignature(hands.right, [1]) !== measuresSignature(pianoHands(previous)?.right, [1]))
+        problems.push('the melody (voice 1) changed')
+      if (hands.right.measures.slice(1).some((m) => m.extraVoices)) problems.push('voice 2 goes past measure 1')
       return problems
     },
   },

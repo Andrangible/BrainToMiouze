@@ -45,6 +45,18 @@ const inKey = (names: string[] | undefined, fifths: number) => names?.map((name)
 
 const staffRef = z.string().describe('Staff id from the score view, e.g. "p1"')
 
+/**
+ * Voice of the staff for the writing tools. Required in the JSON Schema (a required parameter does not
+ * count in the strict-mode limits of Claude, an optional one does), 1 by default when a call omits it.
+ */
+const voiceInput = z
+  .int()
+  .default(1)
+  .describe(
+    'Voice of the staff, 1 to 4. 1 = the main voice: write 1 unless the command asks for another line in the same staff. ' +
+      '2 = a second, lower line with its own rhythm (stems down). Writing a voice leaves the other voices as they are',
+  )
+
 const addStaffInput = z.strictObject({
   instrument: z.enum(INSTRUMENT_KEYS).describe(
     `Instrument: ${Object.entries(INSTRUMENTS)
@@ -122,6 +134,7 @@ const insertNotesInput = z.strictObject({
   notes: z
     .array(noteInput)
     .describe('Notes in order. They overwrite what was there; the rest of the last measure is filled with rests'),
+  voice: voiceInput,
 })
 
 const insertPatternInput = z.strictObject({
@@ -143,6 +156,7 @@ const insertPatternInput = z.strictObject({
     .describe(
       'Octave of the first pitch when pitches have no octave (C4 = middle C). Default: the instrument central register; next pitches go up',
     ),
+  voice: voiceInput,
 })
 
 const selectionInput = z
@@ -286,12 +300,13 @@ const insertCaptureInput = z.strictObject({
     .optional()
     .describe('Octaves added to the pitches, e.g. 1 to bring a sung or hummed melody into the flute range'),
   tempo: tempoInput,
-  voice: z
+  chords: z
     .enum(['all', 'top', 'bottom'])
     .optional()
     .describe(
       'Chords played: all notes (default), only the highest (the melody, for a one-line instrument) or only the lowest',
     ),
+  voice: voiceInput,
 })
 
 const applyRhythmInput = z.strictObject({
@@ -301,6 +316,12 @@ const applyRhythmInput = z.strictObject({
   ),
   grid: gridInput,
   tempo: tempoInput,
+  voice: z
+    .int()
+    .optional()
+    .describe(
+      'Staff and measures only: the voice whose notes get the rhythm (default 1). With note ids, their own voice',
+    ),
 })
 
 const scoreViewInput = z.strictObject({

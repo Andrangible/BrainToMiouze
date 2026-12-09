@@ -4,7 +4,7 @@ import { EngineError, type OpResult } from './errors'
 import { extendTrillLines } from './insertNotes'
 import { resolvePitch } from './pitches'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
-import { staffEvents } from './timeline'
+import { staffVoiceCount, voiceChain } from '../voices'
 
 export type OrnamentKind = 'trill' | 'mordent' | 'inverted_mordent' | 'turn' | 'tremolo' | 'none'
 
@@ -27,69 +27,74 @@ export function addOrnament(score: Score, params: AddOrnamentParams): OpResult {
   const warnings: string[] = []
   const touched: NoteEvent[] = []
 
+  // Voice after voice: a trill lasts until the end of the tie chain of its own voice.
   for (const staff of selection.staves) {
-    const touchedHere: NoteEvent[] = []
-    const flat = staffEvents(staff)
     const selected = new Set(notes.filter((entry) => entry.staff === staff).map((entry) => entry.event.id))
-    flat.forEach(({ event, measure }, index) => {
-      if (!selected.has(event.id) || event.kind !== 'note') return
-      if (params.ornament === 'none') {
-        delete event.ornament
-        delete event.tremolo
-        touchedHere.push(event)
-        return
-      }
-      if (params.ornament === 'tremolo') {
-        const strokes = params.strokes ?? 3
-        if (!Number.isInteger(strokes) || strokes < 1 || strokes > 3)
-          throw new EngineError(`Invalid tremolo strokes ${strokes}: use 1 to 3`)
-        event.tremolo = strokes
-        touchedHere.push(event)
-        return
-      }
-      if (params.ornament !== 'trill') {
-        event.ornament = { type: params.ornament === 'inverted_mordent' ? 'inverted-mordent' : params.ornament }
-        touchedHere.push(event)
-        return
-      }
-      // A trill goes on the first note of a tie chain and lasts until its end.
-      const previous = flat[index - 1]?.event
-      const continuesTie =
-        previous?.kind === 'note' &&
-        selected.has(previous.id) &&
-        previous.heads.some((head) => head.tieToNext && event.heads.some((h) => samePitch(h.pitch, head.pitch)))
-      if (continuesTie) return
-      const main = event.heads[event.heads.length - 1].pitch
-      const fifths = score.measures[measure].key.fifths
-      if (params.auxiliary) {
-        const name = params.auxiliaryInKey ? pitchInKey(params.auxiliary, fifths) : params.auxiliary
-        const auxiliary = resolvePitch(name, midiNumber(main) + 1)
-        const above = diatonicStepAbove(main, fifths)
-        if (
-          auxiliary.step !== above.step ||
-          auxiliary.octave !== above.octave ||
-          midiNumber(auxiliary) <= midiNumber(main)
-        ) {
-          throw new EngineError(
-            `A trill alternates with the note above: on ${formatPitch(main)} the upper note is ${above.step}` +
-              `${above.octave} (natural, flat or sharp). ${formatPitch(auxiliary)} is not the note above. ` +
-              `Write a trill on the lower note instead, or a tremolo, and say which reading you chose in the summary.`,
-          )
+    for (let voice = 0; voice < staffVoiceCount(staff); voice++) {
+      const touchedHere: NoteEvent[] = []
+      const flat = voiceChain(staff, voice)
+      flat.forEach((entry, index) => {
+        if (!entry) return
+        const { event, measure } = entry
+        if (!selected.has(event.id) || event.kind !== 'note') return
+        if (params.ornament === 'none') {
+          delete event.ornament
+          delete event.tremolo
+          touchedHere.push(event)
+          return
         }
-        event.ornament = { type: 'trill', auxiliary }
-        if (auxiliary.alter !== keyAlter(fifths, auxiliary.step)) {
-          warnings.push(
-            `Trill on ${formatPitch(main)} with upper note ${formatPitch(auxiliary)} outside the key: shown in the app, ` +
-              'but MuseScore 4.6 ignores this accidental on import (it will trill to the key note)',
-          )
+        if (params.ornament === 'tremolo') {
+          const strokes = params.strokes ?? 3
+          if (!Number.isInteger(strokes) || strokes < 1 || strokes > 3)
+            throw new EngineError(`Invalid tremolo strokes ${strokes}: use 1 to 3`)
+          event.tremolo = strokes
+          touchedHere.push(event)
+          return
         }
-      } else {
-        event.ornament = { type: 'trill' }
-      }
-      touchedHere.push(event)
-    })
-    extendTrillLines(staff, touchedHere)
-    touched.push(...touchedHere)
+        if (params.ornament !== 'trill') {
+          event.ornament = { type: params.ornament === 'inverted_mordent' ? 'inverted-mordent' : params.ornament }
+          touchedHere.push(event)
+          return
+        }
+        // A trill goes on the first note of a tie chain and lasts until its end.
+        const previous = flat[index - 1]?.event
+        const continuesTie =
+          previous?.kind === 'note' &&
+          selected.has(previous.id) &&
+          previous.heads.some((head) => head.tieToNext && event.heads.some((h) => samePitch(h.pitch, head.pitch)))
+        if (continuesTie) return
+        const main = event.heads[event.heads.length - 1].pitch
+        const fifths = score.measures[measure].key.fifths
+        if (params.auxiliary) {
+          const name = params.auxiliaryInKey ? pitchInKey(params.auxiliary, fifths) : params.auxiliary
+          const auxiliary = resolvePitch(name, midiNumber(main) + 1)
+          const above = diatonicStepAbove(main, fifths)
+          if (
+            auxiliary.step !== above.step ||
+            auxiliary.octave !== above.octave ||
+            midiNumber(auxiliary) <= midiNumber(main)
+          ) {
+            throw new EngineError(
+              `A trill alternates with the note above: on ${formatPitch(main)} the upper note is ${above.step}` +
+                `${above.octave} (natural, flat or sharp). ${formatPitch(auxiliary)} is not the note above. ` +
+                `Write a trill on the lower note instead, or a tremolo, and say which reading you chose in the summary.`,
+            )
+          }
+          event.ornament = { type: 'trill', auxiliary }
+          if (auxiliary.alter !== keyAlter(fifths, auxiliary.step)) {
+            warnings.push(
+              `Trill on ${formatPitch(main)} with upper note ${formatPitch(auxiliary)} outside the key: shown in the app, ` +
+                'but MuseScore 4.6 ignores this accidental on import (it will trill to the key note)',
+            )
+          }
+        } else {
+          event.ornament = { type: 'trill' }
+        }
+        touchedHere.push(event)
+      })
+      extendTrillLines(staff, touchedHere, voice)
+      touched.push(...touchedHere)
+    }
   }
   return {
     changedIds: touched.flatMap((event) => event.heads.map((head) => head.id)),

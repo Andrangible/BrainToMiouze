@@ -142,7 +142,7 @@ describe('insertCapture', () => {
     addCapture(score, performance('<C4 Eb4 G4>h <B3 D4 F4>h', { jitter: JITTER }))
     insertCapture(score, { capture: 'c2', staff: id(score, 'piano'), measure: 1, grid: 'auto', keep: 'both' })
     expect(measureText(score, id(score, 'piano'), 1)).toBe('<C4 Eb4 G4>h <Bn3 D4 F4>h')
-    insertCapture(score, { capture: 'c2', staff: 'flute', measure: 1, grid: 'auto', keep: 'both', voice: 'top' })
+    insertCapture(score, { capture: 'c2', staff: 'flute', measure: 1, grid: 'auto', keep: 'both', chords: 'top' })
     expect(measureText(score, 'p1', 1)).toBe('G4h F4h')
     expectValid(score)
   })
