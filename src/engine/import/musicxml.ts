@@ -97,6 +97,8 @@ interface RawEvent {
   onset: Fraction
   length: Fraction
   rest: boolean
+  /** A rest with print-object="no". */
+  hidden: boolean
   /** `<rest measure="yes">`, or a rest without `<type>`. */
   measureRest: boolean
   /** Written value; undefined when `<type>` is missing (derived from the duration later). */
@@ -541,6 +543,7 @@ function readEvent(
     onset,
     length,
     rest,
+    hidden: rest && attr(node, 'print-object') === 'no',
     measureRest: !!restNode && (attr(restNode, 'measure') === 'yes' || !typeText),
     value: typeText ? NOTE_TYPES[typeText] : undefined,
     unsupportedType: typeText && !NOTE_TYPES[typeText] ? typeText : undefined,
@@ -683,23 +686,35 @@ function deriveValue(
   throw new LayoutError('durée non prise en charge')
 }
 
-function restsBetween(score: Score, start: Fraction, end: Fraction): RestEvent[] {
+function restsBetween(score: Score, start: Fraction, end: Fraction, hidden: boolean): RestEvent[] {
   if (compare(start, end) >= 0) return []
+  const mark = hidden ? { hidden: true } : {}
   try {
-    return restValuesToFill(start, end).map((value) => ({ kind: 'rest', id: newId(score, 'e'), value, dots: 0 }))
+    return restValuesToFill(start, end).map((value) => ({
+      kind: 'rest',
+      id: newId(score, 'e'),
+      value,
+      dots: 0,
+      ...mark,
+    }))
   } catch {
     throw new LayoutError('silences impossibles à placer')
   }
 }
 
-/** Lays one voice of one staff in one measure out on the model's grid. */
+/**
+ * Lays one voice of one staff in one measure out on the model's grid. With hideGaps (voices 2 to 4), the
+ * rests that fill the gaps of the file are hidden: MuseScore leaves out the rests deleted from a voice.
+ */
 function layOut(
   score: Score,
   raw: RawEvent[],
   capacity: Fraction,
   shift: Fraction,
   onOverfull: (count: number) => void,
+  hideGaps = false,
 ): Laid {
+  const gapMark = hideGaps ? { hidden: true } : {}
   const events: Event[] = []
   const byRaw = new Map<RawEvent, Event>()
   const points: Laid['points'] = []
@@ -715,7 +730,15 @@ function layOut(
       only.measureRest ||
       (equals(only.length, capacity) && (!only.value || !equals(dottedLength(only.value, only.dots), capacity)))
     if (full && equals(shift, ZERO)) {
-      const rest: RestEvent = { kind: 'rest', id: newId(score, 'e'), value: 'whole', dots: 0, fullMeasure: true }
+      const mark = only.hidden ? { hidden: true } : {}
+      const rest: RestEvent = {
+        kind: 'rest',
+        id: newId(score, 'e'),
+        value: 'whole',
+        dots: 0,
+        fullMeasure: true,
+        ...mark,
+      }
       return { events: [rest], byRaw: new Map([[only, rest]]), points: [{ d: ZERO, t: ZERO }] }
     }
   }
@@ -731,7 +754,7 @@ function layOut(
       const gap = sub(onsetD, cursorD)
       const end = minFraction(add(cursorT, gap), capacity)
       let t = cursorT
-      for (const rest of restsBetween(score, cursorT, end)) {
+      for (const rest of restsBetween(score, cursorT, end, hideGaps)) {
         points.push({ d: add(cursorD, sub(t, cursorT)), t })
         events.push(rest)
         t = add(t, eventLength(rest))
@@ -766,7 +789,7 @@ function layOut(
     }
     const base = { id: newId(score, 'e'), value, dots, ...(ref ? { tuplet: { ...ref } } : {}) }
     const event: Event = r.rest
-      ? { ...base, kind: 'rest' }
+      ? { ...base, kind: 'rest', ...(r.hidden ? { hidden: true } : {}) }
       : {
           ...base,
           kind: 'note',
@@ -787,11 +810,18 @@ function layOut(
   }
   if (!tupletComplete()) throw new LayoutError('n-olet incomplet')
   if (events.length === 0) {
-    const rest: RestEvent = { kind: 'rest', id: newId(score, 'e'), value: 'whole', dots: 0, fullMeasure: true }
+    const rest: RestEvent = {
+      kind: 'rest',
+      id: newId(score, 'e'),
+      value: 'whole',
+      dots: 0,
+      fullMeasure: true,
+      ...gapMark,
+    }
     return { events: [rest], byRaw, points: [{ d: ZERO, t: ZERO }] }
   }
   let t = cursorT
-  for (const rest of restsBetween(score, cursorT, capacity)) {
+  for (const rest of restsBetween(score, cursorT, capacity, hideGaps)) {
     points.push({ d: add(cursorD, sub(t, cursorT)), t })
     events.push(rest)
     t = add(t, eventLength(rest))
@@ -1019,8 +1049,13 @@ function buildStaff(
     const voices = byVoice.map((events, voice) => {
       let voiceLaid: Laid
       try {
-        voiceLaid = layOut(score, events, capacity, shift, (count) =>
-          warnings.add(`overfull-${staff.id}`, W.overfull(label), index + 1, count),
+        voiceLaid = layOut(
+          score,
+          events,
+          capacity,
+          shift,
+          (count) => warnings.add(`overfull-${staff.id}`, W.overfull(label), index + 1, count),
+          voice > 0,
         )
       } catch (error) {
         if (!(error instanceof LayoutError)) throw error

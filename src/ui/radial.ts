@@ -97,7 +97,7 @@ export function radialItems(
         {
           key: 'voice',
           glyph: 'voice',
-          title: 'Voix : changer de voix, séparer ou fusionner les hampes',
+          title: 'Voix : changer de voix, séparer ou fusionner les hampes, cacher les silences',
           open: 'voice',
         },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
@@ -179,6 +179,20 @@ export function radialItems(
           title: 'Fusionner les hampes : les notes de même valeur en accords',
           action: { kind: 'merge' },
         },
+        // Only when the selection has rests; marked when they are all hidden (the button shows them).
+        ...(durations.hiddenRests === undefined
+          ? []
+          : [
+              {
+                key: 'hide',
+                glyph: 'hide-rest',
+                title: durations.hiddenRests
+                  ? 'Montrer les silences cachés (V)'
+                  : 'Cacher les silences (V) : ceux des voix 2 à 4 dans une plage de mesures',
+                action: { kind: 'hide' },
+                current: durations.hiddenRests,
+              } satisfies RadialItem,
+            ]),
       ]
     }
     case 'pitch':
@@ -368,5 +382,7 @@ export function shortcutAction(
   if (event.key === 'ArrowUp') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: 1 }
   if (event.key === 'ArrowDown') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: -1 }
   if (!octave && (event.key === 'Delete' || event.key === 'Backspace')) return { kind: 'delete' }
+  // V, as in MuseScore: hides the rests of the selection, or shows them.
+  if (!octave && (event.key === 'v' || event.key === 'V')) return { kind: 'hide' }
   return undefined
 }

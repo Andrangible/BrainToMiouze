@@ -18,6 +18,7 @@
   import { toMusicXml } from './engine/export/musicxml'
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { CaptureData, Score } from './engine/model/types'
+  import { measureEvents } from './engine/voices'
   import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
   import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
@@ -192,7 +193,16 @@
   let lastSound = $state<{ captureId: string; wav: Uint8Array } | undefined>()
 
   const score = $derived(session.score)
-  const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score) : '')
+  // On screen, hidden rests are drawn (pale, see hiddenIds) so that they can be picked and shown again;
+  // the exported file hides them.
+  const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score, { showHidden: true }) : '')
+  const hiddenIds = $derived(
+    score.staves.flatMap((staff) =>
+      staff.measures.flatMap((measure) =>
+        measureEvents(measure).flatMap((event) => (event.kind === 'rest' && event.hidden ? [event.id] : [])),
+      ),
+    ),
+  )
   const measureIds = $derived(score.staves[0]?.measures.map((measure) => measure.id) ?? [])
   const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
@@ -337,7 +347,7 @@
 
   async function exportMusicXml(): Promise<void> {
     const hint = await saveFile(
-      musicXml,
+      toMusicXml(score),
       `${fileBaseName(score.title)}.musicxml`,
       'application/vnd.recordare.musicxml+xml',
       {
@@ -882,6 +892,7 @@
           {musicXml}
           bind:selection
           highlightIds={session.lastChangedIds}
+          {hiddenIds}
           {measureIds}
           {staffIds}
           fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}

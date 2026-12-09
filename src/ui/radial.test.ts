@@ -134,4 +134,20 @@ describe('radial menu', () => {
     expect(key('Digit5')).toBeUndefined()
     expect(key('Digit1', { ctrlKey: false })).toBeUndefined()
   })
+
+  it('hides or shows rests from the voice sub-menu, and with V', () => {
+    expect(radialItems('voice', DEFAULT_PREFS, { rests: false }).some((item) => item.key === 'hide')).toBe(false)
+    const hide = radialItems('voice', DEFAULT_PREFS, { rests: true, hiddenRests: false }).find(
+      (item) => item.key === 'hide',
+    )
+    expect(hide).toMatchObject({ action: { kind: 'hide' }, current: false })
+    expect(hide?.title).toContain('Cacher')
+    const show = radialItems('voice', DEFAULT_PREFS, { rests: true, hiddenRests: true }).find(
+      (item) => item.key === 'hide',
+    )
+    expect(show).toMatchObject({ current: true })
+    expect(show?.title).toContain('Montrer')
+    expect(shortcutAction({ key: 'v', ctrlKey: false, metaKey: false, altKey: false })).toEqual({ kind: 'hide' })
+    expect(shortcutAction({ key: 'v', ctrlKey: true, metaKey: false, altKey: false })).toBeUndefined()
+  })
 })

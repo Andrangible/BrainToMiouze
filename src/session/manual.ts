@@ -18,7 +18,9 @@ import {
   selectionDurations,
   selectionTied,
   selectionTuplet,
+  restsToHide,
   selectionVoices,
+  setRestsHidden,
   splitStems,
   type TimeEffects,
   toggleTie,
@@ -55,6 +57,8 @@ export type ManualAction =
   | { kind: 'split' }
   /** Merges notes of the same value at the same place in several voices into chords. */
   | { kind: 'merge' }
+  /** Hides the rests of the selection, or shows them again when they are all hidden. */
+  | { kind: 'hide' }
 
 /** The commands that change lengths, with an insert or overwrite mode. */
 type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet'
@@ -211,6 +215,8 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return 'Séparer les hampes'
     case 'merge':
       return 'Fusionner les hampes'
+    case 'hide':
+      return 'Cacher ou montrer les silences'
   }
 }
 
@@ -267,6 +273,8 @@ export interface SelectionInfo {
   tied?: boolean
   /** The voices (1-based) of the selected notes. */
   voices?: number[]
+  /** The rests that hiding acts on are all hidden (the button shows them), or not; absent: no rest. */
+  hiddenRests?: boolean
 }
 
 /**
@@ -282,6 +290,7 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
     const tuplet = inputs.map((input) => selectionTuplet(score, input)).find(Boolean)
     const ties = inputs.map((input) => selectionTied(score, input)).filter((tied) => tied !== undefined)
     const voices = [...new Set(inputs.flatMap((input) => selectionVoices(score, input)))].sort()
+    const hiddenRests = restsHidden(score, inputs)
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
@@ -289,10 +298,17 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
       ...(tuplet ? { tuplet } : {}),
       ...(ties.length > 0 ? { tied: ties.every(Boolean) } : {}),
       ...(voices.length > 0 ? { voices } : {}),
+      ...(hiddenRests !== undefined ? { hiddenRests } : {}),
     }
   } catch {
     return { rests: false }
   }
+}
+
+/** Whether the rests that hiding acts on are all hidden; undefined when there is none. */
+function restsHidden(score: Score, inputs: SelectionInput[]): boolean | undefined {
+  const rests = inputs.flatMap((input) => restsToHide(score, input))
+  return rests.length > 0 ? rests.every((rest) => rest.hidden) : undefined
 }
 
 /** Whether the selection has only rests (the names of the values are then those of rests). */
@@ -492,6 +508,22 @@ function apply(
         results,
         selection: selection.kind === 'notes' ? { kind: 'notes', ids: moved } : selection,
         summary: `${what}${where ? ` (${where})` : ''}`,
+      }
+    }
+    case 'hide': {
+      const hidden = restsHidden(score, inputs)
+      if (hidden === undefined) throw new EngineError('La sélection ne contient aucun silence.')
+      // A range: the staves without rests are left out.
+      const results = inputs.flatMap((input) =>
+        restsToHide(score, input).length > 0 ? [setRestsHidden(score, { selection: input, hidden: !hidden })] : [],
+      )
+      const ids = results.flatMap((result) => result.changedIds)
+      const where = whereText(score, ids)
+      return {
+        command: hidden ? 'Montrer les silences' : 'Cacher les silences',
+        results,
+        selection,
+        summary: `${capitalized(plural(ids.length, 'silence'))} ${hidden ? 'montré' : 'caché'}${ids.length > 1 ? 's' : ''}${where ? ` (${where})` : ''}`,
       }
     }
   }

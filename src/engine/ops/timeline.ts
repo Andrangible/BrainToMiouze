@@ -34,10 +34,17 @@ export function lengthIn(event: Event, measureLen: Fraction): Fraction {
   return event.kind === 'rest' && event.fullMeasure ? measureLen : eventLength(event)
 }
 
-function makeRests(score: Score, start: Fraction, end: Fraction, where: string): RestEvent[] {
+function makeRests(score: Score, start: Fraction, end: Fraction, where: string, hidden = false): RestEvent[] {
   if (compare(start, end) >= 0) return []
+  const mark = hidden ? { hidden: true } : {}
   try {
-    return restValuesToFill(start, end).map((value) => ({ kind: 'rest', id: newId(score, 'e'), value, dots: 0 }))
+    return restValuesToFill(start, end).map((value) => ({
+      kind: 'rest',
+      id: newId(score, 'e'),
+      value,
+      dots: 0,
+      ...mark,
+    }))
   } catch {
     throw new EngineError(
       `Cannot complete ${where} with rests from ${toString(start)} to ${toString(end)} of a whole note: ` +
@@ -135,16 +142,19 @@ function rebuildMeasure(
     throw new Error(`Internal: region ${toString(regionStart)}-${toString(regionEnd)} does not match the events`)
   }
 
+  // What is left of a hidden rest cut by the region stays hidden.
+  const hiddenRest = (event: Event | undefined) => event?.kind === 'rest' && !!event.hidden
   let events: Event[] = [
     ...before,
-    ...makeRests(score, beforeEnd, regionStart, where),
+    ...makeRests(score, beforeEnd, regionStart, where, hiddenRest(removed[0])),
     ...written,
-    ...makeRests(score, regionEnd, afterStart ?? len, where),
+    ...makeRests(score, regionEnd, afterStart ?? len, where, hiddenRest(removed.at(-1))),
     ...after,
   ]
   if (events.every((event) => event.kind === 'rest' && !event.tuplet)) {
     const existing = events.length === 1 && events[0].kind === 'rest' && events[0].fullMeasure
-    events = existing ? events : [fullMeasureRest(score)]
+    const hidden = events.every(hiddenRest)
+    events = existing ? events : [hidden ? { ...fullMeasureRest(score), hidden: true } : fullMeasureRest(score)]
   }
   setVoiceEvents(measure, voice, events)
   trimVoices(measure)

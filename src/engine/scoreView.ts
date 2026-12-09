@@ -29,14 +29,19 @@ export const VIEW_LEGEND =
   '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks, ' +
   '"(" and ")" slur start and end, "!p!" dynamic, "!<(!" … "!<)!" crescendo hairpin, "!>(!" … "!>)!" diminuendo.'
 
+/** Added to the legend when the score has hidden rests. */
+export const HIDDEN_LEGEND = '"x" is a hidden rest (not printed), "X" a hidden whole-measure rest.'
+
 /** Added to the legend when a staff has several voices somewhere. */
 export const VOICES_LEGEND = '" & " separates the voices of a measure: voice 1 (stems up), then voice 2 (stems down)…'
 
 function eventText(event: Event, withIds: boolean, fifths: number): string {
   const formatPitch = (pitch: Pitch) => formatPitchInKey(pitch, fifths)
   const id = withIds ? `#${event.kind === 'note' && event.heads.length === 1 ? event.heads[0].id : event.id}` : ''
-  if (event.kind === 'rest')
-    return event.fullMeasure ? `R${id}` : `r${DURATION[event.value]}${'.'.repeat(event.dots)}${id}`
+  if (event.kind === 'rest') {
+    const [whole, part] = event.hidden ? ['X', 'x'] : ['R', 'r']
+    return event.fullMeasure ? `${whole}${id}` : `${part}${DURATION[event.value]}${'.'.repeat(event.dots)}${id}`
+  }
   const pitches = event.heads.map(
     (head) => formatPitch(head.pitch) + (withIds && event.heads.length > 1 ? `#${head.id}` : ''),
   )
@@ -180,7 +185,10 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
     )
   }
   const voices = score.staves.some((staff) => staff.measures.some(hasVoices))
-  lines.push(voices ? `${VIEW_LEGEND} ${VOICES_LEGEND}` : VIEW_LEGEND)
+  const hidden = score.staves.some((staff) =>
+    staff.measures.some((measure) => measureEvents(measure).some((event) => event.kind === 'rest' && event.hidden)),
+  )
+  lines.push([VIEW_LEGEND, ...(voices ? [VOICES_LEGEND] : []), ...(hidden ? [HIDDEN_LEGEND] : [])].join(' '))
   if (from > 1 || to < total) lines.push(`Showing measures ${from}–${to} of ${total}.`)
   for (const staff of score.staves) {
     const measures = staff.measures

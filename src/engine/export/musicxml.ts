@@ -27,6 +27,8 @@ import { XmlWriter } from './xml'
 export interface MusicXmlOptions {
   /** ISO date written in `<encoding-date>`; omitted when absent (keeps output deterministic). */
   encodingDate?: string
+  /** Writes hidden rests as visible ones (the app shows them pale, so that they can be picked again). */
+  showHidden?: boolean
 }
 
 const CLEFS: Record<Clef, { sign: string; line: number }> = {
@@ -77,6 +79,8 @@ interface StaffContext {
   wavyLineStarts: Map<Id, number>
   /** Per measure index: hairpin marks and their offsets. */
   wedges: Map<number, { offset: Fraction; mark: SpanMark; kind: 'crescendo' | 'diminuendo' }[]>
+  /** Hidden rests are written visible (see MusicXmlOptions). */
+  showHidden?: boolean
 }
 
 /**
@@ -504,7 +508,7 @@ function planAccidentals(ctx: StaffContext, measure: StaffMeasure, fifths: numbe
 
 function writeRest(w: NoteWriteContext, event: Event & { kind: 'rest' }, duration: number): void {
   const { xml } = w
-  xml.open('note', { id: event.id })
+  xml.open('note', event.hidden && !w.ctx.showHidden ? { id: event.id, 'print-object': 'no' } : { id: event.id })
   xml.leaf('rest', undefined, event.fullMeasure ? { measure: 'yes' } : {})
   xml.leaf('duration', duration)
   xml.leaf('voice', w.voice)
@@ -677,7 +681,10 @@ export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string 
   xml.close()
 
   for (const staves of parts) {
-    const contexts = staves.map((staff, index) => buildStaffContext(score, staff, index, staves.length))
+    const contexts = staves.map((staff, index) => ({
+      ...buildStaffContext(score, staff, index, staves.length),
+      showHidden: options.showHidden,
+    }))
     xml.open('part', { id: staves[0].part?.id ?? staves[0].id })
     score.measures.forEach((_, index) => writeMeasure(xml, score, contexts, index, divisions))
     xml.close()

@@ -48,6 +48,7 @@ export interface RestSpec {
   kind: 'rest'
   value: NoteValue
   dots?: number
+  hidden?: boolean
 }
 
 export interface TupletSpec {
@@ -66,8 +67,8 @@ export function note(pitch: string | string[], value: NoteValue, options: NoteOp
   return { kind: 'note', pitches: Array.isArray(pitch) ? pitch : [pitch], value, ...options }
 }
 
-export function rest(value: NoteValue, dots = 0): RestSpec {
-  return { kind: 'rest', value, dots }
+export function rest(value: NoteValue, dots = 0, options: { hidden?: boolean } = {}): RestSpec {
+  return { kind: 'rest', value, dots, ...(options.hidden ? { hidden: true } : {}) }
 }
 
 export function tuplet(actual: number, normal: number, events: (NoteSpec | RestSpec)[]): TupletSpec {
@@ -114,7 +115,7 @@ function buildOrnament(spec: OrnamentSpec): Ornament {
 function buildEvent(score: Score, spec: NoteSpec | RestSpec, tupletRef?: TupletRef): Event {
   const base = { id: newId(score, 'e'), value: spec.value, dots: spec.dots ?? 0 }
   const withTuplet = tupletRef ? { ...base, tuplet: tupletRef } : base
-  if (spec.kind === 'rest') return { kind: 'rest', ...withTuplet }
+  if (spec.kind === 'rest') return { kind: 'rest', ...withTuplet, ...(spec.hidden ? { hidden: true } : {}) }
   const event: NoteEvent = {
     kind: 'note',
     ...withTuplet,

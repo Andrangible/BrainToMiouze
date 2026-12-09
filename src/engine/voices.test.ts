@@ -14,7 +14,16 @@ import { addArticulation } from './ops/addArticulation'
 import { addDynamic } from './ops/addDynamic'
 import { deleteSelection } from './ops/delete'
 import { double } from './ops/double'
-import { changeDuration, changeVoice, insertEvent, mergeStems, movePitches, splitStems, toggleTie } from './ops/manual'
+import {
+  changeDuration,
+  changeVoice,
+  insertEvent,
+  mergeStems,
+  movePitches,
+  setRestsHidden,
+  splitStems,
+  toggleTie,
+} from './ops/manual'
 import { setKeyTime } from './ops/setKeyTime'
 import { writeEvents } from './ops/timeline'
 import { transpose } from './ops/transpose'
@@ -288,5 +297,61 @@ describe('several voices per staff', () => {
     expect(voice(viola, 1)[2]).toBe('C4/quarter D4/quarter E4/quarter F4/half')
     expect(viola.measures[2].extraVoices).toBeUndefined()
     expect(validateScore(score)).toEqual([])
+  })
+
+  it('hides rests: print-object="no" in the file, "x" in the view, kept by a rewrite and read back', () => {
+    const { score, right } = piano()
+    // A range takes the rests of voices 2 to 4 only.
+    setRestsHidden(score, { selection: { staff: right.id, measures: { from: 1, to: 1 } }, hidden: true })
+    const [hiddenRest] = voiceEvents(right.measures[0], 1)!
+    expect(hiddenRest).toMatchObject({ kind: 'rest', hidden: true })
+    expect(toMusicXml(score)).toContain(`<note id="${hiddenRest.id}" print-object="no">`)
+    expect(toMusicXml(score, { showHidden: true })).not.toContain('print-object')
+    expect(scoreView(score)).toContain('m1: E5h D5h & xq G4q A4h~')
+    expect(scoreView(score)).toContain('"x" is a hidden rest')
+
+    const again = fromMusicXml(
+      new DOMParser().parseFromString(toMusicXml(score), 'application/xml') as unknown as XmlDocument,
+    ).score
+    expect(scoreView(again)).toContain('m1: E5h D5h & xq G4q A4h~')
+
+    // A note written in the hidden rest: what is left of it stays hidden.
+    writeEvents(
+      score,
+      right,
+      0,
+      frac(1, 8),
+      [
+        {
+          kind: 'note',
+          id: 'e901',
+          value: 'eighth',
+          dots: 0,
+          heads: [{ id: 'n901', pitch: { step: 'C', alter: 0, octave: 4 }, tieToNext: false }],
+          articulations: [],
+        },
+      ],
+      1,
+    )
+    const [left] = voiceEvents(right.measures[0], 1)!
+    expect(left).toMatchObject({ kind: 'rest', value: 'eighth', hidden: true })
+
+    // Shown again by id.
+    setRestsHidden(score, { selection: { notes: [left.id] }, hidden: false })
+    expect(voiceEvents(right.measures[0], 1)![0]).not.toHaveProperty('hidden')
+    expect(() =>
+      setRestsHidden(score, { selection: { notes: ids([voiceEvents(right.measures[1], 0)![0]]) }, hidden: true }),
+    ).toThrow('aucun silence')
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('reads the gaps of a second voice (rests deleted in MuseScore) as hidden rests', () => {
+    const xml = toMusicXml(piano().score).replace(
+      /(<note id="[^"]+">\s*<rest\/>\s*<duration>(\d+)<\/duration>\s*<voice>2<\/voice>[\s\S]*?<\/note>)/,
+      (_, _note, duration) => `<forward><duration>${duration}</duration><voice>2</voice></forward>`,
+    )
+    expect(xml).toContain('<forward>')
+    const { score } = fromMusicXml(new DOMParser().parseFromString(xml, 'application/xml') as unknown as XmlDocument)
+    expect(scoreView(score)).toContain('m1: E5h D5h & xq G4q A4h~')
   })
 })

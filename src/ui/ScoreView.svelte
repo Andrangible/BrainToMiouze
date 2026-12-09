@@ -17,6 +17,8 @@
     selection?: UISelection
     /** Elements written or modified by the last command. */
     highlightIds?: string[]
+    /** Hidden rests: drawn pale, as MuseScore shows invisible elements. */
+    hiddenIds?: string[]
     /** Id of each measure of the first staff, in order: Verovio keeps it on the measure group. */
     measureIds: string[]
     /** Staff ids from top to bottom, matching the order of the staff groups in each measure. */
@@ -37,6 +39,7 @@
     musicXml,
     selection = $bindable(),
     highlightIds = [],
+    hiddenIds = [],
     measureIds,
     staffIds,
     fromStroke = (ids, previous) => ({
@@ -129,10 +132,11 @@
   // Selection and last-change highlights, applied after each render.
   $effect(() => {
     void pages
-    for (const cls of ['selected', 'selected-range', 'changed']) {
+    for (const cls of ['selected', 'selected-range', 'changed', 'hidden-rest']) {
       container.querySelectorAll(`.${cls}`).forEach((element) => element.classList.remove(cls))
     }
     for (const id of highlightIds) byId(id)?.classList.add('changed')
+    for (const id of hiddenIds) byId(id)?.classList.add('hidden-rest')
     if (selection?.kind === 'notes') {
       for (const id of selection.ids) byId(id)?.classList.add('selected')
     } else if (selection?.kind === 'range') {
@@ -861,6 +865,11 @@
   .score-view :global(g.note),
   .score-view :global(g.rest) {
     cursor: pointer;
+  }
+
+  /* Hidden rests: pale, like MuseScore's invisible elements (the exported file leaves them out). */
+  .score-view :global(g.hidden-rest) {
+    opacity: 0.3;
   }
 
   .score-view :global(g.changed) {

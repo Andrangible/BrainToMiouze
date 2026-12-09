@@ -354,4 +354,42 @@ describe('manual commands', () => {
       summary: 'Les notes choisies sont déjà dans la voix 2.',
     })
   })
+
+  it('hides the rests of the selection and shows them again, each as one step', () => {
+    let state = start()
+    const score = structuredClone(state.score)
+    // Voice 2 of the flute, measure 1: a quarter rest, then a C5 for three beats.
+    insertNotes(score, {
+      staff: 'flute',
+      measure: 1,
+      voice: 2,
+      notes: [
+        { rest: true, duration: 'quarter' },
+        { pitch: 'C5', duration: 'half', dots: 1 },
+      ],
+    })
+    state = newSession(score)
+    const range: UISelection = { kind: 'range', staffId: state.score.staves[0].id, from: 1, to: 1 }
+    expect(selectionDurationInfo(state.score, range).hiddenRests).toBe(false)
+    let outcome = runManualCommand(state, { kind: 'hide' }, range)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Cacher les silences',
+      status: 'done',
+      summary: '1 silence caché (Flûte, mesure 1)',
+    })
+    expect(selectionDurationInfo(outcome.state.score, range).hiddenRests).toBe(true)
+    outcome = runManualCommand(outcome.state, { kind: 'hide' }, range)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Montrer les silences',
+      summary: '1 silence montré (Flûte, mesure 1)',
+    })
+    expect(undo(outcome.state).score.staves[0].measures[0].extraVoices![0][0]).toMatchObject({ hidden: true })
+    // Notes only: nothing to hide.
+    const [f] = headIds(outcome.state.score, 0)
+    outcome = runManualCommand(outcome.state, { kind: 'hide' }, { kind: 'notes', ids: [f] })
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: 'La sélection ne contient aucun silence.',
+    })
+  })
 })

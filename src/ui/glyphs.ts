@@ -36,6 +36,7 @@ export type GlyphName =
   | `voice-${1 | 2 | 3 | 4}`
   | 'split'
   | 'merge'
+  | 'hide-rest'
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -177,6 +178,10 @@ Object.assign(OTHERS, {
   // A chord becomes two voices.
   split: smaller(chord(2.5) + rightArrow(9.3, 11.5) + twoVoices(21.5)),
   // Two voices become a chord.
+  // A pale rest, struck through: hidden (or shown again).
+  'hide-rest':
+    `<g opacity="0.5">${RESTS.quarter}</g>` +
+    `<path d="M5 20L19 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
   merge: smaller(twoVoices(2.6) + rightArrow(9.3, 11.5) + chord(19.3)),
 })
 

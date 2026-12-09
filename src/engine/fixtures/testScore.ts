@@ -4,7 +4,7 @@
  * and an auxiliary accidental, mordent, tremolo, chord, articulations, dynamics, hairpin, rests
  * added to complete measures, accidentals outside the key, alto clef, and a piano: two braced staves
  * with chords, a tie and directions on each hand (corpus commands 17 to 19), and a second voice in the
- * right hand (milestone 6): a rest, a tie across the barline and accidentals shared by the voices.
+ * right hand (milestone 6): a hidden rest, a tie across the barline and accidentals shared by the voices.
  */
 import {
   addDynamic,
@@ -119,10 +119,17 @@ export function buildTestScore(): Score {
   addHairpin(score, left, 'crescendo', { measureNumber: 3, offset: ZERO }, { measureNumber: 4, offset: ZERO })
   addDynamic(score, left, 4, ZERO, 'f')
 
-  // Milestone 6: an inner voice under the melody of the right hand, stems down, tied across the barline.
-  writeMeasure(score, right, 3, [rest('quarter'), note('G4', 'quarter'), note('F4', 'half', { tie: true })], {
-    voice: 2,
-  })
+  // Milestone 6: an inner voice under the melody of the right hand, stems down, tied across the barline;
+  // its first rest is hidden (print-object="no"), as MuseScore writes a voice that starts late.
+  writeMeasure(
+    score,
+    right,
+    3,
+    [rest('quarter', 0, { hidden: true }), note('G4', 'quarter'), note('F4', 'half', { tie: true })],
+    {
+      voice: 2,
+    },
+  )
   writeMeasure(score, right, 4, [note('F4', 'half'), note('Eb4', 'half')], { voice: 2 })
 
   return score

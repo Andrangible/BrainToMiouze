@@ -298,6 +298,27 @@ test.describe('voices from the radial menu', () => {
     await expect(items(page).last()).toContainText('1 note en voix 2 (Piano main droite, mesure 3)')
     await expect(chip(page)).toContainText('voix 2 : G4, noire')
   })
+
+  test('shows a hidden rest again from the voice sub-menu, and hides it with V', async ({ page }) => {
+    await showTestScore(page)
+    // The test score: the inner voice of the right hand starts with a hidden quarter rest (measure 3), drawn pale.
+    const right = buildTestScore().staves.find((staff) => staff.name === 'Piano main droite')!
+    const hidden = page.locator(`[id="${voiceEvents(right.measures[2], 1)![0].id}"]`)
+    await expect(hidden).toHaveClass(/hidden-rest/)
+    await click(page, hidden)
+    await expect(chip(page)).toContainText('voix 2 : silence caché')
+    await click(page, hidden)
+    await item(page, 'voice').click()
+    await expect(item(page, 'hide')).toHaveClass(/current/)
+    await item(page, 'hide').click()
+    await expect(items(page).last()).toContainText('Montrer les silences')
+    await expect(items(page).last()).toContainText('1 silence montré (Piano main droite, mesure 3)')
+    await expect(hidden).not.toHaveClass(/hidden-rest/)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('v')
+    await expect(items(page).last()).toContainText('1 silence caché')
+    await expect(hidden).toHaveClass(/hidden-rest/)
+  })
 })
 
 test.describe('tuplets and ties from the radial menu', () => {

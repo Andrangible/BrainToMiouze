@@ -25,8 +25,20 @@ describe('Verovio rendering', () => {
           .map((e) => e.id),
       ),
     )
+    const hiddenIds = score.staves.flatMap((staff) =>
+      staff.measures.flatMap((m) =>
+        measureEvents(m)
+          .filter((e) => e.kind === 'rest' && e.hidden)
+          .map((e) => e.id),
+      ),
+    )
+    expect(hiddenIds.length).toBeGreaterThan(0)
     expect(svgIds('note').sort()).toEqual([...headIds].sort())
-    expect(svgIds('rest').sort()).toEqual([...restIds].sort())
+    // A hidden rest becomes a space, with its id; the app draws it (showHidden) to pick it.
+    expect(svgIds('rest').sort()).toEqual(restIds.filter((id) => !hiddenIds.includes(id)).sort())
+    expect(svgIds('space').sort()).toEqual([...hiddenIds].sort())
+    const shown = (await renderMusicXml(toMusicXml(score, { showHidden: true }), { width: 1200 })).join('')
+    expect([...shown.matchAll(/<g id="([^"]+)" class="rest"/g)].map((m) => m[1]).sort()).toEqual([...restIds].sort())
 
     const spannerIds = (kind: string) => score.spanners.filter((s) => s.kind === kind).map((s) => s.id)
     expect(svgIds('slur').sort()).toEqual(spannerIds('slur').sort())

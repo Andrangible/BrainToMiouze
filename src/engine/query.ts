@@ -44,7 +44,7 @@ export function describe(location: Location, fifths?: number): string {
   const formatPitch = (pitch: Pitch) => (fifths === undefined ? formatPitchOf(pitch) : formatPitchInKey(pitch, fifths))
   const { staff, measureIndex, event, head } = location
   const where = `${staff.name}, mesure ${measureIndex + 1}${location.voice > 0 ? `, voix ${location.voice + 1}` : ''}`
-  if (event.kind === 'rest') return `${where} : silence`
+  if (event.kind === 'rest') return `${where} : silence${event.hidden ? ' caché' : ''}`
   const pitches = head ? formatPitch(head.pitch) : event.heads.map((h) => formatPitch(h.pitch)).join('+')
   const dots = event.dots > 0 ? ' pointée' : ''
   const tuplet = event.tuplet ? ` (n-olet ${event.tuplet.actual}:${event.tuplet.normal})` : ''

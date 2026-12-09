@@ -19,7 +19,10 @@ export interface DeleteParams {
 
 /** A measure made only of plain rests becomes a whole-measure rest. */
 export function collapseRests(score: Score, events: Event[]): Event[] {
-  return events.every((event) => event.kind === 'rest' && !event.tuplet) ? [fullMeasureRest(score)] : events
+  if (!events.every((event) => event.kind === 'rest' && !event.tuplet)) return events
+  // A measure of hidden rests stays hidden.
+  const hidden = events.every((event) => event.kind === 'rest' && event.hidden)
+  return [hidden ? { ...fullMeasureRest(score), hidden: true } : fullMeasureRest(score)]
 }
 
 function deleteNotes(score: Score, params: DeleteParams): OpResult {

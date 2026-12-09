@@ -544,7 +544,7 @@
       <backup>
         <duration>48</duration>
       </backup>
-      <note id="e281">
+      <note id="e281" print-object="no">
         <rest/>
         <duration>12</duration>
         <voice>2</voice>

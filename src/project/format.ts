@@ -55,7 +55,12 @@ const event = z.discriminatedUnion('kind', [
     ornament: ornament.optional(),
     tremolo: z.number().int().optional(),
   }),
-  z.looseObject({ ...eventBase, kind: z.literal('rest'), fullMeasure: z.boolean().optional() }),
+  z.looseObject({
+    ...eventBase,
+    kind: z.literal('rest'),
+    fullMeasure: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+  }),
 ])
 const capture = z.looseObject({
   id,

@@ -81,6 +81,8 @@ export interface RestEvent extends EventBase {
   kind: 'rest'
   /** Whole-measure rest, whatever the time signature. */
   fullMeasure?: boolean
+  /** Hidden rest (MusicXML print-object="no"): it still fills its voice, but is not printed. */
+  hidden?: boolean
 }
 
 export type Event = NoteEvent | RestEvent

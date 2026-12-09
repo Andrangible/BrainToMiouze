@@ -8,7 +8,7 @@ import { restValuesToFill } from '../measure'
 import { add, compare, div, equals, type Fraction, frac, isZero, mul, sub, sum, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import { chromaticNeighbor, midiNumber, samePitch, spellMidi, transposeOctaves } from '../model/pitch'
-import type { Event, NoteHead, NoteValue, Pitch, Score, Staff, TupletRef } from '../model/types'
+import type { Event, NoteHead, NoteValue, Pitch, RestEvent, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
@@ -1399,4 +1399,31 @@ export function mergeStems(score: Score, params: { selection: SelectionInput }):
 export function selectionVoices(score: Score, input: SelectionInput): number[] {
   const events = resolveSelection(score, input).events.filter((entry) => entry.event.kind === 'note')
   return [...new Set(events.map((entry) => entry.voice + 1))].sort()
+}
+
+/**
+ * The rests that hiding or showing acts on: the selected rests; for a range of measures, the rests of
+ * voices 2 to 4 and the hidden ones of voice 1 (the rests of voice 1 when no other voice has any).
+ */
+export function restsToHide(score: Score, input: SelectionInput): RestEvent[] {
+  const selection = resolveSelection(score, input)
+  const rests = selection.events.flatMap(({ event, voice }) => (event.kind === 'rest' ? [{ event, voice }] : []))
+  if (selection.byNotes) return rests.map((entry) => entry.event)
+  const inner = rests.filter((entry) => entry.voice > 0 || entry.event.hidden)
+  return (inner.some((entry) => entry.voice > 0) ? inner : rests).map((entry) => entry.event)
+}
+
+/**
+ * Hides or shows rests (see `restsToHide`). A hidden rest still fills its voice: only the printed score
+ * leaves it out, as MuseScore does with the rests of a voice that plays part of a measure.
+ */
+export function setRestsHidden(score: Score, params: { selection: SelectionInput; hidden: boolean }): OpResult {
+  const rests = restsToHide(score, params.selection)
+  if (rests.length === 0) throw new EngineError('La sélection ne contient aucun silence.')
+  for (const rest of rests) {
+    if (params.hidden) rest.hidden = true
+    else delete rest.hidden
+  }
+  const ids = rests.map((rest) => rest.id)
+  return { changedIds: ids, warnings: [], summary: `${params.hidden ? 'Hid' : 'Showed'} ${ids.length} rest(s)` }
 }
