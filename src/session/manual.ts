@@ -5,7 +5,15 @@
  */
 import { EngineError, type OpResult } from '../engine/ops/errors'
 import { deleteSelection } from '../engine/ops/delete'
-import { changeDuration, insertEvent, movePitches, selectionDurations } from '../engine/ops/manual'
+import {
+  changeDuration,
+  insertEvent,
+  movePitches,
+  nudge,
+  selectionDurations,
+  type TimeEffects,
+  type WriteMode,
+} from '../engine/ops/manual'
 import type { SelectionInput } from '../engine/ops/selection'
 import type { NoteValue, Score } from '../engine/model/types'
 import { locate } from '../engine/query'
@@ -14,13 +22,46 @@ import { describeSelection, rangeStaves, selectionLabel, type UISelection } from
 import { frenchPitch, pushEntry, type SessionState, UNDO_LIMIT } from './session'
 
 export type InsertWhere = 'before' | 'after'
+export type { WriteMode }
 
+/**
+ * A command of the radial menu or the keyboard. `mode`: what happens around a change of length —
+ * insert (what follows moves) or overwrite (neighbours are written over, rests fill the gaps).
+ */
 export type ManualAction =
   | { kind: 'pitch'; by: 'semitone' | 'octave'; direction: 1 | -1 }
   | { kind: 'delete' }
-  | { kind: 'insert'; rest: boolean; value: NoteValue; where: InsertWhere }
-  | { kind: 'duration'; value: NoteValue }
-  | { kind: 'dot' }
+  | { kind: 'insert'; rest: boolean; value: NoteValue; where: InsertWhere; mode?: WriteMode }
+  | { kind: 'duration'; value: NoteValue; mode?: WriteMode }
+  | { kind: 'dot'; mode?: WriteMode }
+  | { kind: 'nudge'; direction: 1 | -1; value: NoteValue; mode?: WriteMode }
+
+/** The mode of each command when none is given: insert for an insertion, overwrite otherwise. */
+export function defaultMode(kind: 'insert' | 'duration' | 'dot' | 'nudge'): WriteMode {
+  return kind === 'insert' ? 'insert' : 'overwrite'
+}
+
+/** " (en écrasant)", " (en insérant)": the mode, named only when it is not the default. */
+function modeSuffix(action: { kind: 'insert' | 'duration' | 'dot' | 'nudge'; mode?: WriteMode }): string {
+  const mode = action.mode ?? defaultMode(action.kind)
+  if (mode === defaultMode(action.kind)) return ''
+  return mode === 'insert' ? ' (en insérant)' : ' (en écrasant)'
+}
+
+/** "Décaler d’une noire plus tard", "Décaler d’un demi-soupir plus tôt" (the value as a note). */
+function nudgeText(value: NoteValue, direction: 1 | -1): string {
+  return `Décaler d’${withArticle(value, false)} plus ${direction > 0 ? 'tard' : 'tôt'}`
+}
+
+/** What a change of length did around it, in words. */
+function effectsText(results: TimeEffects[], overwritten: 'suivait' | 'précédait' = 'suivait'): string[] {
+  return [
+    results.some((result) => result.overwrote) ? `ce qui ${overwritten} est écrasé` : '',
+    results.some((result) => result.pushed) ? 'la suite est décalée jusqu’au silence suivant' : '',
+    results.some((result) => result.pulled) ? 'la suite est avancée jusqu’au silence suivant' : '',
+    results.some((result) => result.leftRests) ? 'des silences complètent la place' : '',
+  ].filter(Boolean)
+}
 
 /** Note values offered by the menu, longest first. */
 export const INSERT_VALUES: readonly NoteValue[] = ['whole', 'half', 'quarter', 'eighth', '16th']
@@ -95,11 +136,13 @@ export function manualLabel(action: ManualAction, rests = false): string {
     case 'delete':
       return 'Effacer la sélection'
     case 'insert':
-      return `Insérer ${withArticle(action.value, action.rest)} ${action.where === 'before' ? 'avant' : 'après'}`
+      return `Insérer ${withArticle(action.value, action.rest)} ${action.where === 'before' ? 'avant' : 'après'}${modeSuffix(action)}`
     case 'duration':
-      return `Durée : ${valueName(action.value, rests)}`
+      return `Durée : ${valueName(action.value, rests)}${modeSuffix(action)}`
     case 'dot':
-      return 'Ajouter ou retirer le point'
+      return `Ajouter ou retirer le point${modeSuffix(action)}`
+    case 'nudge':
+      return `${nudgeText(action.value, action.direction)}${modeSuffix(action)}`
   }
 }
 
@@ -197,18 +240,26 @@ function apply(
       }
     }
     case 'insert': {
-      const results = inputs.map((selection) => insertEvent(score, { selection, ...action }))
+      const mode = action.mode ?? defaultMode('insert')
+      const results = inputs.map((selection) => insertEvent(score, { selection, ...action, mode }))
       const inserted = results.flatMap((result) => result.inserted)
       const pitches = results.flatMap((result) => result.pitches).map(frenchPitch)
+      const verb = mode === 'insert' ? 'inséré' : 'écrit'
       const what = action.rest
-        ? `${capitalized(valueName(action.value, true))} inséré`
-        : `${capitalized(valueName(action.value, false))} ${pitches.join(', ')} insérée`
+        ? `${capitalized(valueName(action.value, true))} ${verb}`
+        : `${capitalized(valueName(action.value, false))} ${pitches.join(', ')} ${verb}e`
+      const after =
+        mode === 'insert'
+          ? 'la suite est décalée jusqu’au silence suivant'
+          : results.some((result) => result.overwrote)
+            ? `ce qui ${action.where === 'before' ? 'précédait' : 'suivait'} est écrasé`
+            : ''
       return {
         results,
         selection: { kind: 'notes', ids: inserted },
         summary:
-          `${what} ${action.where === 'before' ? 'avant' : 'après'} (${whereText(score, inserted)}) ; ` +
-          'la suite est décalée jusqu’au silence suivant',
+          `${what} ${action.where === 'before' ? 'avant' : 'après'} (${whereText(score, inserted)})` +
+          (after ? ` ; ${after}` : ''),
       }
     }
     case 'duration':
@@ -217,6 +268,7 @@ function apply(
         changeDuration(score, {
           selection: input,
           change: action.kind === 'dot' ? { dot: true } : { value: action.value },
+          mode: action.mode ?? defaultMode(action.kind),
         }),
       )
       const selected = results.flatMap((result) => result.selected)
@@ -224,16 +276,36 @@ function apply(
       const dotted = results.some((result) => result.dotted)
       const what =
         action.kind === 'dot' ? (dotted ? 'Point ajouté' : 'Point retiré') : `Durée : ${valueName(action.value, rests)}`
-      const after = [
-        results.some((result) => result.overwrote) ? 'ce qui suivait est écrasé' : '',
-        results.some((result) => result.leftRests) ? 'des silences complètent la place' : '',
-      ].filter(Boolean)
+      const after = effectsText(results)
       return {
         command:
-          action.kind === 'dot' ? (dotted ? 'Ajouter le point' : 'Retirer le point') : manualLabel(action, rests),
+          action.kind === 'dot'
+            ? `${dotted ? 'Ajouter le point' : 'Retirer le point'}${modeSuffix(action)}`
+            : manualLabel(action, rests),
         results,
         selection: selection.kind === 'range' ? selection : { kind: 'notes', ids: selected },
         summary: `${what}${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
+      }
+    }
+    case 'nudge': {
+      const mode = action.mode ?? defaultMode('nudge')
+      const results = inputs.map((input) => nudge(score, { selection: input, ...action, mode }))
+      const moved = results.flatMap((result) => result.moved)
+      // The same notes stay selected when they still exist; else the moved events' notes and rests.
+      const kept = selection.kind === 'notes' ? selection.ids.filter((id) => locate(score, id)) : []
+      const fallback = moved.flatMap((id) => {
+        const found = locate(score, id)
+        if (!found) return []
+        return found.event.kind === 'note' ? found.event.heads.map((head) => head.id) : [found.event.id]
+      })
+      const ids = kept.length > 0 ? kept : fallback
+      const where = whereText(score, ids)
+      const after = effectsText(results, action.direction > 0 ? 'suivait' : 'précédait')
+      const done = nudgeText(action.value, action.direction).replace('Décaler', 'Décalé')
+      return {
+        results,
+        selection: selection.kind === 'range' ? selection : ids.length > 0 ? { kind: 'notes', ids } : undefined,
+        summary: `${done}${where ? ` (${where})` : ''}${after.length > 0 ? ` ; ${after.join(', ')}` : ''}`,
       }
     }
   }

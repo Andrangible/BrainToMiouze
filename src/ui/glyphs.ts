@@ -21,6 +21,11 @@ export type GlyphName =
   | 'duration'
   | 'dotted-note'
   | 'dotted-rest'
+  | 'nudge'
+  | 'left'
+  | 'right'
+  | 'mode-insert'
+  | 'mode-overwrite'
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -82,6 +87,17 @@ const OTHERS: Record<string, string> = {
   pitch: `<path d="M8 10V3M4.5 6.5 8 3l3.5 3.5M16 14v7M12.5 17.5 16 21l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${head(12, 12)}`,
   up: arrow(true),
   down: arrow(false),
+  left: `<path d="M20 12H5M10 7l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  right: `<path d="M4 12h15M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // A note between two arrows: it moves sideways, in time.
+  nudge:
+    head(11, 16) +
+    stem(13.7, 3, 15.5) +
+    `<path d="M1.5 12h4.5M3.6 9.6 1.5 12l2.1 2.4M22.5 12H18M20.4 9.6l2.1 2.4-2.1 2.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // A text cursor, and what follows pushed to the right.
+  'mode-insert': `<path d="M6 4v16M3.5 4h5M3.5 20h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11 12h10M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // A block written over another one.
+  'mode-overwrite': `<rect x="2.5" y="5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/><rect x="9" y="9" width="12.5" height="10" rx="1.5"/>`,
   'octave-up': arrow(true, 9) + eight,
   'octave-down': arrow(false, 9) + eight,
   // An eraser, tilted.

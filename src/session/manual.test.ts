@@ -37,6 +37,16 @@ describe('manual commands', () => {
     expect(manualLabel({ kind: 'insert', rest: true, value: 'quarter', where: 'before' })).toBe(
       'Insérer un soupir avant',
     )
+    expect(manualLabel({ kind: 'insert', rest: true, value: 'eighth', where: 'after', mode: 'overwrite' })).toBe(
+      'Insérer un demi-soupir après (en écrasant)',
+    )
+    expect(manualLabel({ kind: 'duration', value: 'half', mode: 'insert' })).toBe('Durée : blanche (en insérant)')
+    expect(manualLabel({ kind: 'nudge', direction: 1, value: 'quarter', mode: 'overwrite' })).toBe(
+      'Décaler d’une noire plus tard',
+    )
+    expect(manualLabel({ kind: 'nudge', direction: -1, value: '16th', mode: 'insert' })).toBe(
+      'Décaler d’une double croche plus tôt (en insérant)',
+    )
   })
 
   it('is one undoable step, kept selected, and seen by the model', () => {
@@ -191,5 +201,40 @@ describe('manual commands', () => {
       command: 'Durée : soupir',
       summary: 'Durée : soupir (Violoncelles, mesure 1) ; des silences complètent la place',
     })
+  })
+
+  it('changes a duration in insert mode, and nudges the selection', () => {
+    let state = start()
+    const [g, f] = headIds(state.score, 0)
+    let outcome = runManualCommand(
+      state,
+      { kind: 'duration', value: 'eighth', mode: 'insert' },
+      { kind: 'notes', ids: [g] },
+    )
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Durée : croche (en insérant)',
+      summary: 'Durée : croche (Flûte, mesure 1) ; la suite est avancée jusqu’au silence suivant',
+    })
+    state = undo(outcome.state)
+
+    const selection: UISelection = { kind: 'notes', ids: [f] }
+    outcome = runManualCommand(state, { kind: 'nudge', direction: 1, value: 'eighth', mode: 'overwrite' }, selection)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Décaler d’une croche plus tard',
+      status: 'done',
+      summary: 'Décalé d’une croche plus tard (Flûte, mesure 1) ; ce qui suivait est écrasé',
+    })
+    expect(outcome.selection).toEqual(selection)
+    outcome = runManualCommand(outcome.state, { kind: 'nudge', direction: -1, value: 'eighth' }, selection)
+    expect(outcome.state.entries.at(-1)?.summary).toBe(
+      'Décalé d’une croche plus tôt (Flûte, mesure 1) ; des silences complètent la place',
+    )
+    expect(outcome.state.undoStack).toHaveLength(2)
+
+    // Too early: a French reason, nothing changed.
+    const failed = runManualCommand(state, { kind: 'nudge', direction: -1, value: 'half' }, { kind: 'notes', ids: [g] })
+    expect(failed.state.entries.at(-1)).toMatchObject({ status: 'failed' })
+    expect(failed.state.entries.at(-1)?.summary).toMatch(/trop près du début/)
+    expect(failed.state.score).toEqual(state.score)
   })
 })

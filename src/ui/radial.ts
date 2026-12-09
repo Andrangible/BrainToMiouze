@@ -1,12 +1,19 @@
 /**
  * The radial menu of the selection: its levels and items, the layout of the ring, and the choices it
- * remembers in this browser (insert before or after, the last value inserted).
+ * remembers in this browser (insert before or after, insert or overwrite, the values used last).
  */
 import type { NoteValue } from '../engine/model/types'
-import { INSERT_VALUES, type InsertWhere, type ManualAction, valueName } from '../session/manual'
+import {
+  defaultMode,
+  INSERT_VALUES,
+  type InsertWhere,
+  type ManualAction,
+  valueName,
+  type WriteMode,
+} from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration'
+export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge'
 
 export interface RadialItem {
   key: string
@@ -15,15 +22,13 @@ export interface RadialItem {
   /** Accessible name and tooltip. */
   title: string
   action?: ManualAction
-  /** Opens a sub-menu. */
+  /** Opens a sub-menu, around this button. */
   open?: RadialLevel
-  /** Toggles insert before / after. */
-  toggle?: true
-  /** Highlighted (last value used). */
+  /** A choice that is not a command (before or after, insert or overwrite, a value): the prefs after a tap. */
+  toggle?: RadialPrefs
+  /** Highlighted (the value used last, or the value of the selection). */
   current?: boolean
 }
-
-export const BACK: RadialItem = { key: 'back', glyph: 'back', title: 'Retour' }
 
 /** The selection as the duration sub-menu shows it: rests or notes, and the value they share. */
 export interface SelectionDurations {
@@ -32,7 +37,10 @@ export interface SelectionDurations {
   dotted?: boolean
 }
 
-/** The items of a level of the menu, clockwise from the top. */
+/** The sub-menus with a choice between insert and overwrite. */
+export type ModeMenu = 'insert' | 'duration' | 'nudge'
+
+/** The items of a level of the menu, clockwise from the top. The way back is the center of a sub-menu. */
 export function radialItems(
   level: RadialLevel,
   prefs: RadialPrefs,
@@ -42,56 +50,100 @@ export function radialItems(
     case 'root':
       return [
         { key: 'pitch', glyph: 'pitch', title: 'Hauteur : monter ou descendre', open: 'pitch' },
-        { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
+        { key: 'duration', glyph: 'duration', title: 'Durée : changer la valeur', open: 'duration' },
+        { key: 'nudge', glyph: 'nudge', title: 'Décaler : plus tôt ou plus tard', open: 'nudge' },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
-        { key: 'duration', glyph: 'duration', title: 'Durée : changer la valeur', open: 'duration' },
+        { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
       ]
     case 'duration': {
       const { rests } = durations
+      const mode = prefs.modes.duration
       const values = INSERT_VALUES.map((value): RadialItem => ({
         key: `duration-${value}`,
         glyph: `${rests ? 'rest' : 'note'}-${value}`,
         title: `Durée : ${valueName(value, rests)}`,
-        action: { kind: 'duration', value },
+        action: { kind: 'duration', value, mode },
         current: durations.value === value && !durations.dotted,
       }))
       const dot: RadialItem = {
         key: 'dot',
         glyph: rests ? 'dotted-rest' : 'dotted-note',
         title: durations.dotted ? 'Retirer le point' : 'Ajouter le point',
-        action: { kind: 'dot' },
+        action: { kind: 'dot', mode },
         current: !!durations.dotted,
       }
-      return [...values, dot, BACK]
+      return [...values, dot, modeItem(prefs, 'duration')]
     }
     case 'pitch':
       return [
         pitchItem('up-semitone', 'up', 'Monter d’un demi-ton (↑)', 'semitone', 1),
         pitchItem('up-octave', 'octave-up', 'Monter d’une octave (Ctrl+↑)', 'octave', 1),
-        BACK,
-        pitchItem('down-octave', 'octave-down', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
         pitchItem('down-semitone', 'down', 'Descendre d’un demi-ton (↓)', 'semitone', -1),
+        pitchItem('down-octave', 'octave-down', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
       ]
+    case 'nudge': {
+      const value = prefs.nudgeValue
+      const mode = prefs.modes.nudge
+      const next = INSERT_VALUES[(INSERT_VALUES.indexOf(value) + 1) % INSERT_VALUES.length]
+      return [
+        {
+          key: 'nudge-value',
+          glyph: `note-${value}`,
+          title: `Décaler d’une ${valueName(value, false)} (toucher pour changer : ${valueName(next, false)})`,
+          toggle: { ...prefs, nudgeValue: next },
+        },
+        {
+          key: 'nudge-later',
+          glyph: 'right',
+          title: `Décaler d’une ${valueName(value, false)} plus tard`,
+          action: { kind: 'nudge', direction: 1, value, mode },
+        },
+        modeItem(prefs, 'nudge'),
+        {
+          key: 'nudge-earlier',
+          glyph: 'left',
+          title: `Décaler d’une ${valueName(value, false)} plus tôt`,
+          action: { kind: 'nudge', direction: -1, value, mode },
+        },
+      ]
+    }
     case 'note':
     case 'rest': {
       const rest = level === 'rest'
       const where = prefs.where === 'before' ? 'avant' : 'après'
+      const mode = prefs.modes.insert
       const values = INSERT_VALUES.map((value): RadialItem => ({
         key: value,
         glyph: `${rest ? 'rest' : 'note'}-${value}`,
         title: `Insérer ${rest ? 'un silence' : 'une note'} (${valueName(value, rest)}) ${where} la sélection`,
-        action: { kind: 'insert', rest, value, where: prefs.where },
+        action: { kind: 'insert', rest, value, where: prefs.where, mode },
         current: prefs.value === value,
       }))
       const toggle: RadialItem = {
         key: 'where',
         glyph: prefs.where === 'before' ? 'before' : 'after',
         title: `Insérer ${where} la sélection (toucher pour changer)`,
-        toggle: true,
+        toggle: { ...prefs, where: prefs.where === 'before' ? 'after' : 'before' },
       }
-      return [...values, toggle, BACK]
+      return [...values, toggle, modeItem(prefs, 'insert')]
     }
+  }
+}
+
+const MODE_TITLES: Record<WriteMode, string> = {
+  insert: 'Mode : insérer, la suite se décale (toucher pour écraser)',
+  overwrite: 'Mode : écraser, les voisins sont remplacés (toucher pour insérer)',
+}
+
+/** The insert / overwrite choice of a sub-menu. */
+function modeItem(prefs: RadialPrefs, menu: ModeMenu): RadialItem {
+  const mode = prefs.modes[menu]
+  return {
+    key: 'mode',
+    glyph: mode === 'insert' ? 'mode-insert' : 'mode-overwrite',
+    title: MODE_TITLES[mode],
+    toggle: { ...prefs, modes: { ...prefs.modes, [menu]: mode === 'insert' ? 'overwrite' : 'insert' } },
   }
 }
 
@@ -138,6 +190,16 @@ export interface RadialPrefs {
   where: InsertWhere
   /** The value inserted last, highlighted next time. */
   value?: NoteValue
+  /** Insert or overwrite, for each sub-menu that changes a length. */
+  modes: Record<ModeMenu, WriteMode>
+  /** By how much the selection moves. */
+  nudgeValue: NoteValue
+}
+
+export const DEFAULT_PREFS: RadialPrefs = {
+  where: 'after',
+  modes: { insert: defaultMode('insert'), duration: defaultMode('duration'), nudge: defaultMode('nudge') },
+  nudgeValue: 'quarter',
 }
 
 const STORAGE_KEY = 'btm.radial'
@@ -145,12 +207,19 @@ const STORAGE_KEY = 'btm.radial'
 export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = globalStorage()): RadialPrefs {
   try {
     const raw = JSON.parse(storage?.getItem(STORAGE_KEY) ?? '{}') as Partial<RadialPrefs>
+    const value = (candidate: unknown): candidate is NoteValue => INSERT_VALUES.includes(candidate as NoteValue)
+    const mode = (menu: ModeMenu): WriteMode => {
+      const saved = raw.modes?.[menu]
+      return saved === 'insert' || saved === 'overwrite' ? saved : DEFAULT_PREFS.modes[menu]
+    }
     return {
       where: raw.where === 'before' ? 'before' : 'after',
-      ...(raw.value && INSERT_VALUES.includes(raw.value) ? { value: raw.value } : {}),
+      ...(value(raw.value) ? { value: raw.value } : {}),
+      modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge') },
+      nudgeValue: value(raw.nudgeValue) ? raw.nudgeValue : DEFAULT_PREFS.nudgeValue,
     }
   } catch {
-    return { where: 'after' }
+    return structuredClone(DEFAULT_PREFS)
   }
 }
 

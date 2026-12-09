@@ -13,6 +13,9 @@ async function showTestScore(page: Page): Promise<void> {
   await page.getByTestId('score').locator('g.note').first().waitFor({ timeout: 30_000 })
 }
 
+/** Waits for the buttons to finish appearing (they grow out of the centre of the ring). */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0)
+
 const firstHead = (page: Page) => page.getByTestId('score').locator('g.note .notehead').first()
 
 /** The centre of an element of the score, scrolled to the middle of the screen (the command bar covers the bottom). */
@@ -103,6 +106,62 @@ test.describe('radial menu on a touch screen', () => {
     await expect(item(page, 'where')).toHaveAttribute('aria-label', /avant/)
   })
 
+  test('a sub-menu opens around its button; nudge and insert or overwrite', async ({ page }) => {
+    await showTestScore(page)
+    await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    const middle = async (locator: Locator) => {
+      const box = (await locator.boundingBox())!
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+
+    // The sub-menu opens around the button that opened it (moved in to stay on the narrow screen).
+    await settled(page)
+    const nudgeButton = await middle(item(page, 'nudge'))
+    await item(page, 'nudge').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'nudge')
+    await settled(page)
+    const back = await middle(item(page, 'back'))
+    expect(Math.hypot(back.x - nudgeButton.x, back.y - nudgeButton.y)).toBeLessThan(80)
+
+    // A quarter later, writing over what follows (default); the note stays selected.
+    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /noire/)
+    await expect(item(page, 'mode')).toHaveAttribute('aria-label', /écraser/)
+    await item(page, 'nudge-later').tap()
+    await expect(items(page).last()).toContainText('Décalé d’une noire plus tard (Flûte')
+    await expect(chip(page)).toContainText('G5')
+
+    // An eighth earlier, in insert mode: both choices are remembered.
+    await item(page, 'nudge-value').tap()
+    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /croche/)
+    await item(page, 'mode').tap()
+    await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
+    await item(page, 'nudge-earlier').tap()
+    await expect(items(page).last()).toContainText('Décaler d’une croche plus tôt (en insérant)')
+    await expect(items(page).last()).toContainText('Décalé d’une croche plus tôt (Flûte')
+
+    // Back to the root, at its place; each sub-menu has its own mode.
+    await item(page, 'back').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    await item(page, 'duration').tap()
+    await expect(item(page, 'mode')).toHaveAttribute('aria-label', /écraser/)
+    await item(page, 'back').tap()
+    await item(page, 'note').tap()
+    await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
+    await item(page, 'mode').tap()
+    await item(page, 'eighth').tap()
+    await expect(items(page).last()).toContainText('Insérer une croche après (en écrasant)')
+
+    await page.reload()
+    await page.getByTestId('score').locator('g.note').first().waitFor({ timeout: 30_000 })
+    await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
+    await item(page, 'nudge').tap()
+    await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', /croche/)
+    await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
+  })
+
   test('a tap elsewhere on the score closes it and clears the selection; a failure is explained', async ({ page }) => {
     await showTestScore(page)
     // A whole-measure rest: nothing to move.
@@ -153,6 +212,21 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await expect(menu(page)).toHaveCount(0)
     await click(page, firstHead(page))
     await expect(menu(page).locator('button').first()).toBeVisible()
+    // A sub-menu is centred on its button, which leads back; near the toolbar (the buttons above
+    // the selection here), it moves down to stay on screen.
+    for (const key of ['pitch', 'duration', 'nudge', 'rest', 'note']) {
+      await settled(page)
+      const parent = (await item(page, key).boundingBox())!
+      await item(page, key).click()
+      await expect(menu(page)).toHaveAttribute('data-level', key)
+      await settled(page)
+      const back = (await item(page, 'back').boundingBox())!
+      const dx = back.x + back.width / 2 - (parent.x + parent.width / 2)
+      const dy = back.y + back.height / 2 - (parent.y + parent.height / 2)
+      expect(Math.abs(dx) + Math.abs(dy)).toBeLessThan(key === 'nudge' || key === 'rest' ? 2 : 80)
+      await item(page, 'back').click()
+      await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    }
     await page.keyboard.press('Escape')
 
     // Arrows in the command bar stay with the text.

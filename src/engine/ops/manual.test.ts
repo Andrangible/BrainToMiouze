@@ -7,7 +7,7 @@ import { validateScore } from '../validate'
 import { addStaff } from './addStaff'
 import type { EngineError } from './errors'
 import { insertNotes, type NoteInput } from './insertNotes'
-import { changeDuration, insertEvent, movePitches, selectionDurations } from './manual'
+import { changeDuration, insertEvent, movePitches, nudge, selectionDurations } from './manual'
 import { setKeyTime } from './setKeyTime'
 
 function flute(notes: NoteInput[], key: { tonic: string; mode: 'major' | 'minor' } = { tonic: 'C', mode: 'major' }) {
@@ -305,5 +305,98 @@ describe('changeDuration', () => {
     changeDuration(score, { selection: { notes: [whole] }, change: { value: 'quarter' } })
     expect(measures(score)[1]).toBe('R')
     expectValid(score)
+  })
+})
+
+describe('insert and overwrite modes', () => {
+  const scale = (): NoteInput[] => ['C5', 'D5', 'E5', 'F5'].map((pitch) => ({ pitch, duration: 'quarter' as const }))
+  const withRest = () => {
+    const score = flute(scale())
+    insertNotes(score, { staff: 'flute', measure: 2, notes: [{ rest: true, duration: 'whole' }] })
+    return score
+  }
+  const message = (run: () => unknown) => {
+    try {
+      run()
+    } catch (caught) {
+      return (caught as EngineError).message
+    }
+    return undefined
+  }
+
+  it('inserts over the neighbour in overwrite mode', () => {
+    const score = flute(scale())
+    const [c, d] = noteIds(score, 1)
+    const after = insertEvent(score, {
+      selection: { notes: [d] },
+      where: 'after',
+      rest: false,
+      value: 'quarter',
+      mode: 'overwrite',
+    })
+    expect(measures(score)[0]).toBe('C5/quarter D5/quarter D5/quarter F5/quarter')
+    expect(after.overwrote).toBe(true)
+    insertEvent(score, { selection: { notes: [d] }, where: 'before', rest: true, value: 'quarter', mode: 'overwrite' })
+    expect(measures(score)[0]).toBe('r/quarter D5/quarter D5/quarter F5/quarter')
+    expect(
+      message(() =>
+        insertEvent(score, {
+          selection: { notes: [d] },
+          where: 'before',
+          rest: true,
+          value: 'half',
+          mode: 'overwrite',
+        }),
+      ),
+    ).toMatch(/début de la portée/)
+    expect(c).toBeDefined()
+    expectValid(score)
+  })
+
+  it('changes a duration in insert mode: what follows moves, up to the next rests', () => {
+    const score = withRest()
+    const [c] = noteIds(score, 1)
+    const longer = changeDuration(score, { selection: { notes: [c] }, change: { value: 'half' }, mode: 'insert' })
+    expect(measures(score)).toEqual(['C5/half D5/quarter E5/quarter', 'F5/quarter r/quarter r/half'])
+    expect(longer).toMatchObject({ pushed: true, overwrote: false })
+    const shorter = changeDuration(score, { selection: { notes: [c] }, change: { value: 'eighth' }, mode: 'insert' })
+    expect(measures(score)).toEqual(['C5/eighth D5/quarter E5/quarter F5/quarter r/eighth', 'R'])
+    expect(shorter).toMatchObject({ pulled: true, leftRests: false })
+    expectValid(score)
+  })
+
+  it('nudges the selection later or earlier, writing over its neighbours', () => {
+    const later = flute(scale())
+    const [, d] = noteIds(later, 1)
+    const result = nudge(later, { selection: { notes: [d] }, direction: 1, value: 'eighth', mode: 'overwrite' })
+    expect(measures(later)[0]).toBe('C5/quarter r/eighth D5/quarter r/eighth F5/quarter')
+    expect(result).toMatchObject({ overwrote: true })
+    expect(noteIds(later, 1)).toContain(d)
+
+    const earlier = flute(scale())
+    const [, d2] = noteIds(earlier, 1)
+    nudge(earlier, { selection: { notes: [d2] }, direction: -1, value: 'eighth', mode: 'overwrite' })
+    expect(measures(earlier)[0]).toBe('r/eighth D5/quarter r/eighth E5/quarter F5/quarter')
+    expectValid(later)
+    expectValid(earlier)
+  })
+
+  it('nudges in insert mode: what follows moves with the selection', () => {
+    const later = withRest()
+    const [, d] = noteIds(later, 1)
+    nudge(later, { selection: { notes: [d] }, direction: 1, value: 'quarter', mode: 'insert' })
+    expect(measures(later)).toEqual(['C5/quarter r/quarter D5/quarter E5/quarter', 'F5/quarter r/quarter r/half'])
+
+    const earlier = withRest()
+    const [c, d2] = noteIds(earlier, 1)
+    const result = nudge(earlier, { selection: { notes: [d2] }, direction: -1, value: 'quarter', mode: 'insert' })
+    expect(measures(earlier)).toEqual(['D5/quarter E5/quarter F5/quarter r/quarter', 'R'])
+    expect(result).toMatchObject({ overwrote: true, pulled: true })
+    expect(message(() => nudge(earlier, { selection: { notes: [d2] }, direction: -1, value: 'eighth' }))).toMatch(
+      /trop près du début/,
+    )
+    expect(c).toBeDefined()
+    expectValid(later)
+    expectValid(earlier)
   })
 })

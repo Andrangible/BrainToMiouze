@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { ManualAction } from '../session/manual'
-  import { glyph } from './glyphs'
+  import { glyph, type GlyphName } from './glyphs'
   import {
     BUTTON_SIZE,
     clampCenter,
+    DEFAULT_PREFS,
     radialItems,
     ringPositions,
     type RadialItem,
@@ -45,24 +46,30 @@
   }: Props = $props()
 
   let level = $state<RadialLevel>('root')
+  /** The button of the root ring whose sub-menu is open: the sub-menu opens around it. */
+  let parent = $state<{ index: number; glyph: GlyphName; title: string }>()
   let menu = $state<HTMLDivElement>()
+  const rootCount = radialItems('root', DEFAULT_PREFS).length
   const items = $derived(radialItems(level, prefs, durations))
   const positions = $derived(ringPositions(items.length))
   // The ring stays where it opened in the page, so that it scrolls with the score.
   const origin = { x: scrollX, y: scrollY }
+  const area = () => ({ left: 0, top: margins.top, right: innerWidth, bottom: innerHeight - margins.bottom })
   const center = $derived.by(() => {
-    const point = clampCenter(
-      { x, y },
-      { left: 0, top: margins.top, right: innerWidth, bottom: innerHeight - margins.bottom },
-      items.length,
-    )
+    const root = clampCenter({ x, y }, area(), rootCount)
+    let point = root
+    if (level !== 'root' && parent) {
+      const offset = ringPositions(rootCount)[parent.index]
+      point = clampCenter({ x: root.x + offset.x, y: root.y + offset.y }, area(), items.length)
+    }
     return { x: point.x + origin.x, y: point.y + origin.y }
   })
 
-  function choose(item: RadialItem): void {
-    if (item.key === 'back') level = 'root'
-    else if (item.open) level = item.open
-    else if (item.toggle) onPrefs({ ...prefs, where: prefs.where === 'before' ? 'after' : 'before' })
+  function choose(item: RadialItem, index: number): void {
+    if (item.open) {
+      parent = { index, glyph: item.glyph, title: item.title }
+      level = item.open
+    } else if (item.toggle) onPrefs(item.toggle)
     else if (item.action && !busy) {
       if (item.action.kind === 'insert') onPrefs({ ...prefs, value: item.action.value })
       onAction(item.action)
@@ -103,7 +110,7 @@
     <button
       type="button"
       role="menuitem"
-      class:open={!!item.open || item.key === 'back'}
+      class:open={!!item.open}
       class:toggle={item.toggle}
       class:current={item.current}
       class:danger={item.action?.kind === 'delete'}
@@ -112,11 +119,25 @@
       title={item.title}
       data-key={item.key}
       style:transform="translate({positions[index].x}px, {positions[index].y}px)"
-      onclick={() => choose(item)}
+      onclick={() => choose(item, index)}
     >
       {@html glyph(item.glyph)}
     </button>
   {/each}
+  {#if level !== 'root' && parent}
+    <!-- The center of a sub-menu: the button that opened it, which leads back. -->
+    <button
+      type="button"
+      role="menuitem"
+      class="back"
+      aria-label="Retour"
+      title="Retour ({parent.title})"
+      data-key="back"
+      onclick={() => (level = 'root')}
+    >
+      {@html glyph(parent.glyph)}
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -174,6 +195,12 @@
 
   button.open:hover:not(:disabled) {
     background: #5a5a63;
+  }
+
+  /* The center of a sub-menu: its parent, lit, to go back. */
+  button.back {
+    background: #4a4a52;
+    border-color: var(--accent);
   }
 
   button.toggle {

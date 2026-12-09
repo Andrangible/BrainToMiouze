@@ -13,7 +13,7 @@ import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
 import { resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
-import { lengthIn, writeEvents } from './timeline'
+import { ensureMeasureCount, lengthIn, writeEvents } from './timeline'
 
 /** An event of a staff with its measure index and its offset in the measure. */
 interface Placed {
@@ -114,6 +114,175 @@ export function movePitches(score: Score, params: MovePitchesParams): MovePitche
   }
 }
 
+/** The selected events of one staff, in order. */
+const ofStaff = (events: SelectedEvent[], staff: Staff) => events.filter((entry) => entry.staff === staff)
+
+/**
+ * How a change of length treats what follows: `insert` moves it later (or earlier) up to the next
+ * rests, which shrink (or grow); `overwrite` writes over it (or leaves rests).
+ */
+export type WriteMode = 'insert' | 'overwrite'
+
+// Positions on a staff, from the start of the score: the operations below lay out their events there.
+
+function measureStart(score: Score, index: number): Fraction {
+  let total = ZERO
+  for (let i = 0; i < index; i++) total = add(total, measureLength(score.measures[i].time))
+  return total
+}
+
+const startOf = (score: Score, placed: Placed) => add(measureStart(score, placed.measure), placed.start)
+const endOf = (score: Score, placed: Placed) =>
+  add(startOf(score, placed), lengthIn(placed.event, measureLength(score.measures[placed.measure].time)))
+const staffEnd = (score: Score) => measureStart(score, score.measures.length)
+
+/** The measure and offset of a position; measures are added past the end of the score. */
+function positionAt(score: Score, at: Fraction): { measure: number; offset: Fraction } {
+  let start = ZERO
+  for (let index = 0; ; index++) {
+    ensureMeasureCount(score, index + 1)
+    const end = add(start, measureLength(score.measures[index].time))
+    if (compare(at, end) < 0) return { measure: index, offset: sub(at, start) }
+    start = end
+  }
+}
+
+/** Rests from one position to a later one, measure by measure. */
+function restsBetween(score: Score, from: Fraction, to: Fraction): Event[] {
+  const rests: Event[] = []
+  if (compare(from, to) >= 0) return rests
+  let { measure, offset } = positionAt(score, from)
+  let at = from
+  while (compare(at, to) < 0) {
+    ensureMeasureCount(score, measure + 1)
+    const len = measureLength(score.measures[measure].time)
+    const room = sub(len, offset)
+    const end = compare(sub(to, at), room) < 0 ? add(offset, sub(to, at)) : len
+    for (const value of restValuesToFill(offset, end))
+      rests.push({ kind: 'rest', id: newId(score, 'e'), value, dots: 0 })
+    at = add(at, sub(end, offset))
+    measure += 1
+    offset = ZERO
+  }
+  return rests
+}
+
+/** Whether a note sounds somewhere between two positions (it would be written over). */
+function notesBetween(score: Score, flat: Placed[], from: Fraction, to: Fraction): boolean {
+  return flat.some(
+    (placed) =>
+      placed.event.kind === 'note' &&
+      compare(startOf(score, placed), to) < 0 &&
+      compare(endOf(score, placed), from) > 0,
+  )
+}
+
+/**
+ * The events after `from` pushed later by `length`: up to the plain rests that absorb it (they are
+ * left out: the rewrite shortens or removes them). Without such rests, the staff runs on.
+ */
+function pushedEvents(score: Score, flat: Placed[], from: number, length: Fraction): Event[] {
+  let remaining = length
+  const moved: Event[] = []
+  for (let i = from; i < flat.length && !isZero(remaining); i++) {
+    const { event, measure } = flat[i]
+    if (event.kind === 'rest' && !event.tuplet) {
+      const len = lengthIn(event, measureLength(score.measures[measure].time))
+      remaining = compare(len, remaining) <= 0 ? sub(remaining, len) : ZERO
+    } else {
+      moved.push(event)
+    }
+  }
+  return moved
+}
+
+/** The events after `from` pulled earlier: up to the next plain rest, which grows (`until`: its start). */
+function pulledEvents(score: Score, flat: Placed[], from: number): { moved: Event[]; until: Fraction } {
+  const moved: Event[] = []
+  for (let i = from; i < flat.length; i++) {
+    const { event } = flat[i]
+    if (event.kind === 'rest' && !event.tuplet) return { moved, until: startOf(score, flat[i]) }
+    moved.push(event)
+  }
+  return { moved, until: staffEnd(score) }
+}
+
+/** An event to move elsewhere: a whole-measure rest becomes plain rests of its length. */
+function movable(score: Score, placed: Placed): Event[] {
+  const { event, measure } = placed
+  if (event.kind !== 'rest' || !event.fullMeasure) return [event]
+  return restValuesToFill(ZERO, measureLength(score.measures[measure].time)).map((value): Event => ({
+    kind: 'rest',
+    id: newId(score, 'e'),
+    value,
+    dots: 0,
+  }))
+}
+
+/** A tie that no longer leads to the same pitch (what followed was moved or overwritten) is removed. */
+function untieDangling(staff: Staff): void {
+  const events = staff.measures.flatMap((measure) => measure.events)
+  events.forEach((event, index) => {
+    if (event.kind !== 'note') return
+    for (const head of event.heads) {
+      if (head.tieToNext && !headOf(events[index + 1], head.pitch)) head.tieToNext = false
+    }
+  })
+}
+
+/**
+ * Writes events from a position, with the errors in French: `verb` names the command ("Insertion",
+ * "Durée", "Décalage"). Returns the placed events, each with the written event it comes from.
+ */
+function writeAt(
+  score: Score,
+  staff: Staff,
+  at: Fraction,
+  events: Event[],
+  verb: string,
+): { placed: Event[]; source: Map<Event, Event> } {
+  const { measure, offset } = positionAt(score, at)
+  let placed: Event[]
+  try {
+    placed = writeEvents(score, staff, measure, offset, events).placed
+  } catch (error) {
+    const where = `${verb} impossible sur ${staff.name}, mesure ${measure + 1}`
+    if (error instanceof EngineError && /crosses the barline/.test(error.message)) {
+      throw new EngineError(
+        `${where} : un n-olet décalé passerait une barre de mesure. Choisissez une valeur qui le garde dans sa mesure.`,
+      )
+    }
+    if (error instanceof EngineError && /tuplet/i.test(error.message)) {
+      throw new EngineError(
+        `${where} : un n-olet serait coupé. Sélectionnez tout le n-olet, ou choisissez une autre valeur.`,
+      )
+    }
+    if (error instanceof EngineError) throw new EngineError(`${where} : ${error.message}`)
+    throw error
+  }
+  untieDangling(staff)
+  // A note split at a barline: its first part keeps the id, the next parts follow it.
+  const byId = new Map(events.map((event) => [event.id, event]))
+  const source = new Map<Event, Event>()
+  let current: Event | undefined
+  for (const part of placed) {
+    current = byId.get(part.id) ?? current
+    if (current) source.set(part, current)
+  }
+  return { placed, source }
+}
+
+/** Rests that cannot be laid out between two positions (off the grid of the rests): a French error. */
+function restsOrFail(score: Score, staff: Staff, from: Fraction, to: Fraction, verb: string): Event[] {
+  try {
+    return restsBetween(score, from, to)
+  } catch {
+    throw new EngineError(
+      `${verb} impossible sur ${staff.name} : la place laissée ne se remplit pas de silences simples (après un n-olet ?).`,
+    )
+  }
+}
+
 export interface InsertEventParams {
   selection: SelectionInput
   /** Before the first selected event of each staff, or after the last one. */
@@ -121,6 +290,8 @@ export interface InsertEventParams {
   rest: boolean
   value: NoteValue
   dots?: number
+  /** insert (default): what follows moves later; overwrite: the new event is written over its neighbour. */
+  mode?: WriteMode
 }
 
 export interface InsertEventResult extends OpResult {
@@ -128,10 +299,9 @@ export interface InsertEventResult extends OpResult {
   inserted: string[]
   /** The pitch of each inserted note. */
   pitches: Pitch[]
+  /** Notes were written over (overwrite mode). */
+  overwrote: boolean
 }
-
-/** The selected events of one staff, in order. */
-const ofStaff = (events: SelectedEvent[], staff: Staff) => events.filter((entry) => entry.staff === staff)
 
 /** Pitch of a note to insert: the selected note next to it, else the nearest note, else the instrument's center. */
 function referencePitch(score: Score, staff: Staff, flat: Placed[], selected: SelectedEvent[], where: string): Pitch {
@@ -160,12 +330,8 @@ function insertionIndex(flat: Placed[], selected: SelectedEvent[], where: 'befor
     while (index > 0) {
       const previous = flat[index - 1].event
       const current = flat[index].event
-      const tied =
-        previous.kind === 'note' &&
-        current.kind === 'note' &&
-        previous.heads.some((head) => head.tieToNext && headOf(current, head.pitch))
       const sameTuplet = !!current.tuplet && previous.tuplet?.id === current.tuplet.id
-      if (!tied && !sameTuplet) break
+      if (!tiedTo(previous, current) && !sameTuplet) break
       index -= 1
     }
     return index
@@ -174,33 +340,34 @@ function insertionIndex(flat: Placed[], selected: SelectedEvent[], where: 'befor
   while (index < flat.length - 1) {
     const current = flat[index].event
     const next = flat[index + 1].event
-    const tied = current.kind === 'note' && current.heads.some((head) => head.tieToNext && headOf(next, head.pitch))
     const sameTuplet = !!current.tuplet && next.tuplet?.id === current.tuplet.id
-    if (!tied && !sameTuplet) break
+    if (!tiedTo(current, next) && !sameTuplet) break
     index += 1
   }
   return index + 1
 }
 
 /**
- * Inserts a note or a rest next to the selection, on each selected staff. What follows moves later,
- * up to the first rests, which shrink to make room: the next measures stay in place when there is a
- * rest to absorb the new event, otherwise the staff runs on and the score gets new measures.
+ * Inserts a note or a rest next to the selection, on each selected staff. In insert mode, what
+ * follows moves later, up to the first rests, which shrink to make room: the next measures stay in
+ * place when there is a rest to absorb the new event, otherwise the staff runs on and the score gets
+ * new measures. In overwrite mode, the new event is written over what follows (after) or precedes
+ * (before) the selection.
  */
 export function insertEvent(score: Score, params: InsertEventParams): InsertEventResult {
   const selection = resolveSelection(score, params.selection)
+  const mode = params.mode ?? 'insert'
   const inserted: string[] = []
   const changed: string[] = []
   const pitches: Pitch[] = []
   const warnings: string[] = []
+  let overwrote = false
   for (const staff of selection.staves) {
     const selected = ofStaff(selection.events, staff)
     if (selected.length === 0) continue
     const flat = placedEvents(score, staff)
     const index = insertionIndex(flat, selected, params.where)
-    const at = flat[index]
-    const measure = at ? at.measure : staff.measures.length
-    const offset = at ? at.start : ZERO
+    const point = index < flat.length ? startOf(score, flat[index]) : staffEnd(score)
 
     const base = { id: newId(score, 'e'), value: params.value, dots: params.dots ?? 0 }
     let event: Event
@@ -211,40 +378,21 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
       pitches.push(pitch)
       event = { kind: 'note', ...base, heads: [{ id: newId(score, 'n'), pitch, tieToNext: false }], articulations: [] }
     }
+    const length = eventLength(event)
 
-    // The events pushed later, up to the rests that absorb the new event's length.
-    let remaining = eventLength(event)
-    const moved: Event[] = []
-    for (let i = index; i < flat.length && !isZero(remaining); i++) {
-      const { event: next, measure: m } = flat[i]
-      if (next.kind === 'rest' && !next.tuplet) {
-        const len = lengthIn(next, measureLength(score.measures[m].time))
-        remaining = compare(len, remaining) <= 0 ? sub(remaining, len) : ZERO
-      } else {
-        moved.push(next)
+    let at = point
+    let events: Event[] = [event]
+    if (mode === 'overwrite') {
+      if (params.where === 'before') at = sub(point, length)
+      if (compare(at, ZERO) < 0) {
+        throw new EngineError(`Pas de place avant la sélection sur ${staff.name} : elle est au début de la portée.`)
       }
+      overwrote = notesBetween(score, flat, at, add(at, length)) || overwrote
+    } else {
+      events = [event, ...pushedEvents(score, flat, index, length)]
     }
-    // A tie into the insertion point would now lead to the new event.
-    const previous = flat[index - 1]?.event
-    if (previous?.kind === 'note') previous.heads.forEach((head) => (head.tieToNext = false))
-
-    let placed: Event[]
-    try {
-      placed = writeEvents(score, staff, measure, offset, [event, ...moved]).placed
-    } catch (error) {
-      if (error instanceof EngineError && /tuplet/i.test(error.message)) {
-        throw new EngineError(
-          `Insertion impossible sur ${staff.name} : un n-olet décalé passerait une barre de mesure. ` +
-            'Insérez une valeur qui le garde dans sa mesure, ou faites d’abord de la place avec un silence.',
-        )
-      }
-      if (error instanceof EngineError) {
-        throw new EngineError(`Insertion impossible sur ${staff.name} : ${error.message}`)
-      }
-      throw error
-    }
-    const firstMoved = moved[0] ? placed.findIndex((part) => part.id === moved[0].id) : -1
-    const parts = firstMoved < 0 ? placed : placed.slice(0, firstMoved)
+    const { placed, source } = writeAt(score, staff, at, events, 'Insertion')
+    const parts = placed.filter((part) => source.get(part) === event)
     inserted.push(...changedIdsOf(parts.slice(0, 1)))
     changed.push(...changedIdsOf(parts))
     warnings.push(...rangeWarnings(staff, parts))
@@ -253,6 +401,7 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
   return {
     inserted,
     pitches,
+    overwrote,
     changedIds: changed,
     warnings,
     summary: `Inserted a ${params.rest ? 'rest' : 'note'} (${params.value}) ${params.where} the selection`,
@@ -260,8 +409,9 @@ export function insertEvent(score: Score, params: InsertEventParams): InsertEven
 }
 
 /** Two events of a staff tied together (some head of `a` tied to the same pitch in `b`). */
-const tiedTo = (a: Event, b: Event): boolean =>
-  a.kind === 'note' && a.heads.some((head) => head.tieToNext && !!headOf(b, head.pitch))
+function tiedTo(a: Event, b: Event): boolean {
+  return a.kind === 'note' && a.heads.some((head) => head.tieToNext && !!headOf(b, head.pitch))
+}
 
 /**
  * A note or rest as the person sees it: one event, or the events of a tie chain (they sound as one
@@ -299,11 +449,7 @@ function selectedUnits(flat: Placed[], selected: SelectedEvent[]): Unit[] {
 
 /** Sounding length of a unit, a whole-measure rest filling its measure. */
 function unitLength(score: Score, flat: Placed[], unit: Unit): Fraction {
-  let total = ZERO
-  for (let i = unit.first; i <= unit.last; i++) {
-    total = add(total, lengthIn(flat[i].event, measureLength(score.measures[flat[i].measure].time)))
-  }
-  return total
+  return sub(endOf(score, flat[unit.last]), startOf(score, flat[unit.first]))
 }
 
 export interface Duration {
@@ -336,55 +482,33 @@ export function selectionDurations(score: Score, input: SelectionInput): { durat
   return { durations, rests: selection.events.every((entry) => entry.event.kind === 'rest') }
 }
 
-/** Measure index and offset `length` after a position, across barlines. */
-function advance(
-  score: Score,
-  measure: number,
-  offset: Fraction,
-  length: Fraction,
-): { measure: number; offset: Fraction } {
-  let remaining = length
-  let local = offset
-  let index = measure
-  for (;;) {
-    const room = sub(measureLength(score.measures[index].time), local)
-    if (compare(remaining, room) <= 0) return { measure: index, offset: add(local, remaining) }
-    remaining = sub(remaining, room)
-    index += 1
-    local = ZERO
-  }
+/** What a change of length did to its surroundings, for the summary. */
+export interface TimeEffects {
+  /** Notes were written over. */
+  overwrote: boolean
+  /** Rests were left where the selection was. */
+  leftRests: boolean
+  /** What follows moved later (insert mode). */
+  pushed: boolean
+  /** What follows moved earlier (insert mode). */
+  pulled: boolean
 }
 
-/** Rests from one position to a later one, measure by measure. */
-function restsBetween(
-  score: Score,
-  from: { measure: number; offset: Fraction },
-  to: { measure: number; offset: Fraction },
-): Event[] {
-  const rests: Event[] = []
-  for (let index = from.measure; index <= to.measure; index++) {
-    const start = index === from.measure ? from.offset : ZERO
-    const end = index === to.measure ? to.offset : measureLength(score.measures[index].time)
-    for (const value of restValuesToFill(start, end))
-      rests.push({ kind: 'rest', id: newId(score, 'e'), value, dots: 0 })
-  }
-  return rests
-}
+const noEffects = (): TimeEffects => ({ overwrote: false, leftRests: false, pushed: false, pulled: false })
 
 export interface ChangeDurationParams {
   selection: SelectionInput
   /** A new value for each selected note and rest, or a dot added to each (removed when all have one). */
   change: { value: NoteValue } | { dot: true }
+  /** overwrite (default): longer writes over what follows, shorter leaves rests; insert: what follows moves. */
+  mode?: WriteMode
 }
 
-export interface ChangeDurationResult extends OpResult {
+export interface ChangeDurationResult extends OpResult, TimeEffects {
   /** The ids to keep selected: the selected heads or rests, on the first part of a tied note. */
   selected: string[]
   /** The new durations, one per note or rest. */
   durations: Duration[]
-  /** Something after the selection was overwritten (longer), or rests were left after it (shorter). */
-  overwrote: boolean
-  leftRests: boolean
   /** For a dot: added (true) or removed (false). */
   dotted?: boolean
 }
@@ -402,18 +526,19 @@ function rewritten(event: Event, duration: Duration): Event {
 
 /**
  * Changes the duration of the selected notes and rests. A tied note is one note. Selected notes and
- * rests that follow each other are written again one after the other from where the first started:
- * longer, they overwrite what follows (a note partly covered leaves a rest); shorter, rests fill the
- * rest of their former place. A tuplet changes only as a whole.
+ * rests that follow each other are written again one after the other from where the first started.
+ * Overwrite mode: longer, they write over what follows (a note partly covered leaves a rest);
+ * shorter, rests fill the rest of their former place. Insert mode: what follows moves later or
+ * earlier, up to the next rests. A tuplet changes only as a whole.
  */
 export function changeDuration(score: Score, params: ChangeDurationParams): ChangeDurationResult {
   const selection = resolveSelection(score, params.selection)
+  const mode = params.mode ?? 'overwrite'
   const selected: string[] = []
   const durations: Duration[] = []
   const changed: string[] = []
   const warnings: string[] = []
-  let overwrote = false
-  let leftRests = false
+  const effects = noEffects()
 
   // The dot: added to every unit, unless all have one already.
   let dotted: boolean | undefined
@@ -425,7 +550,7 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
   for (const staff of selection.staves) {
     const initial = placedEvents(score, staff)
     // Units by the ids of their events: a unit overwritten by an earlier one is dropped.
-    let queue = selectedUnits(initial, ofStaff(selection.events, staff)).map((unit) => ({
+    const queue = selectedUnits(initial, ofStaff(selection.events, staff)).map((unit) => ({
       ids: initial.slice(unit.first, unit.last + 1).map((placed) => placed.event.id),
       heads: unit.heads,
     }))
@@ -446,7 +571,8 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
       }
       const first = indexOf(run[0].ids[0])
       const last = indexOf(run.at(-1)!.ids.at(-1)!)
-      const oldLength = unitLength(score, flat, { first, last })
+      const start = startOf(score, flat[first])
+      const oldEnd = endOf(score, flat[last])
 
       const written: Event[] = []
       for (const unit of run) {
@@ -465,46 +591,32 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
           selected.push(...(heads.length > 0 ? heads : event.heads).map((head) => head.id))
         }
       }
-      const newLength = written.reduce((total, event) => add(total, eventLength(event)), ZERO)
-      const start = { measure: flat[first].measure, offset: flat[first].start }
-      const fill: Event[] = []
-      if (compare(newLength, oldLength) < 0) {
-        leftRests = true
-        const end = advance(score, start.measure, start.offset, newLength)
-        const oldEnd = advance(score, start.measure, start.offset, oldLength)
-        try {
-          fill.push(...restsBetween(score, end, oldEnd))
-        } catch {
-          throw new EngineError(
-            `Durée impossible à changer sur ${staff.name}, mesure ${start.measure + 1} : la place laissée ne se remplit pas de silences simples.`,
-          )
+      const newEnd = add(
+        start,
+        written.reduce((total, event) => add(total, eventLength(event)), ZERO),
+      )
+      const events = [...written]
+      if (compare(newEnd, oldEnd) < 0) {
+        if (mode === 'insert') {
+          const { moved, until } = pulledEvents(score, flat, last + 1)
+          events.push(...moved, ...restsOrFail(score, staff, sub(until, sub(oldEnd, newEnd)), until, 'Durée'))
+          if (moved.length > 0) effects.pulled = true
+          else effects.leftRests = true
+        } else {
+          events.push(...restsOrFail(score, staff, newEnd, oldEnd, 'Durée'))
+          effects.leftRests = true
         }
-      } else if (compare(newLength, oldLength) > 0) {
-        // Notes under the new end are overwritten (rests only make room).
-        let covered = ZERO
-        const excess = sub(newLength, oldLength)
-        for (let i = last + 1; i < flat.length && compare(covered, excess) < 0; i++) {
-          if (flat[i].event.kind === 'note') overwrote = true
-          covered = add(covered, lengthIn(flat[i].event, measureLength(score.measures[flat[i].measure].time)))
+      } else if (compare(newEnd, oldEnd) > 0) {
+        if (mode === 'insert') {
+          const moved = pushedEvents(score, flat, last + 1, sub(newEnd, oldEnd))
+          events.push(...moved)
+          if (moved.length > 0) effects.pushed = true
+        } else if (notesBetween(score, flat, oldEnd, newEnd)) {
+          effects.overwrote = true
         }
       }
-
-      let placed: Event[]
-      try {
-        placed = writeEvents(score, staff, start.measure, start.offset, [...written, ...fill]).placed
-      } catch (error) {
-        if (error instanceof EngineError && /tuplet/i.test(error.message)) {
-          throw new EngineError(
-            `Durée impossible à changer sur ${staff.name}, mesure ${start.measure + 1} : un n-olet serait coupé. ` +
-              'Sélectionnez tout le n-olet, ou choisissez une valeur qui s’arrête avant lui.',
-          )
-        }
-        if (error instanceof EngineError) {
-          throw new EngineError(`Durée impossible à changer sur ${staff.name} : ${error.message}`)
-        }
-        throw error
-      }
-      const parts = placed.filter((event) => !fill.includes(event))
+      const { placed, source } = writeAt(score, staff, start, events, 'Durée')
+      const parts = placed.filter((part) => written.includes(source.get(part)!))
       changed.push(...changedIdsOf(parts))
       warnings.push(...rangeWarnings(staff, parts))
     }
@@ -513,11 +625,94 @@ export function changeDuration(score: Score, params: ChangeDurationParams): Chan
   return {
     selected,
     durations,
-    overwrote,
-    leftRests,
+    ...effects,
     ...(dotted === undefined ? {} : { dotted }),
     changedIds: changed,
     warnings,
     summary: `Changed the duration of ${durations.length} note(s) or rest(s)`,
+  }
+}
+
+export interface NudgeParams {
+  selection: SelectionInput
+  /** Later (1) or earlier (-1). */
+  direction: 1 | -1
+  /** By how much: a note value. */
+  value: NoteValue
+  /** overwrite: the selection is written over its neighbours, rests where it was; insert: the rest of the staff moves too. */
+  mode?: WriteMode
+}
+
+export interface NudgeResult extends OpResult, TimeEffects {
+  /** The events moved, by the id of their first part. */
+  moved: string[]
+}
+
+/**
+ * Moves the selection later or earlier by a note value, on each staff: everything from its first
+ * selected note or rest to its last one. Overwrite mode: it is written over what it reaches, and
+ * rests fill the place it left. Insert mode: later, rests are inserted before it and what follows
+ * moves too, up to the next rests; earlier, it writes over what precedes it and what follows moves
+ * earlier with it, up to the next rest, which grows.
+ */
+export function nudge(score: Score, params: NudgeParams): NudgeResult {
+  const selection = resolveSelection(score, params.selection)
+  const mode = params.mode ?? 'overwrite'
+  const length = dottedLength(params.value)
+  const moved: string[] = []
+  const changed: string[] = []
+  const warnings: string[] = []
+  const effects = noEffects()
+  for (const staff of selection.staves) {
+    const flat = placedEvents(score, staff)
+    const units = selectedUnits(flat, ofStaff(selection.events, staff))
+    if (units.length === 0) continue
+    const first = units[0].first
+    const last = units.at(-1)!.last
+    const start = startOf(score, flat[first])
+    const end = endOf(score, flat[last])
+    const span = flat.slice(first, last + 1).flatMap((placed) => movable(score, placed))
+
+    let at: Fraction
+    let events: Event[]
+    if (params.direction > 0) {
+      at = start
+      events = [...restsOrFail(score, staff, start, add(start, length), 'Décalage'), ...span]
+      if (mode === 'insert') {
+        const pushed = pushedEvents(score, flat, last + 1, length)
+        events.push(...pushed)
+        if (pushed.length > 0) effects.pushed = true
+      } else if (notesBetween(score, flat, end, add(end, length))) {
+        effects.overwrote = true
+      }
+    } else {
+      at = sub(start, length)
+      if (compare(at, ZERO) < 0) {
+        throw new EngineError(`Impossible de décaler plus tôt sur ${staff.name} : la sélection est trop près du début.`)
+      }
+      if (notesBetween(score, flat, at, start)) effects.overwrote = true
+      events = [...span]
+      if (mode === 'insert') {
+        const { moved: pulled, until } = pulledEvents(score, flat, last + 1)
+        events.push(...pulled, ...restsOrFail(score, staff, sub(until, length), until, 'Décalage'))
+        if (pulled.length > 0) effects.pulled = true
+      } else {
+        events.push(...restsOrFail(score, staff, sub(end, length), end, 'Décalage'))
+        effects.leftRests = true
+      }
+    }
+    const { placed, source } = writeAt(score, staff, at, events, 'Décalage')
+    const parts = placed.filter((part) => span.includes(source.get(part)!))
+    moved.push(...span.flatMap((event) => (placed.some((part) => part.id === event.id) ? [event.id] : [])))
+    changed.push(...changedIdsOf(parts))
+    warnings.push(...rangeWarnings(staff, parts))
+  }
+  if (moved.length === 0) throw new EngineError('Rien de sélectionné à décaler.')
+  return {
+    moved,
+    ...effects,
+    changedIds: changed,
+    warnings,
+    summary: `Moved the selection ${params.direction > 0 ? 'later' : 'earlier'} by a ${params.value}`,
   }
 }
