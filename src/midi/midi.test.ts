@@ -293,13 +293,35 @@ const FP7_C2_PEDAL: [number, number][] = [
   [14.32, 14.397],
 ]
 
-function fp7(notes: [number, number, number, number][], pedal: [number, number][]): Score {
+/**
+ * A take of the next export (10 Dec. 2026, count-in at 90): a chord held in the right hand; in the left
+ * hand, F2 struck again and held under dyads.
+ */
+const FP7_HELD_BASS: [number, number, number, number][] = [
+  [72, 0.346, 8.007, 39],
+  [68, 0.352, 8.012, 39],
+  [75, 0.369, 7.999, 39],
+  [41, 1.759, 1.831, 36],
+  [41, 3.729, 4.639, 36],
+  [44, 4.136, 0.182, 30],
+  [48, 4.147, 0.16, 29],
+  [46, 4.609, 0.195, 32],
+  [50, 4.617, 0.164, 21],
+  [44, 5.119, 0.176, 34],
+  [48, 5.146, 0.137, 15],
+  [51, 5.634, 0.584, 32],
+  [48, 5.649, 0.557, 38],
+  [46, 6.859, 1.476, 32],
+  [50, 6.878, 1.461, 21],
+]
+
+function fp7(notes: [number, number, number, number][], pedal: [number, number][], qpm = 60): Score {
   const sc = createEmptyScore()
   addStaff(sc, { instrument: 'piano' })
   addCapture(sc, {
     kind: 'notes',
     duration: 24.6,
-    click: { qpm: 60, downbeat: 0.25 },
+    click: { qpm, downbeat: 0.25 },
     notes: notes.map(([midi, start, duration, velocity]) => ({ midi, start, duration, confidence: 1, velocity })),
     midi: { from: 'keyboard', name: 'Roland FP Series', pedal },
   })
@@ -333,7 +355,8 @@ describe("André's first takes on the FP-7", () => {
     expect(result.warnings.join('\n')).not.toMatch(/dropped/)
     const right = staffLine(sc, 0)
     expect(right).toMatch(/^m1: <C4 Eb4 C5>h Bb4e\. Ab4/)
-    expect(right).toContain('| m2: <Bb3 Db4 Gb4>q Ab4q Bb4q Db5q')
+    // Bb3 and Db4 are held under the melody: a second voice.
+    expect(right).toContain('| m2: Gb4q Ab4q Bb4q Db5q~ & <Bb3 Db4>w~')
     expect(staffLine(sc, 1)).toMatch(/^m1: <Eb3 Ab3>w \| m2: Gb3w/)
   })
 
@@ -359,6 +382,61 @@ describe("André's first takes on the FP-7", () => {
     expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5q~/)
     expect(right).toContain('+mordent')
     expect(right).toMatch(/Eb5[a-z.]*~?tr/)
+  })
+})
+
+describe('two voices in a hand', () => {
+  const split = (sc: Score) =>
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+
+  it('writes a bass held under dyads in voice 2 of the left hand, its rests hidden', () => {
+    const sc = fp7(FP7_HELD_BASS, [], 90)
+    const result = split(sc)
+    expect(validateScore(sc)).toEqual([])
+    expect(result.summary).toContain('(left hand, upper voice)')
+    expect(result.summary).toContain('voice 2 (left hand, lower voice)')
+    expect(staffLine(sc, 0)).toBe('m1: <Ab4 C5 Eb5>w~ | m2: <Ab4 C5 Eb5>w~ | m3: <Ab4 C5 Eb5>w |')
+    const left = staffLine(sc, 1)
+    expect(left).toMatch(/^m1: rh F2h~ \| m2: F2q re <Ab2 C3>e~ .* & xq F2h\.~ \| m3: .* & F2w \|$/)
+    // The dyads stay in voice 1; F2 struck again is only in voice 2.
+    expect(
+      left
+        .split(' | ')[1]
+        .split(' & ')[0]
+        .replace(/^m2: F2q /, ''),
+    ).not.toContain('F2')
+  })
+
+  it('writes a top note held over moving notes in voice 1, the moving ones in voice 2', () => {
+    const sc = createEmptyScore()
+    addStaff(sc, { instrument: 'piano' })
+    const notes = [
+      [72, 0, 3.95],
+      [64, 0.01, 0.95],
+      [65, 1, 0.95],
+      [67, 2, 0.95],
+      [69, 3, 0.95],
+    ].map(([midi, start, duration]) => ({ midi, start, duration, confidence: 1, velocity: 60 }))
+    addCapture(sc, { kind: 'notes', duration: 4.5, click: { qpm: 60, downbeat: 0 }, notes })
+    split(sc)
+    expect(validateScore(sc)).toEqual([])
+    expect(staffLine(sc, 0)).toMatch(/^m1: C5w & E4q F4q G4q A4q \|/)
+  })
+
+  it('keeps one voice for legato notes that barely overlap', () => {
+    const sc = createEmptyScore()
+    addStaff(sc, { instrument: 'piano' })
+    const notes = [60, 62, 64, 65].map((midi, i) => ({ midi, start: i, duration: 1.06, confidence: 1, velocity: 60 }))
+    addCapture(sc, { kind: 'notes', duration: 4.5, click: { qpm: 60, downbeat: 0 }, notes })
+    split(sc)
+    expect(staffLine(sc, 0)).toMatch(/^m1: C4q D4q E4q F4q \|/)
   })
 })
 

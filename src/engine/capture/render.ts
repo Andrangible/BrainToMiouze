@@ -32,6 +32,11 @@ export interface RenderOptions {
    * placement is the same for both hands, so that they stay together.
    */
   hand?: Hand
+  /**
+   * With `hand`: the voice to write when the hand plays two (`Rendered.layers`): 1 the upper one, 2 the
+   * lower one. Without it, the hand is written in one voice.
+   */
+  layer?: 1 | 2
   /** Octaves added to the captured pitches. */
   octave?: number
   /** keep "rhythm": pitch names with octave, used in turn for the onsets (one entry per onset, chords allowed). */
@@ -52,6 +57,10 @@ export interface Rendered {
   clickQpm?: number
   /** Long takes: slowest and fastest tempos followed (quarter notes per minute). */
   range?: [number, number]
+  /** With `hand`: 2 when the hand plays two voices (a note held under or over the others). */
+  layers?: 1 | 2
+  /** With two layers: the one that holds the held notes (2 for a bass held under chords). */
+  heldLayer?: 1 | 2
   /** Number of beats written in triplets with the auto grid. */
   tripletBeats: number
   warnings: string[]
@@ -100,7 +109,12 @@ export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, nu
  * The placed onsets of one hand. A note lasts until the next one of its hand, or ends earlier on the
  * start or end of another onset, whichever is closest to its last note's end as played.
  */
-function handNotes(placed: PlacedOnsets, midisOf: (onset: Onset) => number[], plan: GridPlan): TimedOnset[] {
+function handNotes(
+  placed: PlacedOnsets,
+  midisOf: (onset: Onset) => number[],
+  plan: GridPlan,
+  endOf: (entry: Onset['notes'][number]) => number = (entry) => entry.note.start + entry.note.duration,
+): TimedOnset[] {
   const all = placed.notes
   const own = all.flatMap((note, index) => (midisOf(note.onset).length ? [index] : []))
   return own.map((index, k) => {
@@ -108,7 +122,7 @@ function handNotes(placed: PlacedOnsets, midisOf: (onset: Onset) => number[], pl
     const next = own[k + 1]
     const midis = new Set(midisOf(note.onset))
     const played = note.onset.notes.filter((entry) => midis.has(entry.note.midi!))
-    const x = placed.tickAt(Math.max(...played.map((entry) => entry.note.start + entry.note.duration)))
+    const x = placed.tickAt(Math.max(...played.map(endOf)))
     const last = next ?? all.length - 1
     const candidates = new Set<number>([note.end])
     for (let m = index + 1; m <= last; m++) candidates.add(all[m].start)
@@ -125,6 +139,61 @@ function handNotes(placed: PlacedOnsets, midisOf: (onset: Onset) => number[], pl
     const end = points.reduce((best, tick) => (Math.abs(tick - x) < Math.abs(best - x) ? tick : best))
     return { ...note, end }
   })
+}
+
+/** A note held at least this long (ticks: a sixteenth) past the next attack of its hand is held under or over it. */
+const SUSTAIN_TICKS = 3
+
+/**
+ * The notes of a hand that make a second voice: held by the finger (not the pedal) past the next attack
+ * of the hand, and entirely below (a bass held under chords) or above (a held top note) every other
+ * note of the hand that sounds meanwhile. The side found most often wins; the other notes stay in
+ * the hand's main voice. Undefined when the hand plays one voice. André, FP-7, 10 Dec. 2026: F2 held
+ * under dyads of the left hand, E2 under E3–B2.
+ */
+function heldNotes(
+  items: TimedOnset[],
+  midisOf: (onset: Onset) => number[],
+  placed: PlacedOnsets,
+  keyEnd: (entry: Onset['notes'][number]) => number,
+): { side: 'lower' | 'upper'; notes: Map<Onset['notes'], Set<number>> } | undefined {
+  const sustained = items.map((item, i) => {
+    const next = items[i + 1]
+    if (!next) return []
+    return item.onset.notes.filter((entry) => {
+      const midi = entry.note.midi
+      if (midi === undefined || !midisOf(item.onset).includes(midi) || midisOf(next.onset).includes(midi)) return false
+      return placed.tickAt(keyEnd(entry)) >= next.start + SUSTAIN_TICKS
+    })
+  })
+  const marks: { notes: Onset['notes']; midi: number; side: 'lower' | 'upper' }[] = []
+  items.forEach((item, i) => {
+    const held = sustained[i]
+    if (held.length === 0) return
+    const heldMidis = held.map((entry) => entry.note.midi!)
+    const end = Math.max(...held.map((entry) => placed.tickAt(keyEnd(entry))))
+    const others = midisOf(item.onset).filter((midi) => !heldMidis.includes(midi))
+    for (let j = i + 1; j < items.length && items[j].start < end - SUSTAIN_TICKS; j++) {
+      others.push(...midisOf(items[j].onset))
+    }
+    if (others.length === 0) return
+    const side =
+      Math.max(...heldMidis) < Math.min(...others)
+        ? 'lower'
+        : Math.min(...heldMidis) > Math.max(...others)
+          ? 'upper'
+          : undefined
+    if (side) for (const midi of heldMidis) marks.push({ notes: item.onset.notes, midi, side })
+  })
+  if (marks.length === 0) return undefined
+  const lower = marks.filter((mark) => mark.side === 'lower').length
+  const side = lower * 2 >= marks.length ? 'lower' : 'upper'
+  const notes = new Map<Onset['notes'], Set<number>>()
+  for (const mark of marks) {
+    if (mark.side !== side) continue
+    notes.set(mark.notes, (notes.get(mark.notes) ?? new Set()).add(mark.midi))
+  }
+  return { side, notes }
 }
 
 /** The ornament of a single-note onset, with the trill's upper note when it is not the key's. */
@@ -188,10 +257,12 @@ export function renderCapture(options: RenderOptions): Rendered {
     throw new EngineError('chords "split" keeps the notes as played: use keep "both"')
   const hands = options.hand ? splitHands(onsets) : undefined
   const handMidis = (onset: Onset) => hands?.get(onset.notes)?.[options.hand!] ?? onset.midis
+  // The notes written: the hand's, then those of one of its voices.
+  let layerMidis = handMidis
   const names = (onset: Onset, index: number, tick: number): string[] =>
     keep === 'rhythm'
       ? options.sequence![index % options.sequence!.length]
-      : handMidis(onset).map((midi) => {
+      : layerMidis(onset).map((midi) => {
           const shifted = midi + 12 * octave
           if (shifted < 0 || shifted > 127) throw new EngineError(`Octave shift ${octave} goes out of the MIDI range`)
           return formatPitch(spellMidi(shifted, keyAt(tick)))
@@ -223,6 +294,13 @@ export function renderCapture(options: RenderOptions): Rendered {
   let range: [number, number] | undefined
   let count: number
   let tripletBeats = 0
+  let layers: 1 | 2 = 1
+  let heldLayer: 1 | 2 | undefined
+  // When the key was released (the pedal aside): a held voice ends there.
+  const keyEnd = (entry: Onset['notes'][number]) => {
+    const played = capture.notes[entry.number - 1]
+    return played ? played.start + played.duration : entry.note.start + entry.note.duration
+  }
 
   if (keep === 'pitches') {
     const spec = plan.spec
@@ -263,8 +341,19 @@ export function renderCapture(options: RenderOptions): Rendered {
     qpm = placed.qpm
     tempo = placed.tempo
     range = placed.range
-    const timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
+    let timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
     if (timed.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
+    const held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
+    if (held) {
+      layers = 2
+      heldLayer = held.side === 'lower' ? 2 : 1
+    }
+    if (held && options.layer) {
+      const wantHeld = options.layer === heldLayer
+      layerMidis = (onset) =>
+        handMidis(onset).filter((midi) => (held.notes.get(onset.notes)?.has(midi) ?? false) === wantHeld)
+      timed = handNotes(placed, layerMidis, plan, wantHeld ? keyEnd : undefined)
+    }
     count = timed.length
     const ternaryWindows = (tick: number) => {
       const window = plan.window(tick)
@@ -310,6 +399,7 @@ export function renderCapture(options: RenderOptions): Rendered {
     ...(drifted ? { clickQpm: click } : {}),
     ...(range && Math.round(range[0]) !== Math.round(range[1]) ? { range } : {}),
     tripletBeats,
+    ...(options.hand ? { layers, ...(heldLayer ? { heldLayer } : {}) } : {}),
     warnings,
   }
 }

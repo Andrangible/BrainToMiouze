@@ -15,6 +15,7 @@ import { buildEvents, changedIdsOf, extendTrillLines } from './insertNotes'
 import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
+import { voiceEvents } from '../voices'
 import { writeEvents } from './timeline'
 
 /** Measures a capture may fill: a long MIDI take (ten minutes at quarter = 120 in 4/4 is 300 measures). */
@@ -95,21 +96,24 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   const warnings: string[] = []
   const written: string[] = []
   let first: Rendered | undefined
+  const render = (target: { staff: Staff; hand?: Hand }, layer?: 1 | 2): Rendered =>
+    renderCapture({
+      capture,
+      timeline,
+      anchor,
+      grid: params.grid,
+      keep: params.keep,
+      qpm: params.tempo,
+      voice: split ? 'all' : (params.chords as Voice | undefined),
+      hand: target.hand,
+      layer,
+      octave: params.keep === 'rhythm' ? 0 : octave,
+      sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
+    })
   for (const target of targets) {
     let rendered: Rendered
     try {
-      rendered = renderCapture({
-        capture,
-        timeline,
-        anchor,
-        grid: params.grid,
-        keep: params.keep,
-        qpm: params.tempo,
-        voice: split ? 'all' : (params.chords as Voice | undefined),
-        hand: target.hand,
-        octave: params.keep === 'rhythm' ? 0 : octave,
-        sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
-      })
+      rendered = render(target, voice < 3 ? 1 : undefined)
     } catch (error) {
       // A hand that played nothing keeps its measures.
       if (split && error instanceof EngineError && /has no note for the/.test(error.message)) {
@@ -122,19 +126,52 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       first = rendered
       warnings.push(...rendered.warnings)
     }
-    const start = timeline.locate(rendered.regionStart)
-    const where = `${capture.id} on ${target.staff.name}${voiceText(voice)}`
-    const events = buildEvents(score, target.staff, rendered.notes, where)
-    const { placed, lastMeasure } = writeEvents(score, target.staff, start.index, fromTicks(start.local), events, voice)
-    extendTrillLines(target.staff, placed, voice)
-    const heads = placed.flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : []))
-    const register = heads.length > 0 ? `, ${formatMidiRange(Math.min(...heads), Math.max(...heads), placed)}` : ''
-    changedIds.push(...changedIdsOf(placed))
-    warnings.push(...rangeWarnings(target.staff, placed))
-    written.push(
-      `on ${target.staff.id} "${target.staff.name}"${voiceText(voice)}${target.hand ? ` (${target.hand} hand)` : ''}, ` +
-        `measures ${start.index + 1}–${lastMeasure + 1}: ${rendered.count} note(s) or chord(s)${register}`,
-    )
+    // A hand that plays two voices (a bass held under chords): the lower one in the next voice of the staff.
+    const layers: { rendered: Rendered; voice: number }[] = [{ rendered, voice }]
+    if (rendered.layers === 2) {
+      if (voice === 3) {
+        warnings.push(`${capture.id}: the ${target.hand} hand plays two voices, written in one (voice 4 is the last)`)
+      } else {
+        layers.push({ rendered: render(target, 2), voice: voice + 1 })
+      }
+    }
+    const measures: number[] = []
+    for (const layer of layers) {
+      const start = timeline.locate(layer.rendered.regionStart)
+      const where = `${capture.id} on ${target.staff.name}${voiceText(layer.voice)}`
+      const events = buildEvents(score, target.staff, layer.rendered.notes, where)
+      const { placed, lastMeasure } = writeEvents(
+        score,
+        target.staff,
+        start.index,
+        fromTicks(start.local),
+        events,
+        layer.voice,
+      )
+      extendTrillLines(target.staff, placed, layer.voice)
+      measures.push(start.index, lastMeasure)
+      const heads = placed.flatMap((event) =>
+        event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : [],
+      )
+      const register = heads.length > 0 ? `, ${formatMidiRange(Math.min(...heads), Math.max(...heads), placed)}` : ''
+      changedIds.push(...changedIdsOf(placed))
+      warnings.push(...rangeWarnings(target.staff, placed))
+      written.push(
+        `on ${target.staff.id} "${target.staff.name}"${voiceText(layer.voice)}` +
+          `${target.hand ? ` (${target.hand} hand${layers.length > 1 ? (layer.voice === voice ? ', upper voice' : ', lower voice') : ''})` : ''}, ` +
+          `measures ${start.index + 1}–${lastMeasure + 1}: ${layer.rendered.count} note(s) or chord(s)${register}`,
+      )
+    }
+    if (layers.length > 1) {
+      const held = layers[rendered.heldLayer === 1 ? 0 : 1].voice
+      hideHeldRests(
+        target.staff,
+        Math.min(...measures),
+        Math.max(...measures),
+        held,
+        held === voice ? voice + 1 : voice,
+      )
+    }
   }
   if (!first) throw new EngineError(`${capture.id} is empty: nothing was heard`)
   return {
@@ -144,6 +181,22 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       `Wrote ${capture.id} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ${written.join('; ')}; ` +
       renderedText(first, params.grid) +
       (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : ''),
+  }
+}
+
+/**
+ * A hand written in two voices: the held voice shows only its notes (its rests hidden, as in printed
+ * piano music), and a measure where the other voice only rests shows the held note alone.
+ */
+function hideHeldRests(staff: Staff, from: number, to: number, held: number, other: number): void {
+  for (const measure of staff.measures.slice(from, to + 1)) {
+    const heldEvents = voiceEvents(measure, held)
+    if (!heldEvents) continue
+    for (const event of heldEvents) if (event.kind === 'rest') event.hidden = true
+    const otherEvents = voiceEvents(measure, other)
+    if (otherEvents?.every((event) => event.kind === 'rest') && heldEvents.some((event) => event.kind === 'note')) {
+      for (const event of otherEvents) if (event.kind === 'rest') event.hidden = true
+    }
   }
 }
 

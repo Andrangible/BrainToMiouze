@@ -307,7 +307,8 @@ const insertCaptureInput = z.strictObject({
     .optional()
     .describe(
       'Chords played: all notes (default), only the highest (the melody, for a one-line instrument), only the lowest, ' +
-        'or "split" for the piano: the engine shares the notes between the right hand (top staff) and the left hand',
+        'or "split" for the piano: the engine shares the notes between the right hand (top staff) and the left hand, ' +
+        'and writes the notes a hand holds under or over its other notes in the next voice of its staff',
     ),
   voice: voiceInput,
 })
