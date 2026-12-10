@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ScriptedProvider } from '../agent/providers/scripted'
+import { captureView } from '../engine/captureView'
 import { buildTestScore } from '../engine/fixtures/testScore'
 import { newSession, recordCapture, runSessionCommand, undo } from '../session/session'
 import { fileBaseName, parseProject, ProjectError, serializeProject } from './format'
@@ -88,6 +89,22 @@ describe('project file and audio captures', () => {
     const opened = parseProject(serializeProject(session, 'p')).session
     expect(opened).toEqual(session)
     expect(opened.entries[0]).toMatchObject({ kind: 'capture', captures: ['c1'] })
+  })
+
+  it('keeps the name of an audio file opened as a capture, said to the model and in the history', () => {
+    const session = recordCapture(
+      newSession(buildTestScore()),
+      {
+        kind: 'notes',
+        duration: 1.5,
+        notes: [{ midi: 67, start: 0, duration: 1, confidence: 0.9 }],
+        file: 'prise.m4a',
+      },
+      'Fichier audio « prise.m4a »',
+    )
+    expect(session.entries.at(-1)?.summary).toMatch(/^c1 : fichier audio « prise\.m4a », 1 notes/)
+    expect(captureView(session.score)).toContain('audio file "prise.m4a"')
+    expect(parseProject(serializeProject(session, 'p')).session).toEqual(session)
   })
 
   it('keeps fields it does not know, so that a newer model field is never dropped', () => {

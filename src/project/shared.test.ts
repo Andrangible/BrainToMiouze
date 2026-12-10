@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OPEN_MIME_TYPES, openAccept } from '../ui/files'
+import { OPEN_MIME_TYPES, openAccept, TAKE_MIME_TYPES } from '../ui/files'
 import { openedForSharedFile, SHARED_CACHE, takeSharedFile } from './shared'
 
 /** Just enough of the Cache API for one cache. */
@@ -26,8 +26,24 @@ describe('opening files on a phone', () => {
       '.mxl',
       '.mid',
       '.midi',
+      '.wav',
+      '.mp3',
+      '.m4a',
+      '.ogg',
+      '.opus',
+      '.flac',
+      '.webm',
       ...OPEN_MIME_TYPES,
     ])
+  })
+
+  it('offers audio and MIDI files only for a take', () => {
+    expect(openAccept(true, true).split(',')).toEqual([...TAKE_MIME_TYPES, 'application/octet-stream'])
+    const computer = openAccept(false, true).split(',')
+    expect(computer).toContain('.m4a')
+    expect(computer).toContain('.mid')
+    expect(computer).not.toContain('.btm')
+    expect(computer).not.toContain('application/xml')
   })
 
   it('takes the file shared to the app once, with its name', async () => {

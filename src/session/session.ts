@@ -271,6 +271,7 @@ export function frenchPitch(pitch: Pitch): string {
 /** "clavier MIDI", "fichier MIDI « valse »"; nothing for the microphone. */
 function captureSource(capture: Capture): string {
   const midi = capture.midi
+  if (capture.file !== undefined) return `fichier audio « ${capture.file} », `
   if (!midi) return ''
   return `${midi.from === 'file' ? 'fichier' : 'clavier'} MIDI${midi.name ? ` « ${midi.name} »` : ''}, `
 }

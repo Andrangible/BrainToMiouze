@@ -79,6 +79,7 @@ const capture = z.looseObject({
     }),
   ),
   ignored: z.number().int().optional(),
+  file: z.string().optional(),
   midi: z
     .looseObject({
       from: z.enum(['keyboard', 'file']),

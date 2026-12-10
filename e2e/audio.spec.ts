@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { devices, expect, type Page, test } from '@playwright/test'
+import { FAKE_MICROPHONE } from '../playwright.config'
 import { PLAYED_MARK } from '../src/audio/anticipate'
 import { AUDIO_CORPUS } from '../src/corpus/audio'
 import { fakeSpeech, openTestScore, type VoiceWindow } from './helpers'
@@ -155,6 +156,28 @@ test.describe('on an Android phone', () => {
     expect(bytes.length).toBeGreaterThan(44 + 22050)
     await expect(page.getByTestId('export-notice')).toContainText('enregistrement-c1.wav est dans les Téléchargements')
   })
+})
+
+test('an audio file opens as a capture of the score, transcribed like a take', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/?provider=scripted')
+  await openTestScore(page)
+  await page.getByRole('button', { name: 'Plus d’actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Ouvrir une prise (audio, MIDI)…' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // The motif of the fake microphone, as a file recorded elsewhere.
+  await page.getByTestId('open-file').setInputFiles({
+    name: 'motif.wav',
+    mimeType: 'audio/wav',
+    buffer: readFileSync(FAKE_MICROPHONE),
+  })
+  const entry = items(page).last()
+  await expect(entry).toContainText('Fichier audio « motif.wav »', { timeout: 60_000 })
+  await expect(entry).toContainText(/c1 : fichier audio « motif\.wav », \d+ notes/)
+  await expect(entry.getByRole('link', { name: 'Son (WAV)' })).toBeVisible()
+  // One step of undo, like a take of the record button.
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+  await expect(entry.getByTestId('capture')).toHaveCount(0)
 })
 
 test('the count-in button: toggled by a click, its tempo changed by a right click or a long press', async ({

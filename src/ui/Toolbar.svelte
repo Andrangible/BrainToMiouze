@@ -92,9 +92,9 @@
     if (save && draftTitle.trim() !== title) onRename(draftTitle)
   }
 
-  function chooseFile(): void {
+  function chooseFile(takes = false): void {
     menuOpen = false
-    fileInput.accept = openAccept()
+    fileInput.accept = openAccept(undefined, takes)
     fileInput.click()
   }
 
@@ -227,8 +227,18 @@
           <button type="button" role="menuitem" class="secondary" onclick={onProjects} disabled={busy}>
             Mes partitions…
           </button>
-          <button type="button" role="menuitem" class="secondary" onclick={chooseFile} disabled={busy}>
+          <button type="button" role="menuitem" class="secondary" onclick={() => chooseFile()} disabled={busy}>
             Ouvrir un fichier…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="secondary"
+            onclick={() => chooseFile(true)}
+            disabled={busy}
+            title="Un son (WAV, MP3, M4A…) transcrit en notes, ou un fichier MIDI : une prise à placer par une commande"
+          >
+            Ouvrir une prise (audio, MIDI)…
           </button>
           <button type="button" role="menuitem" class="secondary" onclick={onSaveProject} disabled={busy}>
             Enregistrer le projet

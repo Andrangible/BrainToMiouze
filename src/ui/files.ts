@@ -38,8 +38,25 @@ export async function saveFile(
 /**
  * MIME types of the files BrainToMiouze opens. Android knows no .btm or .mxl extension: cloud drives
  * often describe them as binary (octet-stream), so that type is accepted too; the content is
- * recognized anyway (openBytes). No image type: Chrome would then offer the camera.
+ * recognized anyway (openBytes). No image type: Chrome would then offer the camera; audio types are
+ * named one by one (not audio/*), which keeps the document picker rather than the sound recorder.
  */
+/** Audio and MIDI files: takes recorded elsewhere, opened as captures. */
+export const TAKE_MIME_TYPES = [
+  'audio/midi',
+  'audio/x-midi',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm',
+  'audio/flac',
+]
+const TAKE_EXTENSIONS = ['.mid', '.midi', '.wav', '.mp3', '.m4a', '.ogg', '.opus', '.flac', '.webm']
+
 export const OPEN_MIME_TYPES = [
   'application/json',
   'application/xml',
@@ -47,8 +64,7 @@ export const OPEN_MIME_TYPES = [
   'application/vnd.recordare.musicxml+xml',
   'application/vnd.recordare.musicxml',
   'application/zip',
-  'audio/midi',
-  'audio/x-midi',
+  ...TAKE_MIME_TYPES,
   'application/octet-stream',
   'text/plain',
 ]
@@ -56,10 +72,12 @@ export const OPEN_MIME_TYPES = [
 /**
  * Types offered by the file picker. Phones get MIME types only, so that Android offers the document
  * picker and the installed cloud drives (OneDrive, Drive…) rather than the camera; computers also get
- * the extensions.
+ * the extensions. With `takes`, only audio and MIDI files (« Ouvrir une prise… »); binary files stay
+ * offered on a phone, where cloud drives often describe them so.
  */
-export function openAccept(touch = isTouch()): string {
-  return (touch ? OPEN_MIME_TYPES : ['.btm', '.musicxml', '.xml', '.mxl', '.mid', '.midi', ...OPEN_MIME_TYPES]).join(
-    ',',
-  )
+export function openAccept(touch = isTouch(), takes = false): string {
+  const types = takes ? [...TAKE_MIME_TYPES, 'application/octet-stream'] : OPEN_MIME_TYPES
+  if (touch) return types.join(',')
+  const extensions = takes ? TAKE_EXTENSIONS : ['.btm', '.musicxml', '.xml', '.mxl', ...TAKE_EXTENSIONS]
+  return [...extensions, ...types].join(',')
 }

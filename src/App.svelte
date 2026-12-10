@@ -8,6 +8,7 @@
   import type { CaptureKind, Recording } from './audio/analyze'
   import { endsWithTrigger, expectsRecording, PLAYED_MARK, relayOverrun } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
+  import { decodeAudioFile, MAX_FILE_SECONDS } from './audio/file'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { MANUAL_MONITOR } from './audio/monitor'
   import { ANALYSIS_RATE, resample } from './audio/resample'
@@ -409,6 +410,10 @@
         update(recordCapture(session, opened.read.captures, `Fichier MIDI « ${opened.name} »`, opened.read.warnings))
         return
       }
+      if (opened.kind === 'audio') {
+        await openAudioFile(opened.name, opened.bytes)
+        return
+      }
       if (opened.kind === 'import') {
         openNewProject(opened.session)
         return
@@ -422,6 +427,54 @@
       openProject(replace ? opened.id : newProjectId(), opened.session)
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error), true)
+    }
+  }
+
+  /**
+   * An audio file becomes a capture of the open score, transcribed like a take of the microphone
+   * (without a count-in: the tempo is estimated); its sound is kept like a take's.
+   */
+  async function openAudioFile(name: string, bytes: Uint8Array): Promise<void> {
+    if (pending || recorder || recording) {
+      return showNotice(
+        'Attendez la fin de la commande ou de l’enregistrement en cours pour ouvrir un fichier audio.',
+        true,
+      )
+    }
+    recordNotice = undefined
+    recording = { phase: 'analyzing', seconds: 0, onsets: 0, level: 0, forAgent: false }
+    const startedIn = projectId
+    try {
+      let decoded: Awaited<ReturnType<typeof decodeAudioFile>>
+      try {
+        decoded = await decodeAudioFile(bytes)
+      } catch (error) {
+        void logEvent('recording', { kind: 'auto', file: name, result: 'error', message: String(error) }, projectId)
+        return showNotice(`« ${name} » : le navigateur ne sait pas lire ce son.`, true)
+      }
+      const started = Date.now()
+      const data = await transcribeRecording(decoded.recording, 'auto')
+      const { samples, sampleRate } = decoded.recording
+      void logEvent(
+        'recording',
+        { kind: 'auto', file: name, seconds: decoded.seconds, analysisMs: Date.now() - started, capture: data },
+        projectId,
+      )
+      if (projectId !== startedIn) return
+      if (data.notes.length === 0) return showNotice(`« ${name} » : aucune note ni attaque entendue.`, true)
+      const warnings =
+        decoded.seconds > MAX_FILE_SECONDS
+          ? [`Seules les ${MAX_FILE_SECONDS / 60} premières minutes du fichier ont été transcrites.`]
+          : []
+      const before = session.entries.length
+      const next = recordCapture(session, { ...data, file: name }, `Fichier audio « ${name} »`, warnings)
+      keepSounds(next.entries.slice(before), [encodeWav(samples, sampleRate)])
+      update(next)
+    } catch (error) {
+      void logEvent('recording', { kind: 'auto', file: name, result: 'error', message: String(error) }, projectId)
+      showNotice(`Transcription impossible : ${error instanceof Error ? error.message : String(error)}`, true)
+    } finally {
+      recording = undefined
     }
   }
 

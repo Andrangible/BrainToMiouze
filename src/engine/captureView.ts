@@ -18,9 +18,10 @@ const PREVIEW_MEASURES = 8
 
 const s = (value: number) => value.toFixed(2)
 
-/** "MIDI keyboard", "MIDI file « valse.mid »": said first, so that the model names the capture as the user does. */
+/** "MIDI keyboard", "MIDI file « valse.mid »", "audio file « prise.m4a »": said first, so that the model names the capture as the user does. */
 function sourceText(capture: Capture): string {
   const midi = capture.midi
+  if (capture.file !== undefined) return `audio file "${capture.file}"`
   if (!midi) return 'microphone'
   return `MIDI ${midi.from === 'file' ? 'file' : 'keyboard'}${midi.name ? ` "${midi.name}"` : ''}`
 }

@@ -1,8 +1,10 @@
 /**
  * Opens a file chosen by the user: a BrainToMiouze project (.btm), a score to import (MusicXML,
- * compressed or not), or a MIDI file, whose notes become captures of the open score. The kind is
+ * compressed or not), a MIDI file, whose notes become captures of the open score, or an audio file,
+ * transcribed into a capture by the page (Web Audio, Basic Pitch). The kind is
  * recognized from the content, not only from the extension: phones often rename or lose extensions.
  */
+import { isAudioFile } from '../audio/file'
 import { isMidiFile, type MidiFileRead, readMidiFile } from '../midi/file'
 import type { SessionState } from '../session/session'
 import { parseProject, ProjectError } from './format'
@@ -11,6 +13,7 @@ export type OpenedFile =
   | { kind: 'project'; id: string; session: SessionState }
   | { kind: 'import'; session: SessionState }
   | { kind: 'midi'; name: string; read: MidiFileRead }
+  | { kind: 'audio'; name: string; bytes: Uint8Array }
 
 /** Imports a score file; set in step C (MusicXML). */
 export type Importer = (bytes: Uint8Array, fileName: string) => SessionState
@@ -35,6 +38,7 @@ export function openBytes(bytes: Uint8Array, fileName: string, importScore?: Imp
     if (read.captures.length === 0) throw new ProjectError(`« ${fileName} » n’a aucune note à écrire.`)
     return { kind: 'midi', name: fileName, read }
   }
+  if (isAudioFile(bytes)) return { kind: 'audio', name: fileName, bytes }
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b // "PK": a compressed MusicXML (.mxl)
   if (!zip) {
     const start = decodeText(bytes.subarray(0, 512)).trimStart()
@@ -44,7 +48,7 @@ export function openBytes(bytes: Uint8Array, fileName: string, importScore?: Imp
     }
     if (!start.startsWith('<')) {
       throw new ProjectError(
-        `« ${fileName} » n’est ni un projet BrainToMiouze, ni un fichier MusicXML, ni un fichier MIDI.`,
+        `« ${fileName} » n’est ni un projet BrainToMiouze, ni un fichier MusicXML, ni un fichier MIDI ou audio.`,
       )
     }
   }

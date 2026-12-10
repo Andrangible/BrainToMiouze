@@ -80,6 +80,7 @@ export function addCapture(score: Score, data: CaptureData): Capture {
     notes,
     ...(data.ignored ? { ignored: data.ignored } : {}),
     ...(midi ? { midi } : {}),
+    ...(data.file !== undefined ? { file: data.file } : {}),
   }
   score.captures = [...captures, capture]
   return capture

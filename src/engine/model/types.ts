@@ -202,6 +202,8 @@ export interface Capture {
   ignored?: number
   /** A MIDI take or file; absent for a microphone recording. */
   midi?: CaptureMidi
+  /** An audio file opened as a capture (« Ouvrir un fichier… »): its name; absent for a recording. */
+  file?: string
 }
 
 /** A capture before it gets its id. */
