@@ -90,9 +90,11 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Router les commandes : Haiku pour les simples, Opus pour les complexes, si Haiku se trompe à l'usage. Premier cas avéré (7 déc.) : les corrections de notes déjà écrites (« la dernière descente est en triolets de croches et le do est sur la mesure suivante »), où il faut retrouver le passage et recompter les temps ; Haiku y échoue, même avec plus d'effort (`high` : 0 sur 6 ; `max` : réponse tronquée).
 - Autres fournisseurs à mesurer sur le corpus (Qwen, DeepSeek, OpenAI…) par l'adaptateur compatible OpenAI ; OpenRouter donne accès à la plupart depuis le navigateur, avec CORS.
 - Gemma 4 en local : un passage complet du corpus.
+- Prochaine veille des dépendances vers le 10 janv. 2027 (règle de `CLAUDE.md`). À trancher : TypeScript 7 (version majeure, sortie en juillet 2026 : nouveau compilateur, à essayer avec svelte-check), Playwright 1.65 (le conteneur a le navigateur de la 1.63), TensorFlow.js 4.x (Basic Pitch est écrit pour la 3.x).
 
 ## Notation et moteur
 
+- Tonal 6.19 (veille du 10 déc. 2026) : module `Chart` (grilles d'accords en texte, accord à une position, en fractions exactes) et intégration `@tonaljs/ireal` (liens `irealb://` lus en grilles) : piste pour importer une grille d'iReal Pro dans les accords chiffrés ; `@tonaljs/chord-detect` à comparer avec `detectChords` de `harmony.ts`.
 - Trémolo à deux notes (l'autre lecture de « trille sol–fa# »).
 - Pédale de piano ; notes qui passent d'une main à l'autre.
 - Instruments transpositeurs autres qu'à l'octave (clarinette, cor…), aussi à l'import.
@@ -104,6 +106,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Suivi visuel de la lecture (la note jouée surlignée).
 - Soufflets et ornements joués, trilles comprises.
 - Tempo réglable (♩ = 90 fixe aujourd'hui).
+- smplr 1.3 (veille du 10 déc. 2026) : la poignée rendue par `start` a `fadeTo(db, durée, temps)`, de quoi jouer les soufflets sur une note tenue, et `glideTo` ; `velocityCurve` (`soft`, `hard` ou points) pour adapter la réponse aux vélocités des prises MIDI du FP-7.
 
 ## Entrée audio
 
