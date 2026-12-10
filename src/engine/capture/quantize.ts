@@ -5,6 +5,7 @@
  */
 import { RHYTHMS, type Rhythm } from '../ops/insertPattern'
 import { EngineError } from '../ops/errors'
+import { trackMeasures } from './beats'
 import type { Onset } from './chords'
 import { level, QUARTER, type Timeline } from './meter'
 
@@ -498,6 +499,51 @@ export function followTempo(times: number[], options: QuantizeOptions): Followed
   }
 }
 
+/**
+ * Measures and beats tracked over the whole take (`trackMeasures`), for long takes: the beats found map
+ * played time onto one tempo, as `followTempo` does, but a measure slowed down by a third at the end
+ * of a phrase keeps its beats. Undefined for short takes, or when the beats found do not fit the meter.
+ * Only without a count-in: after one, the tempo is known and `followTempo` stays closer to it (with the
+ * tracker, a slow sparse melody after a count-in at 90 was read at 140).
+ */
+export function followBeats(onsets: Onset[], options: QuantizeOptions): FollowedTempo | undefined {
+  if (onsets.length < FOLLOW_ONSETS || options.fixed || options.qpm !== undefined || options.click) return undefined
+  const { plan, anchor } = options
+  const { index, local } = plan.timeline.locate(anchor)
+  const meter = plan.timeline.meter(index)
+  // The first onset is on the anchor.
+  const start = onsets[0].time
+  const track = trackMeasures(onsets, {
+    start,
+    toBarline: meter.length - local,
+    measure: meter.length,
+    beat: meter.window,
+  })
+  if (!track) return undefined
+  const { beats, ticks } = track
+  const lengths = beats.slice(1).map((time, i) => time - beats[i])
+  const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
+  const timing: Timing = { secondsPerTick: median / ticks, phase: start }
+  const indexAt = (time: number): number => {
+    const n = beats.length
+    if (time <= beats[0]) return (time - beats[0]) / (beats[1] - beats[0])
+    if (time >= beats[n - 1]) return n - 1 + (time - beats[n - 1]) / (beats[n - 1] - beats[n - 2])
+    let [low, high] = [0, n - 1]
+    while (high - low > 1) {
+      const middle = (low + high) >> 1
+      if (beats[middle] <= time) low = middle
+      else high = middle
+    }
+    return low + (time - beats[low]) / (beats[high] - beats[low])
+  }
+  return {
+    warp: (time) => start + indexAt(time) * ticks * timing.secondsPerTick,
+    timing,
+    tempo: 'estimated',
+    range: track.range,
+  }
+}
+
 /** Raw position of a time in ticks, with a timing. */
 export const rawTick = (time: number, timing: Timing, anchor: number) =>
   anchor + (time - timing.phase) / timing.secondsPerTick
@@ -530,10 +576,12 @@ export function placeOnsets(
 ): PlacedOnsets {
   const { plan, anchor } = options
   // Long takes: the tempo follows the player, and every time below is read at the tempo of the start.
-  const followed = followTempo(
-    played.map((onset) => onset.time),
-    options,
-  )
+  const followed =
+    followBeats(played, options) ??
+    followTempo(
+      played.map((onset) => onset.time),
+      options,
+    )
   const warp = followed?.warp
   const onsets = warp ? played.map((onset) => ({ ...onset, time: warp(onset.time), end: warp(onset.end) })) : played
   // Warnings name the onsets as played.

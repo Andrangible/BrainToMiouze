@@ -1,0 +1,350 @@
+/**
+ * Beat and measure tracking of a whole take, for performances with rubato (André, FP-7, 10 Dec. 2026:
+ * a 58 s phrase without count-in whose measures last from 3.2 to 4.5 s, a measure stretched by a
+ * third at the end of a phrase). Three passes, each by dynamic programming over the whole take, so that
+ * a slow measure does not lose the beat as a step-by-step follower does:
+ * 1. the pulse: the regular level of the attacks (often the eighth notes), in the manner of Ellis (2007,
+ *    "Beat tracking by dynamic programming"), its period changing from one beat to the next at a cost;
+ * 2. the measures: downbeats chosen among the attacks (a new bass note, a chord, a long note stand out),
+ *    each measure lasting about its number of pulses, by the pulse of pass 1 as a ruler;
+ * 3. the beats of each measure, its exact number, again on the attacks; what falls between the beats
+ *    (sixteenths, triplets) is left to the quantizer.
+ * The result maps played time onto the ticks of the score.
+ */
+import type { Onset } from './chords'
+import { QUARTER } from './meter'
+
+/** Frame of the onset strength curve, in seconds; coarser for long takes (memory and time of pass 1). */
+const FRAME = 0.01
+const LONG_FRAME = 0.02
+const LONG_TAKE = 90
+/** Spread of an attack on the curve (seconds): human timing. */
+const SPREAD = 0.035
+/** Pulse periods tried, in seconds. */
+const MIN_PERIOD = 0.25
+const MAX_PERIOD = 1.6
+/** From one pulse to the next, the period changes at most by this ratio… */
+const MAX_CHANGE = 1.25
+/** …at a cost of CHANGE_WEIGHT × ln²(ratio): 10 % costs about 0.9. */
+const CHANGE_WEIGHT = 100
+/** A pulse without attack is not free: otherwise faster levels (with empty pulses) would always win. */
+const PULSE_COST = 0.3
+/** A measure costs MEASURE_WEIGHT × ln²(its pulses / the pulses it should have). */
+const MEASURE_WEIGHT = 25
+/** A measure lasts between these ratios of its number of pulses (pass 1 as the ruler). */
+const MEASURE_RANGE = [0.6, 1.6]
+/** Within a measure, a pulse costs SUB_WEIGHT × ln²(its length / the measure's mean pulse). */
+const SUB_WEIGHT = 6
+/** The preferred tempo: between two readings (quarter = 146 or 73), the one closest to it. */
+const PREFERRED_QPM = 90
+
+/** Strength of an onset as an attack: a new bass note, a chord, a loud note stand out. */
+export function onsetStrength(onset: Onset, previous?: Onset): number {
+  let strength = 1
+  const low = onset.midis[0]
+  if (low !== undefined && low < 52 && (!previous || previous.midis[0] !== low)) strength += 1
+  strength += Math.min(onset.midis.length, 4) * 0.25
+  const velocity = Math.max(...onset.notes.map(({ note }) => note.velocity ?? 64))
+  return strength * (0.6 + (0.4 * velocity) / 64)
+}
+
+/**
+ * Strength of an onset as a downbeat: its strength as an attack, more for the lowest new note around
+ * (the bass of a harmony) and for notes held long.
+ */
+function downbeatStrength(onsets: Onset[], i: number): number {
+  const onset = onsets[i]
+  let strength = onsetStrength(onset, onsets[i - 1])
+  const low = onset.midis[0]
+  if (low !== undefined && low < 55) {
+    const around = onsets.filter((other) => Math.abs(other.time - onset.time) <= 0.6 && other !== onset)
+    if (around.every((other) => other.midis[0] === undefined || other.midis[0] > low)) strength += 1.5
+  }
+  const held = Math.max(...onset.notes.map(({ note }) => note.duration))
+  return strength + Math.min(1, held / 2)
+}
+
+class Curve {
+  readonly values: Float64Array
+  readonly step: number
+  constructor(
+    onsets: Onset[],
+    readonly origin: number,
+    end: number,
+  ) {
+    const step = end - origin > LONG_TAKE ? LONG_FRAME : FRAME
+    this.step = step
+    const frames = Math.max(1, Math.ceil((end - origin) / step) + 1)
+    this.values = new Float64Array(frames)
+    const reach = Math.ceil((3 * SPREAD) / step)
+    onsets.forEach((onset, i) => {
+      const strength = onsetStrength(onset, onsets[i - 1])
+      const center = (onset.time - origin) / step
+      const from = Math.max(0, Math.floor(center) - reach)
+      const to = Math.min(frames - 1, Math.ceil(center) + reach)
+      for (let f = from; f <= to; f++) {
+        const d = ((f - center) * step) / SPREAD
+        this.values[f] = Math.max(this.values[f], strength * Math.exp(-0.5 * d * d))
+      }
+    })
+  }
+  frame(time: number): number {
+    return Math.max(0, Math.min(this.values.length - 1, Math.round((time - this.origin) / this.step)))
+  }
+  time(frame: number): number {
+    return this.origin + frame * this.step
+  }
+}
+
+/** Pass 1: the pulse, from a beat at `curve.origin` to the last attack. */
+export function trackPulse(curve: Curve, lastTime: number): number[] {
+  const values = curve.values
+  const frames = values.length
+  const minP = Math.round(MIN_PERIOD / curve.step)
+  const maxP = Math.round(MAX_PERIOD / curve.step)
+  const periods = maxP - minP + 1
+  const score = new Float32Array(frames * periods).fill(-Infinity)
+  const back = new Int16Array(frames * periods).fill(-1)
+  const START = -2
+  const maxChange = Math.log(MAX_CHANGE)
+  for (let k = 0; k < periods; k++) {
+    const f = minP + k
+    if (f >= frames) break
+    score[f * periods + k] = values[0] + values[f] - PULSE_COST
+    back[f * periods + k] = START
+  }
+  for (let f = 2 * minP; f < frames; f++) {
+    for (let k = 0; k < periods; k++) {
+      const p = minP + k
+      const from = f - p
+      if (from < minP) continue
+      // Previous periods within the allowed change.
+      const low = Math.max(0, Math.ceil(p / MAX_CHANGE) - minP)
+      const high = Math.min(periods - 1, Math.floor(p * MAX_CHANGE) - minP)
+      let best = -Infinity
+      let arg = -1
+      const base = from * periods
+      for (let j = low; j <= high; j++) {
+        const s = score[base + j]
+        if (s === -Infinity) continue
+        const r = Math.log(p / (minP + j))
+        if (Math.abs(r) > maxChange) continue
+        const value = s - CHANGE_WEIGHT * r * r
+        if (value > best) {
+          best = value
+          arg = j
+        }
+      }
+      const index = f * periods + k
+      if (arg >= 0 && best + values[f] - PULSE_COST > score[index]) {
+        score[index] = best + values[f] - PULSE_COST
+        back[index] = arg
+      }
+    }
+  }
+  const lastFrame = curve.frame(lastTime)
+  let end = { f: 0, k: -1, value: -Infinity }
+  for (let f = Math.max(0, lastFrame - 3); f < frames; f++)
+    for (let k = 0; k < periods; k++) {
+      const value = score[f * periods + k]
+      if (value > end.value) end = { f, k, value }
+    }
+  const path: number[] = []
+  let { f, k } = end
+  while (k >= 0) {
+    path.push(f)
+    const j = back[f * periods + k]
+    f -= minP + k
+    if (j === START) break
+    k = j
+  }
+  path.push(0)
+  return path.reverse().map((frame) => curve.time(frame))
+}
+
+/** Fractional index of a time among sorted pulse times (extrapolated at the ends). */
+function pulseIndex(pulses: number[], time: number): number {
+  const n = pulses.length
+  if (n === 1) return 0
+  if (time <= pulses[0]) return (time - pulses[0]) / (pulses[1] - pulses[0])
+  if (time >= pulses[n - 1]) return n - 1 + (time - pulses[n - 1]) / (pulses[n - 1] - pulses[n - 2])
+  let [low, high] = [0, n - 1]
+  while (high - low > 1) {
+    const middle = (low + high) >> 1
+    if (pulses[middle] <= time) low = middle
+    else high = middle
+  }
+  return low + (time - pulses[low]) / (pulses[high] - pulses[low])
+}
+
+/**
+ * Pass 3: `count` pulses from `a` to `b` (seconds, both beats), on the attacks, each pulse near the mean.
+ * Returns the inner pulse times.
+ */
+function subdivide(curve: Curve, a: number, b: number, count: number): number[] {
+  if (count <= 1) return []
+  const [fa, fb] = [curve.frame(a), curve.frame(b)]
+  const mean = (fb - fa) / count
+  const width = fb - fa + 1
+  // score[n][f]: best with pulse n at frame fa + f.
+  const score: Float64Array[] = []
+  const back: Int32Array[] = []
+  const cost = (length: number) => (length <= 0 ? Infinity : SUB_WEIGHT * Math.log(length / mean) ** 2)
+  for (let n = 0; n <= count; n++) {
+    score.push(new Float64Array(width).fill(-Infinity))
+    back.push(new Int32Array(width).fill(-1))
+  }
+  score[0][0] = 0
+  for (let n = 1; n <= count; n++) {
+    const reach = [Math.round(mean * n * 0.4), Math.round(mean * n * 1.8)]
+    for (let f = 1; f < width; f++) {
+      if (n === count && f !== width - 1) continue
+      if (f < reach[0] || f > reach[1]) continue
+      let best = -Infinity
+      let arg = -1
+      const from = Math.max(0, f - Math.round(mean * 2.5))
+      for (let g = from; g < f; g++) {
+        const s = score[n - 1][g]
+        if (s === -Infinity) continue
+        const value = s - cost(f - g)
+        if (value > best) {
+          best = value
+          arg = g
+        }
+      }
+      if (arg >= 0) {
+        score[n][f] = best + (n < count ? curve.values[fa + f] : 0)
+        back[n][f] = arg
+      }
+    }
+  }
+  if (score[count][width - 1] === -Infinity) {
+    return Array.from({ length: count - 1 }, (_, n) => a + ((b - a) * (n + 1)) / count)
+  }
+  const inner: number[] = []
+  let f = back[count][width - 1]
+  for (let n = count - 1; n >= 1; n--) {
+    inner.push(curve.time(fa + f))
+    f = back[n][f]
+  }
+  return inner.reverse()
+}
+
+export interface MeasureTrack {
+  /** Beat times (seconds) from the anchor: beat i is at the anchor + i × `ticks` ticks. */
+  beats: number[]
+  /** Ticks per beat. */
+  ticks: number
+  /** Downbeat times found (seconds), the anchor's measure first when the anchor is a downbeat. */
+  downbeats: number[]
+  /** Slowest and fastest measures, in quarter notes per minute. */
+  range: [number, number]
+}
+
+export interface MeasureOptions {
+  /** Time of the anchor (seconds): the first onset. */
+  start: number
+  /** Ticks from the anchor to the next barline (a full measure when the anchor is a downbeat). */
+  toBarline: number
+  /** Measure length in ticks (the meter of the anchor's measure; the take keeps it). */
+  measure: number
+  /** Beat in ticks (a quarter, or a dotted quarter in compound meters): the beats tracked in pass 3. */
+  beat: number
+}
+
+/**
+ * Tracks the pulse, the measures and their subdivision of a take, from the anchor. Undefined when the
+ * pulse found does not divide the measure.
+ */
+export function trackMeasures(onsets: Onset[], options: MeasureOptions): MeasureTrack | undefined {
+  const lastTime = Math.max(...onsets.map((onset) => onset.time))
+  const curve = new Curve(onsets, options.start, lastTime + 0.05)
+  const pulse = trackPulse(curve, lastTime)
+  if (pulse.length < 3) return undefined
+  const lengths = pulse.slice(1).map((time, i) => time - pulse[i])
+  const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
+  // The quarter note: the multiple of the pulse closest to the preferred tempo.
+  const factor = [1, 2, 4].reduce((best, m) =>
+    Math.abs(Math.log(60 / (m * median) / PREFERRED_QPM)) < Math.abs(Math.log(60 / (best * median) / PREFERRED_QPM))
+      ? m
+      : best,
+  )
+  if (QUARTER % factor !== 0) return undefined
+  const pulseTicks = QUARTER / factor
+  if (options.measure % pulseTicks !== 0 || options.measure % options.beat !== 0) return undefined
+  const perMeasure = options.measure / pulseTicks
+  const first = options.toBarline / pulseTicks
+  const ticks = options.beat
+  const beatsPerMeasure = options.measure / ticks
+  const firstBeats = Math.max(1, Math.round(options.toBarline / ticks))
+
+  // Pass 2: downbeats among the attacks and the pulses of pass 1 (a downbeat without attack).
+  type Node = { time: number; strength: number }
+  // Strengths above the median attack's: otherwise each downbeat would pay, and measures would shrink
+  // to collect more of them (a scale in even eighths read 7 to a measure).
+  const strengths = onsets.map((_, i) => downbeatStrength(onsets, i))
+  const typical = [...strengths].sort((a, b) => a - b)[strengths.length >> 1]
+  const nodes: Node[] = onsets.map((onset, i) => ({ time: onset.time, strength: strengths[i] - typical }))
+  for (const time of pulse) {
+    if (!onsets.some((onset) => Math.abs(onset.time - time) < 0.05)) nodes.push({ time, strength: -typical })
+  }
+  nodes.sort((x, y) => x.time - y.time)
+  const index = nodes.map((node) => pulseIndex(pulse, node.time))
+  const best = new Float64Array(nodes.length).fill(-Infinity)
+  const back = new Int32Array(nodes.length).fill(-1)
+  // The first barline: `first` pulses after the anchor.
+  for (let j = 0; j < nodes.length; j++) {
+    const count = index[j]
+    if (count <= 0) continue
+    const ratio = count / first
+    if (ratio < MEASURE_RANGE[0] || ratio > MEASURE_RANGE[1]) continue
+    best[j] = nodes[j].strength - MEASURE_WEIGHT * Math.log(ratio) ** 2
+  }
+  for (let j = 0; j < nodes.length; j++) {
+    for (let i = 0; i < j; i++) {
+      if (best[i] === -Infinity) continue
+      const ratio = (index[j] - index[i]) / perMeasure
+      if (ratio < MEASURE_RANGE[0] || ratio > MEASURE_RANGE[1]) continue
+      const value = best[i] + nodes[j].strength - MEASURE_WEIGHT * Math.log(ratio) ** 2
+      if (value > best[j]) {
+        best[j] = value
+        back[j] = i
+      }
+    }
+  }
+  // The last downbeat: the attacks after it fit in one measure (a longer rest of the take costs as an
+  // overlong measure; forcing the last downbeat near the last attack squeezed a measure).
+  const lastIndex = pulseIndex(pulse, lastTime)
+  const tail = (j: number) => {
+    const rest = lastIndex - index[j]
+    if (rest >= perMeasure * MEASURE_RANGE[1]) return Infinity
+    return rest > perMeasure ? MEASURE_WEIGHT * Math.log(rest / perMeasure) ** 2 : 0
+  }
+  let end = -1
+  for (let j = 0; j < nodes.length; j++) {
+    if (best[j] === -Infinity || tail(j) === Infinity) continue
+    if (end < 0 || best[j] - tail(j) > best[end] - tail(end)) end = j
+  }
+  const downbeats: number[] = []
+  for (let j = end; j >= 0; j = back[j]) downbeats.push(nodes[j].time)
+  downbeats.reverse()
+
+  // Pass 3: the beats of each measure.
+  const beats = [options.start]
+  const bounds = [options.start, ...downbeats]
+  const counts = bounds.slice(1).map((_, k) => (k === 0 ? firstBeats : beatsPerMeasure))
+  bounds.slice(1).forEach((time, k) => beats.push(...subdivide(curve, bounds[k], time, counts[k]), time))
+  // After the last downbeat: at the pace of the last measure.
+  const last = bounds.at(-1)!
+  const period = downbeats.length > 0 ? (last - bounds.at(-2)!) / counts.at(-1)! : median * factor * (ticks / QUARTER)
+  for (let time = last + period; time <= lastTime + period; time += period) beats.push(time)
+
+  const qpms = bounds.slice(1).map((time, k) => (60 * ((counts[k] * ticks) / QUARTER)) / (time - bounds[k]))
+  if (qpms.length === 0) qpms.push(60 / (period * (QUARTER / ticks)))
+  return {
+    beats,
+    ticks,
+    downbeats,
+    range: [Math.min(...qpms), Math.max(...qpms)],
+  }
+}

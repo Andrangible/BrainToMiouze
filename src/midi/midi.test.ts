@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { Midi } from '@tonejs/midi'
 import { describe, expect, it } from 'vitest'
 import { captureView } from '../engine/captureView'
@@ -396,7 +397,7 @@ describe('two voices in a hand', () => {
       chords: 'split',
     })
 
-  it('writes a bass held under dyads in voice 2 of the left hand, its rests hidden', () => {
+  it('writes a bass held under dyads in voice 2 of the left hand, the rest before it shown', () => {
     const sc = fp7(FP7_HELD_BASS, [], 90)
     const result = split(sc)
     expect(validateScore(sc)).toEqual([])
@@ -404,7 +405,7 @@ describe('two voices in a hand', () => {
     expect(result.summary).toContain('voice 2 (left hand, lower voice)')
     expect(staffLine(sc, 0)).toBe('m1: <Ab4 C5 Eb5>w~ | m2: <Ab4 C5 Eb5>w~ | m3: <Ab4 C5 Eb5>w |')
     const left = staffLine(sc, 1)
-    expect(left).toMatch(/^m1: rh F2h~ \| m2: F2q re <Ab2 C3>e~ .* & xq F2h\.~ \| m3: .* & F2w \|$/)
+    expect(left).toMatch(/^m1: rh F2h~ \| m2: F2q re <Ab2 C3>e~ .* & rq F2h\.~ \| m3: .* & F2w \|$/)
     // The dyads stay in voice 1; F2 struck again is only in voice 2.
     expect(
       left
@@ -441,6 +442,55 @@ describe('two voices in a hand', () => {
 })
 
 describe('rubato', () => {
+  it('follows the downbeats of a free rubato take without a count-in (FP-7, 10 Dec. 2026)', () => {
+    const take = JSON.parse(readFileSync(new URL('./fixtures/fp7-rubato.json', import.meta.url), 'utf8')) as {
+      duration: number
+      notes: [number, number, number, number][]
+      pedal: [number, number][]
+    }
+    const sc = createEmptyScore()
+    addStaff(sc, { instrument: 'piano' })
+    addCapture(sc, {
+      kind: 'notes',
+      duration: take.duration,
+      notes: take.notes.map(([midi, start, duration, velocity]) => ({
+        midi,
+        start,
+        duration,
+        confidence: 1,
+        velocity,
+      })),
+      midi: { from: 'keyboard', name: 'Roland FP Series', pedal: take.pedal },
+    })
+    const result = insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    // About 17 measures of 4/4 near quarter = 70 (the step follower wrote 29 measures at 132).
+    expect(sc.measures).toHaveLength(17)
+    const tempo = Number(/quarter = (\d+) \(estimated\)/.exec(result.summary)?.[1])
+    expect(tempo).toBeGreaterThan(62)
+    expect(tempo).toBeLessThan(78)
+    // The bass notes fall on the downbeats.
+    const left = staffLine(sc, 1).split(' | ')
+    const bass: [number, string][] = [
+      [1, 'C2'],
+      [4, 'Db2'],
+      [5, 'C2'],
+      [9, 'Bb1'],
+      [16, 'Db2'],
+      [17, '<C2'],
+    ]
+    for (const [measure, note] of bass) expect(left[measure - 1]).toMatch(new RegExp(`^m${measure}: ${note}`))
+    // Chromatic notes in Db major are spelled B and E, not Cb and Fb.
+    expect(scoreView(sc)).not.toMatch(/\b[CF]b\d/)
+  })
+
   it('follows a tempo that breathes by 5 % over each phrase, with quarters and eighths', () => {
     // Four-measure phrases: quarter, two eighths, quarter, quarter; the tempo swells and relaxes.
     const keys = [60, 64, 67, 72, 67, 64, 62, 65, 69, 71]

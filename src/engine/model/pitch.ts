@@ -108,11 +108,16 @@ export function spellMidi(midi: number, key: KeySignature): Pitch {
       const step = STEPS[(STEPS.indexOf(tonic[0] as Step) + degree) % 7]
       const alter = ((pc - STEP_SEMITONES[step] + 18) % 12) - 6
       if (Math.abs(alter) <= 2) name = step + (alter > 0 ? '#'.repeat(alter) : 'b'.repeat(-alter))
+      // A chromatic Cb, Fb, E#, B# or double accidental reads badly: B and E rather than Cb and Fb in Db
+      // major (André's jazz take, 10 Dec. 2026), when the key has no such note of its own.
+      if (name && (Math.abs(alter) > 1 || ODD_NAMES.has(name))) name = undefined
     }
   }
   name ??= (key.fifths < 0 ? FLAT_NAMES : SHARP_NAMES)[pc]
   return pitchOfName(name, midi)
 }
+
+const ODD_NAMES = new Set(['Cb', 'Fb', 'E#', 'B#'])
 
 const pcOf = (name: string) => (((Note.chroma(name) ?? 0) % 12) + 12) % 12
 

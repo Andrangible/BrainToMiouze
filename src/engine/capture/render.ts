@@ -193,8 +193,36 @@ function heldNotes(
     if (mark.side !== side) continue
     notes.set(mark.notes, (notes.get(mark.notes) ?? new Set()).add(mark.midi))
   }
+  // The line of the held notes goes on: a single note above (or below) every note of the hand still
+  // held when it is struck joins them (the melody between its held notes: André, FP-7, 10 Dec.).
+  items.forEach((item, i) => {
+    const mine = midisOf(item.onset)
+    if (mine.length !== 1 || notes.has(item.onset.notes)) return
+    const sounding = items
+      .filter((other) => other.start < item.start)
+      .flatMap((other) =>
+        other.onset.notes
+          .filter(
+            (entry) =>
+              midisOf(other.onset).includes(entry.note.midi!) &&
+              placed.tickAt(keyEnd(entry)) > item.start + OUTER_RELEASE,
+          )
+          .map((entry) => entry.note.midi!),
+      )
+    // Alone (the other notes released): it goes on the line when the note before it was on it.
+    const outer =
+      sounding.length === 0
+        ? i > 0 && notes.has(items[i - 1].onset.notes)
+        : side === 'upper'
+          ? sounding.every((midi) => midi < mine[0])
+          : sounding.every((midi) => midi > mine[0])
+    if (outer) notes.set(item.onset.notes, new Set(mine))
+  })
   return { side, notes }
 }
+
+/** A note still held less than this after another's attack is being released (legato), in ticks. */
+const OUTER_RELEASE = 2
 
 /** The ornament of a single-note onset, with the trill's upper note when it is not the key's. */
 function writtenOrnament(onset: Onset, pitches: string[], key: KeySignature, octave: number): Span['ornament'] {

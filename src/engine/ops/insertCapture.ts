@@ -185,14 +185,18 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
 }
 
 /**
- * A hand written in two voices: the held voice shows only its notes (its rests hidden, as in printed
- * piano music), and a measure where the other voice only rests shows the held note alone.
+ * A hand written in two voices: the held voice shows only its notes (its rests after its last note of
+ * a measure are hidden, as in printed piano music; a rest before a note shows where the note starts),
+ * and a measure where the other voice only rests shows the held note alone.
  */
 function hideHeldRests(staff: Staff, from: number, to: number, held: number, other: number): void {
   for (const measure of staff.measures.slice(from, to + 1)) {
     const heldEvents = voiceEvents(measure, held)
     if (!heldEvents) continue
-    for (const event of heldEvents) if (event.kind === 'rest') event.hidden = true
+    const last = heldEvents.findLastIndex((event) => event.kind === 'note')
+    heldEvents.forEach((event, i) => {
+      if (event.kind === 'rest' && (i > last || last < 0)) event.hidden = true
+    })
     const otherEvents = voiceEvents(measure, other)
     if (otherEvents?.every((event) => event.kind === 'rest') && heldEvents.some((event) => event.kind === 'note')) {
       for (const event of otherEvents) if (event.kind === 'rest') event.hidden = true

@@ -58,6 +58,9 @@ describe('spellMidi', () => {
     expect(formatPitch(spellMidi(63, key(0)))).toBe('Eb4')
     expect(formatPitch(spellMidi(65, key(1)))).toBe('F4')
     expect(formatPitch(spellMidi(61, key(-3, 'minor')))).toBe('Db4')
+    // Chromatic notes in Db major: B and E rather than Cb and Fb, which the key does not have.
+    expect(formatPitch(spellMidi(71, key(-5)))).toBe('B4')
+    expect(formatPitch(spellMidi(64, key(-5)))).toBe('E4')
     expect(formatPitch(spellMidi(64, key(-3, 'minor')))).toBe('E4')
   })
 
