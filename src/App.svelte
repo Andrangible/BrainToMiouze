@@ -205,7 +205,7 @@
   const score = $derived(session.score)
   // On screen, hidden rests are drawn (pale, see hiddenIds) so that they can be picked and shown again;
   // the exported file hides them.
-  const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score, { showHidden: true }) : '')
+  const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score, { showHidden: true, noDegrees: true }) : '')
   const hiddenIds = $derived(
     score.staves.flatMap((staff) =>
       staff.measures.flatMap((measure) =>

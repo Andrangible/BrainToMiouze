@@ -5,6 +5,7 @@
 import { isMeasureFull } from './measure'
 import { dottedLength, measureLength } from './model/duration'
 import { add, compare, equals, frac, mul, ZERO } from './model/fraction'
+import { KIND_INTERVALS } from './model/chord'
 import { getInstrument } from './model/instruments'
 import type { Event, Score } from './model/types'
 import { captureProblems } from './ops/captures'
@@ -57,6 +58,22 @@ export function validateScore(score: Score): string[] {
       for (const dynamic of measure.dynamics) {
         count(dynamic.id)
         if (!valid.some((onset) => equals(onset, dynamic.offset))) problems.push(`${dynamic.id} is not on an onset`)
+      }
+      // Chord symbols: anywhere in the measure, sorted, one per position, above the top staff of a part.
+      if (measure.chords) {
+        if (measure.chords.length === 0) problems.push(`${staff.id} m${index + 1} has an empty chord list`)
+        if (staff.part && staff.part.index > 0)
+          problems.push(`${staff.id} m${index + 1} has chords below a part's top staff`)
+        measure.chords.forEach((chord, i) => {
+          count(chord.id)
+          if (compare(chord.offset, ZERO) < 0 || compare(chord.offset, measureLength(info.time)) >= 0) {
+            problems.push(`chord ${chord.id} is outside its measure`)
+          }
+          if (i > 0 && compare(measure.chords![i - 1].offset, chord.offset) >= 0) {
+            problems.push(`chords of ${staff.id} m${index + 1} are not in order`)
+          }
+          if (!KIND_INTERVALS[chord.kind]) problems.push(`chord ${chord.id} has an unknown kind ${chord.kind}`)
+        })
       }
     })
     for (const measure of staff.measures) {

@@ -11,6 +11,7 @@ import { setKeyTime } from '../engine/ops/setKeyTime'
 import { addArticulation } from '../engine/ops/addArticulation'
 import { addDynamic, DYNAMIC_MARKS } from '../engine/ops/addDynamic'
 import { addOrnament } from '../engine/ops/addOrnament'
+import { CHORD_GRIDS, setChordSymbols } from '../engine/ops/chordSymbols'
 import { deleteSelection } from '../engine/ops/delete'
 import { double } from '../engine/ops/double'
 import { transpose } from '../engine/ops/transpose'
@@ -328,6 +329,41 @@ const applyRhythmInput = z.strictObject({
     ),
 })
 
+const chordSymbolsInput = z.strictObject({
+  staff: staffRef.describe(
+    'Staff id from the score view: the symbols are printed above it (a piano: above its right hand). Without a staff named, the top staff',
+  ),
+  measures: z
+    .strictObject({ from: z.int(), to: z.int() })
+    .describe('1-based measures acted on. Their chord symbols are replaced: repeat those to keep'),
+  chords: z
+    .array(
+      z.strictObject({
+        measure: z.int(),
+        beat: z.number().optional().describe('1-based beat (default 1), any beat even without a note there'),
+        symbol: z
+          .string()
+          .describe(
+            'Chord symbol with the root spelled in full, the key signature does not apply ("Eb7", never "E7" for mi bémol 7): ' +
+              '"A7", "C-" or "Cm" (as the user says it), "Bbmaj7", "F#ø", "Gsus4", "G7/B"',
+          ),
+      }),
+    )
+    .optional()
+    .describe('The symbols to write. Omit chords and detect to remove the symbols of the measures'),
+  detect: z
+    .enum(CHORD_GRIDS)
+    .optional()
+    .describe(
+      'Instead of chords: the engine names the chords from the notes of every staff, once a measure, every half measure or every beat ' +
+        '(a chord that goes on is not repeated)',
+    ),
+  style: z
+    .enum(['standard', 'jazz'])
+    .optional()
+    .describe('detect: standard (Cm, Cm7, Cmaj7; the default) or jazz (C-, C-7, CΔ7)'),
+})
+
 const scoreViewInput = z.strictObject({
   from: z.int().optional().describe('First measure (default 1)'),
   to: z.int().optional().describe('Last measure (default: the last one)'),
@@ -486,6 +522,22 @@ export const TOOLS: ToolDefinition[] = [
       'Erase notes (they become rests, with their dynamics and slurs), remove whole measures, or remove a staff ("efface la mesure 3").',
     schema: deleteInput,
     run: (score, input) => deleteSelection(score, input),
+  }),
+  defineTool({
+    name: 'set_chord_symbols',
+    description:
+      'Write chord symbols above a staff ("mesure 2 : A7 au premier temps, do mineur au 3e"), let the engine name the chords ' +
+      'from the notes ("trouve les accords", "chiffre les mesures 1 à 8"), or remove them. Symbols only: chords of notes are written with insert_notes.',
+    schema: chordSymbolsInput,
+    // Flat and rarely wrong; the strict tools are at the limit of the API's grammar (see insert_pattern).
+    notStrict: true,
+    run: (score, input) =>
+      setChordSymbols(score, {
+        staff: input.staff,
+        measures: input.measures,
+        chords: input.chords,
+        detect: input.detect ? { grid: input.detect, style: input.style } : undefined,
+      }),
   }),
   defineTool({
     name: 'get_score_view',

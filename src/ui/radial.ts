@@ -2,7 +2,10 @@
  * The radial menu of the selection: its levels and items, the layout of the ring, and the choices it
  * remembers in this browser (insert before or after, insert or overwrite, the value inserted last).
  */
+import type { ChordStyle } from '../engine/model/chord'
 import type { NoteValue } from '../engine/model/types'
+import { CHORD_GRIDS, type ChordGrid } from '../engine/ops/chordSymbols'
+import { GRID_NAMES } from '../session/chords'
 import {
   defaultMode,
   INSERT_VALUES,
@@ -15,7 +18,7 @@ import {
 } from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet' | 'voice'
+export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet' | 'voice' | 'chords'
 
 export interface RadialItem {
   key: string
@@ -32,8 +35,8 @@ export interface RadialItem {
   cycle?: NoteValue
   /** Highlighted (the value used last, or the value of the selection). */
   current?: boolean
-  /** Opens the form of another tuplet ratio, in place of the ring. */
-  form?: 'tuplet'
+  /** Opens a form in place of the ring: another tuplet ratio, or the chord symbols beat by beat. */
+  form?: 'tuplet' | 'chords'
 }
 
 /** The selection as the sub-menus show it: rests or notes, the value they share, the first value, tuplet, ties. */
@@ -99,6 +102,12 @@ export function radialItems(
           glyph: 'voice',
           title: 'Voix : changer de voix, séparer ou fusionner les hampes, cacher les silences',
           open: 'voice',
+        },
+        {
+          key: 'chords',
+          glyph: 'chords',
+          title: 'Accords : trouver ou écrire les symboles d’accords au-dessus de la portée',
+          open: 'chords',
         },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
@@ -193,6 +202,57 @@ export function radialItems(
                 current: durations.hiddenRests,
               } satisfies RadialItem,
             ]),
+      ]
+    }
+    case 'chords': {
+      const { chordGrid: grid, chordStyle: style } = prefs
+      const next = CHORD_GRIDS[(CHORD_GRIDS.indexOf(grid) + 1) % CHORD_GRIDS.length]
+      const notes = !!durations.chords?.byNotes
+      return [
+        {
+          key: 'chords-detect',
+          glyph: 'chords-detect',
+          title: notes
+            ? 'Trouver l’accord des notes choisies'
+            : `Trouver les accords ${GRID_NAMES[grid]}, d’après les notes`,
+          action: { kind: 'chords-detect', grid, style },
+        },
+        // The selected notes get one chord; measures, one per measure, half measure or beat.
+        ...(notes
+          ? []
+          : [
+              {
+                key: 'chords-grid',
+                glyph: `chords-grid-${grid}`,
+                title: `Un accord ${GRID_NAMES[grid]} au plus (toucher pour changer : ${GRID_NAMES[next]})`,
+                toggle: { ...prefs, chordGrid: next },
+              } satisfies RadialItem,
+            ]),
+        {
+          key: 'chords-style',
+          glyph: `chords-style-${style}`,
+          title:
+            style === 'jazz'
+              ? 'Écriture jazz : C-, C-7, CΔ7 (toucher pour Cm, Cm7, Cmaj7)'
+              : 'Écriture : Cm, Cm7, Cmaj7 (toucher pour C-, C-7, CΔ7)',
+          toggle: { ...prefs, chordStyle: style === 'jazz' ? 'standard' : 'jazz' },
+        },
+        {
+          key: 'chords-form',
+          glyph: 'chords-write',
+          title: 'Écrire les accords, temps par temps (par exemple A7 au 1er temps, C- au 3e)…',
+          form: 'chords',
+        },
+        ...(durations.chords?.any
+          ? [
+              {
+                key: 'chords-clear',
+                glyph: 'chords-erase',
+                title: 'Effacer les accords des mesures choisies',
+                action: { kind: 'chords-clear' },
+              } satisfies RadialItem,
+            ]
+          : []),
       ]
     }
     case 'pitch':
@@ -315,6 +375,9 @@ export interface RadialPrefs {
   modes: Record<ModeMenu, WriteMode>
   /** The other tuplet ratio used last (« autre… »), offered next time. */
   ratio?: Ratio
+  /** How often the engine names a chord, and how it writes them. */
+  chordGrid: ChordGrid
+  chordStyle: ChordStyle
 }
 
 export const DEFAULT_PREFS: RadialPrefs = {
@@ -325,6 +388,8 @@ export const DEFAULT_PREFS: RadialPrefs = {
     nudge: defaultMode('nudge'),
     tuplet: defaultMode('tuplet'),
   },
+  chordGrid: 'measure',
+  chordStyle: 'standard',
 }
 
 const STORAGE_KEY = 'btm.radial'
@@ -344,6 +409,8 @@ export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
       ...(value(raw.value) ? { value: raw.value } : {}),
       modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge'), tuplet: mode('tuplet') },
       ...(ratio ? { ratio } : {}),
+      chordGrid: CHORD_GRIDS.includes(raw.chordGrid as ChordGrid) ? raw.chordGrid! : DEFAULT_PREFS.chordGrid,
+      chordStyle: raw.chordStyle === 'jazz' ? 'jazz' : 'standard',
     }
   } catch {
     return structuredClone(DEFAULT_PREFS)

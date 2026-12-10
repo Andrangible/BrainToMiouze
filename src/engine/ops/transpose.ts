@@ -1,7 +1,7 @@
 import { Interval, Note } from 'tonal'
 import { keyTonic } from '../model/key'
 import { formatPitch, parsePitch } from '../model/pitch'
-import type { KeySignature, Pitch, Score } from '../model/types'
+import type { KeySignature, Pitch, PitchClassName, Score } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { rangeWarnings } from './pitches'
@@ -83,6 +83,26 @@ export function transpose(score: Score, params: TransposeParams): OpResult {
   }
   for (const [index, key] of newKeys) score.measures[index].key = key
 
+  // Chord symbols of the measures follow a transposition of whole measures (not of chosen notes).
+  let chords = 0
+  if (!selection.byNotes) {
+    for (const staff of selection.staves) {
+      for (let index = selection.from; index <= selection.to; index++) {
+        for (const chord of staff.measures[index].chords ?? []) {
+          const shift = enharmonicShift.get(index)
+          const move = (name: PitchClassName): PitchClassName => {
+            let pitch = transposePitch({ ...name, octave: 4 }, interval)
+            if (shift) pitch = transposePitch(pitch, shift)
+            return { step: pitch.step, alter: pitch.alter }
+          }
+          chord.root = move(chord.root)
+          if (chord.bass) chord.bass = move(chord.bass)
+          chords += 1
+        }
+      }
+    }
+  }
+
   for (const staff of selection.staves) {
     warnings.push(
       ...rangeWarnings(
@@ -98,6 +118,6 @@ export function transpose(score: Score, params: TransposeParams): OpResult {
   return {
     changedIds: changedIdsOf(touched.map((entry) => entry.event)),
     warnings,
-    summary: `Transposed ${done.size} note(s) by ${interval} (${describeSelection(selection)})${keyText}`,
+    summary: `Transposed ${done.size} note(s) by ${interval} (${describeSelection(selection)})${keyText}${chords > 0 ? `, ${chords} chord symbol(s) too` : ''}`,
   }
 }

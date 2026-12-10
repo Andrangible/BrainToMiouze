@@ -31,6 +31,7 @@ import type { SelectionInput } from '../engine/ops/selection'
 import type { NoteValue, Score } from '../engine/model/types'
 import { locate } from '../engine/query'
 import { validateScore } from '../engine/validate'
+import { applyChords, type ChordAction, chordFormInfo, type ChordFormInfo, GRID_NAMES } from './chords'
 import { describeSelection, rangeStaves, selectionLabel, type UISelection } from './selection'
 import { frenchPitch, pushEntry, type SessionEntry, type SessionState, UNDO_LIMIT } from './session'
 
@@ -59,6 +60,8 @@ export type ManualAction =
   | { kind: 'merge' }
   /** Hides the rests of the selection, or shows them again when they are all hidden. */
   | { kind: 'hide' }
+  /** Chord symbols above the staff: named by the engine, written from the form, or erased. */
+  | ChordAction
 
 /** The commands that change lengths, with an insert or overwrite mode. */
 type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet'
@@ -217,6 +220,12 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return 'Fusionner les hampes'
     case 'hide':
       return 'Cacher ou montrer les silences'
+    case 'chords-detect':
+      return `Trouver les accords ${GRID_NAMES[action.grid]}`
+    case 'chords-set':
+      return 'Écrire les accords'
+    case 'chords-clear':
+      return 'Effacer les accords'
   }
 }
 
@@ -275,6 +284,8 @@ export interface SelectionInfo {
   voices?: number[]
   /** The rests that hiding acts on are all hidden (the button shows them), or not; absent: no rest. */
   hiddenRests?: boolean
+  /** The chord form of the selection: a field per beat, and the symbols already there. */
+  chords?: ChordFormInfo
 }
 
 /**
@@ -291,6 +302,7 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
     const ties = inputs.map((input) => selectionTied(score, input)).filter((tied) => tied !== undefined)
     const voices = [...new Set(inputs.flatMap((input) => selectionVoices(score, input)))].sort()
     const hiddenRests = restsHidden(score, inputs)
+    const chords = chordFormInfo(score, selection)
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
@@ -299,6 +311,7 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
       ...(ties.length > 0 ? { tied: ties.every(Boolean) } : {}),
       ...(voices.length > 0 ? { voices } : {}),
       ...(hiddenRests !== undefined ? { hiddenRests } : {}),
+      ...(chords ? { chords } : {}),
     }
   } catch {
     return { rests: false }
@@ -509,6 +522,12 @@ function apply(
         selection: selection.kind === 'notes' ? { kind: 'notes', ids: moved } : selection,
         summary: `${what}${where ? ` (${where})` : ''}`,
       }
+    }
+    case 'chords-detect':
+    case 'chords-set':
+    case 'chords-clear': {
+      const { result, command, summary } = applyChords(score, action, selection)
+      return { command, results: [result], selection, summary }
     }
     case 'hide': {
       const hidden = restsHidden(score, inputs)

@@ -42,6 +42,7 @@ describe('runCommand', () => {
       'add_ornament',
       'add_dynamic',
       'delete',
+      'set_chord_symbols',
       'get_score_view',
       'insert_capture',
       'apply_rhythm',

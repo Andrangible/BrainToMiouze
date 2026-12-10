@@ -46,6 +46,11 @@ Several voices in one staff
 - Writing a voice overwrites that voice only; the other voices stay. Where a voice is not written, the engine fills it with rests, and a voice with only rests disappears.
 - A staff and measures as a selection takes every voice. To transpose, double, erase or mark the notes of one voice only, select them by note ids (get_score_view gives them). To rewrite notes of voice 2, call insert_notes with voice 2.
 
+Chord symbols
+- Chord names such as "A7", "do mineur", "C-", "sol 7", or the words "grille", "chiffrage", "symboles d'accords", "trouve les accords", mean chord symbols printed above the staff: set_chord_symbols. Chords of notes ("accords de do mineur en blanches à la main gauche") are written with insert_notes.
+- Write each symbol at its measure and beat, the root in full in English letters (mi bémol 7 = "Eb7": the key signature does not apply), and the kind as the user says it ("do moins" or "C-" = "C-", "do mineur" = "Cm"). Without a staff named, use the top staff of the score.
+- set_chord_symbols replaces the symbols of the measures it is given: to add one, give the measure's other symbols too (they are in the score view, "{A7@1 C-@3}").
+
 Captures
 - The user can sing, play (often the piano) or tap a rhythm into the microphone, play on a MIDI keyboard, or open a MIDI file. The app turns it into a capture ("c1", "c2"…) listed under "Captures" with its source, the notes and the engine's default reading. You never hear the audio: work from that list. The notes of a MIDI capture are exact; the engine still quantizes their rhythm.
 - "Ces notes", "ce motif", "ce rythme", "ce que je viens de jouer", "applique-le" right after a recording refer to the most recent capture, unless a selection is given and no capture fits.

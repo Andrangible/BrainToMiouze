@@ -286,6 +286,13 @@
           <line>4</line>
         </clef>
       </attributes>
+      <harmony id="h292">
+        <root>
+          <root-step>C</root-step>
+        </root>
+        <kind text="m">minor</kind>
+        <staff>1</staff>
+      </harmony>
       <direction placement="below" id="d257">
         <direction-type>
           <dynamics>
@@ -420,6 +427,22 @@
       </note>
     </measure>
     <measure number="2" id="m220">
+      <harmony id="h293">
+        <root>
+          <root-step>A</root-step>
+          <root-alter>-1</root-alter>
+        </root>
+        <kind text="">major</kind>
+        <staff>1</staff>
+      </harmony>
+      <harmony id="h294">
+        <root>
+          <root-step>G</root-step>
+        </root>
+        <kind text="7">dominant</kind>
+        <offset>24</offset>
+        <staff>1</staff>
+      </harmony>
       <note id="n245">
         <pitch>
           <step>C</step>
@@ -510,6 +533,13 @@
       </note>
     </measure>
     <measure number="3" id="m222">
+      <harmony id="h295">
+        <root>
+          <root-step>C</root-step>
+        </root>
+        <kind text="m">minor</kind>
+        <staff>1</staff>
+      </harmony>
       <note id="n248">
         <pitch>
           <step>E</step>
@@ -531,6 +561,14 @@
         <type>quarter</type>
         <staff>1</staff>
       </note>
+      <harmony id="h296">
+        <root>
+          <root-step>G</root-step>
+        </root>
+        <kind text="sus4">suspended-fourth</kind>
+        <offset>12</offset>
+        <staff>1</staff>
+      </harmony>
       <note id="n252">
         <pitch>
           <step>C</step>
@@ -600,6 +638,16 @@
       </note>
     </measure>
     <measure number="4" id="m224">
+      <harmony id="h297">
+        <root>
+          <root-step>G</root-step>
+        </root>
+        <kind text="7">dominant</kind>
+        <bass>
+          <bass-step>B</bass-step>
+        </bass>
+        <staff>1</staff>
+      </harmony>
       <note id="n254">
         <pitch>
           <step>B</step>
@@ -611,6 +659,13 @@
         <accidental>natural</accidental>
         <staff>1</staff>
       </note>
+      <harmony id="h298">
+        <root>
+          <root-step>C</root-step>
+        </root>
+        <kind text="-">minor</kind>
+        <staff>1</staff>
+      </harmony>
       <note id="n256">
         <pitch>
           <step>C</step>

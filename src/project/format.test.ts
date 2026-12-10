@@ -33,13 +33,13 @@ describe('project file', () => {
     expect(() => parseProject('<score-partwise/>')).toThrow(ProjectError)
     expect(() => parseProject('{"hello": 1}')).toThrow('n’est pas un projet BrainToMiouze')
     const text = serializeProject(newSession(buildTestScore()), 'p')
-    expect(() => parseProject(text.replace('"version": 4', '"version": 99'))).toThrow('version plus récente')
+    expect(() => parseProject(text.replace('"version": 5', '"version": 99'))).toThrow('version plus récente')
   })
 
-  it('opens version 1, 2 and 3 files (before manual commands, several voices, MIDI captures)', () => {
+  it('opens version 1 to 4 files (before manual commands, several voices, MIDI captures, chord symbols)', () => {
     const session = newSession(buildTestScore())
-    for (const version of [1, 2, 3]) {
-      const text = serializeProject(session, 'p').replace('"version": 4', `"version": ${version}`)
+    for (const version of [1, 2, 3, 4]) {
+      const text = serializeProject(session, 'p').replace('"version": 5', `"version": ${version}`)
       expect(parseProject(text).session).toEqual(session)
     }
   })
@@ -52,6 +52,14 @@ describe('project file', () => {
     expect(() => parseProject(JSON.stringify(file))).toThrow(
       /abîmé : session\.score\.staves\.\d\.measures\.2\.extraVoices/,
     )
+  })
+
+  it('checks the chord symbols', () => {
+    const file = JSON.parse(serializeProject(newSession(buildTestScore()), 'p'))
+    const right = file.session.score.staves.find((staff: { name: string }) => staff.name === 'Piano main droite')
+    expect(right.measures[3].chords.map((chord: { text: string }) => chord.text)).toEqual(['7', '-'])
+    right.measures[3].chords[1].kind = 'mineur'
+    expect(() => parseProject(JSON.stringify(file))).toThrow(/abîmé : session\.score\.staves\.\d\.measures\.3\.chords/)
   })
 
   it('refuses a damaged project', () => {

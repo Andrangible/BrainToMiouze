@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { parseChordSymbol } from '../engine/model/chord'
   import type { NoteValue } from '../engine/model/types'
   import type { ManualAction } from '../session/manual'
   import { glyph, type GlyphName } from './glyphs'
@@ -56,8 +57,28 @@
   /** How far a nudge goes: the first selected value each time the sub-menu opens, then cycled by a tap. */
   let nudgeValue = $state<NoteValue>('quarter')
   let menu = $state<HTMLDivElement>()
-  /** The form of another tuplet ratio, open in place of the tuplet ring; its numbers start from the last one. */
-  let form = $state(false)
+  /**
+   * A form open in place of a ring: another tuplet ratio (its numbers start from the last one), or the chord
+   * symbols of the selected measures, a field per beat.
+   */
+  let form = $state<false | 'tuplet' | 'chords'>(false)
+  let chordFields = $state<{ measure: number; beat: string; text: string }[][]>([])
+  /** Each field read as a chord symbol: the error, in French, of those that cannot be read. */
+  const chordErrors = $derived(
+    chordFields.map((row) =>
+      row.map((field) => {
+        if (field.text.trim() === '') return undefined
+        try {
+          parseChordSymbol(field.text)
+          return undefined
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error)
+        }
+      }),
+    ),
+  )
+  const chordsOk = $derived(chordErrors.every((row) => row.every((error) => !error)))
+  const chordError = $derived(chordErrors.flat().find(Boolean))
   let actual = $state<number | null>(5)
   let normal = $state<number | null>(4)
   const ratio = $derived<Ratio>({ actual: Number(actual), normal: Number(normal) })
@@ -180,10 +201,15 @@
   }
 
   function choose(item: RadialItem, index: number): void {
-    if (item.form) {
+    if (item.form === 'chords') {
+      chordFields = (durations?.chords?.rows ?? []).map((row) =>
+        row.slots.map((slot) => ({ measure: row.measure, beat: slot.beat, text: slot.text })),
+      )
+      form = 'chords'
+    } else if (item.form) {
       actual = prefs.ratio?.actual ?? 5
       normal = prefs.ratio?.normal ?? 4
-      form = true
+      form = 'tuplet'
     } else if (item.open) {
       parent = { index, glyph: item.glyph, title: item.title }
       if (item.open === 'nudge') nudgeValue = initialNudgeValue(durations)
@@ -207,6 +233,18 @@
       onPrefs({ ...prefs, ratio: { actual, normal } })
     }
     onAction({ kind: 'tuplet', actual, normal, mode: prefs.modes.tuplet })
+    form = false
+  }
+
+  /** The symbols of the form replace those of the measures: an empty field has none. */
+  function submitChords(event: SubmitEvent): void {
+    event.preventDefault()
+    if (!chordsOk || busy) return
+    const chords = chordFields
+      .flat()
+      .filter((field) => field.text.trim() !== '')
+      .map((field) => ({ measure: field.measure, beat: Number(field.beat), symbol: field.text.trim() }))
+    onAction({ kind: 'chords-set', chords })
     form = false
   }
 
@@ -271,7 +309,51 @@
   <div class="ring" style:left="{inPage(rootCenter).x}px" style:top="{inPage(rootCenter).y}px">
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
-  {#if level !== 'root' && parent && form}
+  {#if level !== 'root' && parent && form === 'chords'}
+    <!-- Wider than a ring: centred in the screen, so that it never leaves it on a phone. -->
+    <form
+      class="ratio chords"
+      style:left="{inPage({ x: innerWidth / 2, y: 0 }).x}px"
+      style:top="{inPage(subCenter).y}px"
+      data-testid="chords-form"
+      onsubmit={submitChords}
+    >
+      <p class="title">Accords au-dessus de {durations?.chords?.staff ?? 'la portée'}</p>
+      <div class="rows">
+        {#each chordFields as row, r (row[0]?.measure ?? r)}
+          <div class="row">
+            <span class="measure">m. {row[0]?.measure}</span>
+            {#each row as field, f (field.beat)}
+              <input
+                bind:this={
+                  () => (r === 0 && f === 0 ? firstField : undefined),
+                  (element) => {
+                    if (r === 0 && f === 0) firstField = element
+                  }
+                }
+                bind:value={field.text}
+                class:invalid={!!chordErrors[r]?.[f]}
+                type="text"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="temps {field.beat}"
+                aria-label="Mesure {field.measure}, temps {field.beat}"
+                title={chordErrors[r]?.[f] ?? `Mesure ${field.measure}, temps ${field.beat}`}
+              />
+            {/each}
+          </div>
+        {/each}
+      </div>
+      <p class="hint">
+        {chordError ?? 'Un accord par temps, ou rien : A7, C-, Cm, B♭maj7, F♯ø, G7/B, sib7…'}
+      </p>
+      <div class="actions">
+        <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
+        <button type="submit" class="plain ok" disabled={!chordsOk || busy}>OK</button>
+      </div>
+    </form>
+  {:else if level !== 'root' && parent && form}
     <form
       class="ratio"
       style:left="{inPage(subCenter).x}px"
@@ -498,6 +580,65 @@
     border: 1px solid #8fb3ff;
     background: rgb(255 255 255 / 0.95);
     color: #111;
+  }
+
+  /* The chord symbols, a row per measure and a field per beat. */
+  .chords {
+    box-sizing: border-box;
+    width: min(26em, calc(100vw - 16px));
+  }
+
+  .title {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(50vh, 22em);
+    overflow-y: auto;
+    width: 100%;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .measure {
+    min-width: 2.6em;
+    font-size: 0.8rem;
+    color: #cfd6e4;
+  }
+
+  .row input {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    font-size: 1rem;
+    padding: 6px 4px;
+    text-align: center;
+    border-radius: 8px;
+    border: 1px solid #8fb3ff;
+    background: rgb(255 255 255 / 0.95);
+    color: #111;
+  }
+
+  .row input::placeholder {
+    color: #9aa3b5;
+    font-size: 0.8rem;
+  }
+
+  .chords .hint {
+    max-width: 22em;
+  }
+
+  .row input.invalid {
+    border: 2px solid #ff7a66;
   }
 
   .hint {

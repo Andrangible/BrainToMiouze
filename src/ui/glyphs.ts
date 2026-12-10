@@ -37,6 +37,12 @@ export type GlyphName =
   | 'split'
   | 'merge'
   | 'hide-rest'
+  | 'chords'
+  | 'chords-detect'
+  | 'chords-write'
+  | 'chords-erase'
+  | `chords-grid-${'measure' | 'half' | 'beat'}`
+  | `chords-style-${'standard' | 'jazz'}`
 
 /** A filled note head, its center at (x, y). */
 const head = (x: number, y: number) =>
@@ -183,6 +189,36 @@ Object.assign(OTHERS, {
     `<g opacity="0.5">${RESTS.quarter}</g>` +
     `<path d="M5 20L19 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
   merge: smaller(twoVoices(2.6) + rightArrow(9.3, 11.5) + chord(19.3)),
+})
+
+/** A chord symbol written above a line of the staff (fixed texts of this module only). */
+const symbol = (text: string, y = 12, size = 10) =>
+  `<text x="12" y="${y}" font-size="${size}" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">${text}</text>`
+const staffLine = `<rect x="2" y="17" width="20" height="1.4"/><rect x="2" y="21" width="20" height="1.4"/>`
+/** A measure, divided into equal parts by dotted lines. */
+const measureBox = (parts: number) =>
+  `<rect x="2.5" y="7" width="19" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/>` +
+  Array.from({ length: parts - 1 }, (_, i) => {
+    const x = 2.5 + (19 * (i + 1)) / parts
+    return `<path d="M${x} 7.5v9" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.4"/>`
+  }).join('')
+
+Object.assign(OTHERS, {
+  // "C7" above the staff.
+  chords: symbol('C7') + staffLine,
+  // Found from the notes: "C?" over the notes.
+  'chords-detect': symbol('C?', 10.5) + head(8, 18.5) + head(16, 16.5),
+  // Written by hand: "C7" and a pen.
+  'chords-write':
+    symbol('C7', 11, 9) +
+    `<path d="M5 21.5l1-3.4 9.5-9.5 2.4 2.4-9.5 9.5z" transform="translate(4 -1)" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
+  'chords-erase':
+    symbol('C7') + staffLine + `<path d="M4 20L20 4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`,
+  'chords-grid-measure': measureBox(1),
+  'chords-grid-half': measureBox(2),
+  'chords-grid-beat': measureBox(4),
+  'chords-style-standard': symbol('Cm', 15.5, 11),
+  'chords-style-jazz': symbol('C−', 15.5, 11),
 })
 
 /** The SVG of a symbol (fixed markup of this module, never user text). */

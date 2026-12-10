@@ -3,6 +3,8 @@
  * notation as the tools (scientific pitch, C4 = middle C), not ABC letters, to avoid conversions.
  */
 import { onsets } from './measure'
+import { chordText } from './model/chord'
+import { beatText } from './ops/chordSymbols'
 import { measureLength } from './model/duration'
 import { equals, type Fraction } from './model/fraction'
 import { getInstrument, staffLayout } from './model/instruments'
@@ -31,6 +33,10 @@ export const VIEW_LEGEND =
 
 /** Added to the legend when the score has hidden rests. */
 export const HIDDEN_LEGEND = '"x" is a hidden rest (not printed), "X" a hidden whole-measure rest.'
+
+/** Added to the legend when the score has chord symbols. */
+export const CHORDS_LEGEND =
+  '"{A7@1 C-@3}" at the start of a measure: chord symbols printed above the staff, each with its beat; their roots are spelled in full (no key signature).'
 
 /** Added to the legend when a staff has several voices somewhere. */
 export const VOICES_LEGEND = '" & " separates the voices of a measure: voice 1 (stems up), then voice 2 (stems down)…'
@@ -121,7 +127,11 @@ function measureText(score: Score, staff: Staff, index: number, withIds: boolean
     voiceText(score, staff, index, events, withIds, (offset) => owner(offset) === voice),
   )
   const end = marksAt(score, staff, index, measureLength(score.measures[index].time))
-  return texts.join(' & ') + (end ? ` ${end}` : '')
+  const chords = staff.measures[index].chords
+  const symbols = chords
+    ? `{${chords.map((chord) => `${chordText(chord)}@${beatText(score, index, chord.offset)}`).join(' ')}} `
+    : ''
+  return symbols + texts.join(' & ') + (end ? ` ${end}` : '')
 }
 
 /** 1-based number of the last measure with notes on this staff, or 0. */
@@ -188,7 +198,15 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
   const hidden = score.staves.some((staff) =>
     staff.measures.some((measure) => measureEvents(measure).some((event) => event.kind === 'rest' && event.hidden)),
   )
-  lines.push([VIEW_LEGEND, ...(voices ? [VOICES_LEGEND] : []), ...(hidden ? [HIDDEN_LEGEND] : [])].join(' '))
+  const chords = score.staves.some((staff) => staff.measures.some((measure) => measure.chords))
+  lines.push(
+    [
+      VIEW_LEGEND,
+      ...(voices ? [VOICES_LEGEND] : []),
+      ...(hidden ? [HIDDEN_LEGEND] : []),
+      ...(chords ? [CHORDS_LEGEND] : []),
+    ].join(' '),
+  )
   if (from > 1 || to < total) lines.push(`Showing measures ${from}–${to} of ${total}.`)
   for (const staff of score.staves) {
     const measures = staff.measures

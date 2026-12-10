@@ -4,11 +4,12 @@
  */
 import { onsets } from '../measure'
 import { beamCount, beatLength, eventLength, measureLength } from '../model/duration'
-import { add, compare, div, equals, type Fraction, frac, lcm, mul, ZERO } from '../model/fraction'
+import { add, compare, div, equals, type Fraction, frac, lcm, mul, sub, ZERO } from '../model/fraction'
 import { getInstrument } from '../model/instruments'
 import { diatonicStepAbove, keyAlter, samePitch, transposeOctaves } from '../model/pitch'
 import type {
   Articulation,
+  ChordSymbol,
   Clef,
   Event,
   Id,
@@ -29,6 +30,11 @@ export interface MusicXmlOptions {
   encodingDate?: string
   /** Writes hidden rests as visible ones (the app shows them pale, so that they can be picked again). */
   showHidden?: boolean
+  /**
+   * Leaves out the `<degree>` of chord symbols: Verovio prints them after the kind's text, which says them
+   * already ("7(♭9)(♭9)"). For the display only: MuseScore reads them to play the chord.
+   */
+  noDegrees?: boolean
 }
 
 const CLEFS: Record<Clef, { sign: string; line: number }> = {
@@ -81,6 +87,7 @@ interface StaffContext {
   wedges: Map<number, { offset: Fraction; mark: SpanMark; kind: 'crescendo' | 'diminuendo' }[]>
   /** Hidden rests are written visible (see MusicXmlOptions). */
   showHidden?: boolean
+  noDegrees?: boolean
 }
 
 /**
@@ -232,6 +239,8 @@ export function computeDivisions(score: Score): number {
           event.kind === 'rest' && event.fullMeasure ? measureLength(score.measures[index].time) : eventLength(event)
         divisions = lcm(divisions, mul(length, frac(4)).d)
       }
+      // A chord symbol may sit between two attacks: its offset must be a whole number of divisions.
+      for (const chord of measure.chords ?? []) divisions = lcm(divisions, mul(chord.offset, frac(4)).d)
     }
   }
   return divisions
@@ -346,6 +355,31 @@ function writeWedge(xml: XmlWriter, kind: 'crescendo' | 'diminuendo', mark: Span
   })
   xml.close()
   if (staffNumber) xml.leaf('staff', staffNumber)
+  xml.close()
+}
+
+function writeHarmony(xml: XmlWriter, chord: ChordSymbol, offset: number | undefined, ctx: StaffContext): void {
+  xml.open('harmony', { id: chord.id })
+  xml.open('root').leaf('root-step', chord.root.step)
+  if (chord.root.alter !== 0) xml.leaf('root-alter', chord.root.alter)
+  xml.close()
+  xml.leaf('kind', chord.kind, { text: chord.text })
+  if (chord.bass) {
+    xml.open('bass').leaf('bass-step', chord.bass.step)
+    if (chord.bass.alter !== 0) xml.leaf('bass-alter', chord.bass.alter)
+    xml.close()
+  }
+  // The text says it all already: the degrees are there for the meaning (MuseScore's playback), not printed.
+  for (const degree of ctx.noDegrees ? [] : (chord.degrees ?? [])) {
+    xml
+      .open('degree', { 'print-object': 'no' })
+      .leaf('degree-value', degree.value)
+      .leaf('degree-alter', degree.alter)
+      .leaf('degree-type', degree.type)
+      .close()
+  }
+  if (offset !== undefined) xml.leaf('offset', offset)
+  if (ctx.staffNumber) xml.leaf('staff', ctx.staffNumber)
   xml.close()
 }
 
@@ -570,11 +604,27 @@ function writeStaffMeasure(
     return owner === -1 ? 0 : owner
   }
   const accidentals = planAccidentals(ctx, measure, info.key.fifths)
+  // Chord symbols: before the event that starts at their position, else before the event of voice 1
+  // that sounds there, with an <offset>.
+  const harmonies = new Map<string, { chord: ChordSymbol; delta: Fraction }[]>()
+  for (const chord of measure.chords ?? []) {
+    let voice = ownerOf(chord.offset)
+    let i = voiceStarts[voice].findIndex((start) => equals(start, chord.offset))
+    if (i === -1) {
+      voice = 0
+      i = voiceStarts[0].findLastIndex((start) => compare(start, chord.offset) <= 0)
+    }
+    const key = `${voice}:${i}`
+    harmonies.set(key, [...(harmonies.get(key) ?? []), { chord, delta: sub(chord.offset, voiceStarts[voice][i]) }])
+  }
   voices.forEach((events, voice) => {
     if (voice > 0) xml.open('backup').leaf('duration', toDivisions(length)).close()
     const beams = computeBeams(events, info)
     const starts = voiceStarts[voice]
     events.forEach((event, i) => {
+      for (const { chord, delta } of harmonies.get(`${voice}:${i}`) ?? []) {
+        writeHarmony(xml, chord, delta.n === 0 ? undefined : toDivisions(delta), ctx)
+      }
       if (ownerOf(starts[i]) === voice) writeDirectionsAt(starts[i])
       const previous = events[i - 1]
       const next = events[i + 1]
@@ -684,6 +734,7 @@ export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string 
     const contexts = staves.map((staff, index) => ({
       ...buildStaffContext(score, staff, index, staves.length),
       showHidden: options.showHidden,
+      noDegrees: options.noDegrees,
     }))
     xml.open('part', { id: staves[0].part?.id ?? staves[0].id })
     score.measures.forEach((_, index) => writeMeasure(xml, score, contexts, index, divisions))

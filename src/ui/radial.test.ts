@@ -151,3 +151,31 @@ describe('radial menu', () => {
     expect(shortcutAction({ key: 'v', ctrlKey: true, metaKey: false, altKey: false })).toBeUndefined()
   })
 })
+
+describe('radial menu: chord symbols', () => {
+  const keys = (items: { key: string }[]) => items.map((item) => item.key)
+
+  it('finds chords by the grid kept, writes them in a form, and erases them when there are some', () => {
+    const info = { staff: 'Flûte', rows: [], any: false, byNotes: false }
+    const items = radialItems('chords', DEFAULT_PREFS, { rests: false, chords: info })
+    expect(keys(items)).toEqual(['chords-detect', 'chords-grid', 'chords-style', 'chords-form'])
+    expect(items[0].action).toEqual({ kind: 'chords-detect', grid: 'measure', style: 'standard' })
+    const half = items[1].toggle!
+    expect(half.chordGrid).toBe('half')
+    const jazz = radialItems('chords', half)[2].toggle!
+    expect(radialItems('chords', jazz)[0].action).toEqual({ kind: 'chords-detect', grid: 'half', style: 'jazz' })
+    expect(items[3].form).toBe('chords')
+    // Notes selected: one chord over them, no grid; symbols already there: they can be erased.
+    const notes = radialItems('chords', DEFAULT_PREFS, { rests: false, chords: { ...info, any: true, byNotes: true } })
+    expect(keys(notes)).toEqual(['chords-detect', 'chords-style', 'chords-form', 'chords-clear'])
+    expect(radialItems('root', DEFAULT_PREFS).some((item) => item.open === 'chords')).toBe(true)
+  })
+
+  it('keeps the grid and the style, and ignores what it does not know', () => {
+    expect(loadRadialPrefs(storage({ chordGrid: 'beat', chordStyle: 'jazz' }))).toMatchObject({
+      chordGrid: 'beat',
+      chordStyle: 'jazz',
+    })
+    expect(loadRadialPrefs(storage({ chordGrid: 'bar', chordStyle: 'pop' }))).toEqual(DEFAULT_PREFS)
+  })
+})

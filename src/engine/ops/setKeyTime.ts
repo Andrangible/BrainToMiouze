@@ -7,6 +7,7 @@ import type { Event, KeySignature, Score, TimeSignature } from '../model/types'
 import { measureVoices, setVoiceEvents, trimVoices } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { measureIndex } from './position'
+import { dropChordsPast } from './chordSymbols'
 import { fullMeasureRest } from './timeline'
 
 export interface SetKeyTimeParams {
@@ -87,6 +88,7 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
           setVoiceEvents(measure, voice, refit(score, events, measureLength(time), where))
         })
         trimVoices(measure)
+        dropChordsPast(staff, i, measureLength(time))
       }
       score.measures[i].time = { ...time }
     }

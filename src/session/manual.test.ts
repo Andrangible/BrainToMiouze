@@ -393,3 +393,55 @@ describe('manual commands', () => {
     })
   })
 })
+
+describe('chord symbols from the menu', () => {
+  it('names the chords of the whole score, writes those of the form, erases them, each an undo step', () => {
+    let state = start()
+    const range: UISelection = { kind: 'range', staffId: state.score.staves[0].id, from: 1, to: 1 }
+    const info = selectionDurationInfo(state.score, range).chords!
+    expect(info).toMatchObject({ staff: 'Flûte', any: false, byNotes: false })
+    expect(info.rows).toEqual([{ measure: 1, slots: ['1', '2', '3', '4'].map((beat) => ({ beat, text: '' })) }])
+
+    // Flute G F Eb D over a cello C: C minor, written the jazz way.
+    state = runManualCommand(state, { kind: 'chords-detect', grid: 'measure', style: 'jazz' }, range).state
+    expect(state.entries.at(-1)).toMatchObject({ command: 'Trouver les accords par mesure', status: 'done' })
+    expect(state.entries.at(-1)!.summary).toMatch(/^Accords trouvés de toutes les portées : C-/)
+    expect(state.score.staves[0].measures[0].chords?.map((chord) => chord.text)).toEqual(['-'])
+
+    state = runManualCommand(
+      state,
+      {
+        kind: 'chords-set',
+        chords: [
+          { measure: 1, beat: 1, symbol: 'A7' },
+          { measure: 1, beat: 3, symbol: 'C-' },
+        ],
+      },
+      range,
+    ).state
+    expect(state.entries.at(-1)!.summary).toBe('Accords : A7 (m. 1), C- (m. 1, temps 3) (Flûte)')
+    expect(selectionDurationInfo(state.score, range).chords!.rows[0].slots.map((slot) => slot.text)).toEqual([
+      'A7',
+      '',
+      'C-',
+      '',
+    ])
+
+    state = runManualCommand(state, { kind: 'chords-clear' }, range).state
+    expect(state.score.staves[0].measures[0].chords).toBeUndefined()
+    state = undo(state)
+    expect(state.score.staves[0].measures[0].chords).toHaveLength(2)
+  })
+
+  it('names the chord of the selected notes, above the top staff, and explains what it cannot read', () => {
+    let state = start()
+    const cello = headIds(state.score, 1)
+    const notes: UISelection = { kind: 'notes', ids: [cello[0], ...headIds(state.score, 0).slice(0, 2)] }
+    expect(selectionDurationInfo(state.score, notes).chords).toMatchObject({ staff: 'Flûte', byNotes: true })
+    state = runManualCommand(state, { kind: 'chords-detect', grid: 'beat', style: 'standard' }, notes).state
+    expect(state.entries.at(-1)!.summary).toMatch(/^Accords trouvés des notes choisies : Csus4 \(m\. 1\)$/)
+    const failed = runManualCommand(state, { kind: 'chords-set', chords: [{ measure: 1, symbol: 'Hm' }] }, notes)
+    expect(failed.state.entries.at(-1)).toMatchObject({ status: 'failed' })
+    expect(failed.state.entries.at(-1)!.summary).toMatch(/commence par une note/)
+  })
+})

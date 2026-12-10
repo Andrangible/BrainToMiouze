@@ -12,11 +12,14 @@ import { dottedLength, eventLength, measureLength, NOTE_VALUES } from '../model/
 import { add, compare, equals, type Fraction, frac, mul, sub, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import { getInstrument, type InstrumentKey } from '../model/instruments'
+import { CHORD_KINDS, kindText, type ChordData } from '../model/chord'
 import { diatonicStepAbove, midiNumber } from '../model/pitch'
 import { MAX_VOICES, trimVoices } from '../voices'
 import type {
   Anchor,
   Articulation,
+  ChordDegree,
+  ChordKind,
   Clef,
   DynamicMark,
   Event,
@@ -122,6 +125,8 @@ interface RawEvent {
 
 interface RawDirection {
   onset: Fraction
+  /** A chord symbol (`<harmony>`), placed at its exact position rather than on an attack. */
+  chord?: ChordData
   dynamic?: DynamicMark
   wedge?: { type: 'crescendo' | 'diminuendo' | 'stop'; number: number }
 }
@@ -483,6 +488,20 @@ function readPart(
           }
           break
         }
+        case 'harmony': {
+          const offset = int(text(node, 'offset'))
+          const onset = offset ? add(position, frac(offset, 4 * divisions)) : position
+          const chord = readHarmony(node)
+          // Chord symbols sit above the top staff of a part.
+          if (chord) staffMeasure(1).directions.push({ onset: compare(onset, ZERO) < 0 ? ZERO : onset, chord })
+          else
+            warnings.add(
+              'harmony',
+              W.unsupportedNotation('Accord en chiffres romains ou de type inconnu'),
+              measureNumber,
+            )
+          break
+        }
         case 'barline': {
           if (child(node, 'repeat') || child(node, 'ending')) warnings.add('repeats', W.repeats(), measureNumber)
           break
@@ -495,6 +514,41 @@ function readPart(
   })
   part.clefs.length = Math.max(part.clefs.length, part.staffCount)
   return part
+}
+
+/** A chord symbol of the file; undefined for what the model has no place for (Roman numerals, unknown kinds). */
+function readHarmony(node: XmlNode): ChordData | undefined {
+  const root = child(node, 'root')
+  const kindNode = child(node, 'kind')
+  const step = text(root, 'root-step')
+  const kind = text(kindNode) as ChordKind | undefined
+  if (!root || !kindNode || !step || !/^[A-G]$/.test(step) || !kind || !CHORD_KINDS.includes(kind)) return undefined
+  const degrees: ChordDegree[] = children(node, 'degree').flatMap((degree) => {
+    const value = int(text(degree, 'degree-value'))
+    const type = text(degree, 'degree-type')
+    if (value === undefined || (type !== 'add' && type !== 'alter' && type !== 'subtract')) return []
+    return [{ value, alter: int(text(degree, 'degree-alter')) ?? 0, type }]
+  })
+  // Without a text of its own, the kind is written as usual, the degrees after it: "7(♭9)".
+  const written = kindNode.getAttribute?.('text')
+  const degreeText = degrees
+    .map(
+      (d) =>
+        `${d.type === 'subtract' ? 'no' : d.type === 'add' ? 'add' : ''}${d.alter < 0 ? '♭' : d.alter > 0 ? '♯' : ''}${d.value}`,
+    )
+    .join(',')
+  const chord: ChordData = {
+    root: { step: step as Step, alter: int(text(root, 'root-alter')) ?? 0 },
+    kind,
+    text: written ?? kindText(kind) + (degreeText ? `(${degreeText})` : ''),
+  }
+  if (degrees.length > 0) chord.degrees = degrees
+  const bass = child(node, 'bass')
+  const bassStep = text(bass, 'bass-step')
+  if (bassStep && /^[A-G]$/.test(bassStep)) {
+    chord.bass = { step: bassStep as Step, alter: int(text(bass, 'bass-alter')) ?? 0 }
+  }
+  return chord
 }
 
 function readPitch(
@@ -1087,6 +1141,20 @@ function buildStaff(
   rawMeasures.forEach((raw, index) => {
     const capacity = measureLength(score.measures[index].time)
     for (const direction of raw.directions) {
+      if (direction.chord) {
+        // Anywhere in the measure: the place in the file, carried along with the attack before it.
+        const points = laidMeasures[index].points
+        let point = points[0] ?? { d: ZERO, t: ZERO }
+        for (const candidate of points) if (compare(candidate.d, direction.onset) <= 0) point = candidate
+        const offset = add(point.t, sub(direction.onset, point.d))
+        if (compare(offset, capacity) >= 0 || compare(offset, ZERO) < 0) continue
+        const measure = staff.measures[index]
+        const chord = { id: newId(score, 'h'), offset, ...direction.chord }
+        measure.chords = [...(measure.chords ?? []).filter((other) => !equals(other.offset, offset)), chord].sort(
+          (a, b) => compare(a.offset, b.offset),
+        )
+        continue
+      }
       const { offset, exact } = snap(laidMeasures[index].points, direction.onset, capacity)
       if (!exact) warnings.add(`snapped-${staff.id}`, W.dynamicSnapped(label), index + 1)
       if (direction.dynamic) {

@@ -3,7 +3,8 @@
  * JSON, to save it outside the browser and open it again elsewhere. Unlike MusicXML, nothing is lost.
  */
 import { z } from 'zod'
-import type { Score } from '../engine/model/types'
+import { CHORD_KINDS } from '../engine/model/chord'
+import type { ChordKind, Score } from '../engine/model/types'
 import { validateScore } from '../engine/validate'
 import type { SessionState } from '../session/session'
 
@@ -12,8 +13,9 @@ export const PROJECT_FORMAT = 'braintomiouze-project'
  * 2: history entries of kind « manual » (menu commands), which version 1 apps cannot read.
  * 3: several voices per staff (`extraVoices`), which version 2 apps would drop without a word.
  * 4: MIDI captures (`midi`, `velocity`), which version 3 apps would take for microphone recordings.
+ * 5: chord symbols (`chords` of a staff measure), which version 4 apps would neither show nor export.
  */
-export const PROJECT_VERSION = 4
+export const PROJECT_VERSION = 5
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'
@@ -39,6 +41,7 @@ const pitch = z.looseObject({
   octave: z.number().int(),
 })
 const noteValue = z.enum(['whole', 'half', 'quarter', 'eighth', '16th', '32nd'])
+const pitchClass = z.looseObject({ step: z.enum(['C', 'D', 'E', 'F', 'G', 'A', 'B']), alter: z.number().int() })
 const tuplet = z.looseObject({ id, actual: z.number().int().positive(), normal: z.number().int().positive() })
 const ornament = z.discriminatedUnion('type', [
   z.looseObject({ type: z.literal('trill'), auxiliary: pitch.optional(), lineEnd: id.optional() }),
@@ -120,6 +123,27 @@ const scoreSchema = z.looseObject({
               offset: fraction,
             }),
           ),
+          chords: z
+            .array(
+              z.looseObject({
+                id,
+                offset: fraction,
+                root: pitchClass,
+                kind: z.enum(CHORD_KINDS as [ChordKind, ...ChordKind[]]),
+                text: z.string(),
+                degrees: z
+                  .array(
+                    z.looseObject({
+                      value: z.number().int(),
+                      alter: z.number().int(),
+                      type: z.enum(['add', 'alter', 'subtract']),
+                    }),
+                  )
+                  .optional(),
+                bass: pitchClass.optional(),
+              }),
+            )
+            .optional(),
         }),
       ),
       part: z.looseObject({ id, index: z.number().int().nonnegative(), name: z.string() }).optional(),
@@ -220,8 +244,9 @@ function migrateProject(raw: Record<string, unknown>): Record<string, unknown> {
       `Ce projet vient d’une version plus récente de BrainToMiouze (format ${raw.version}) : mettez l’application à jour.`,
     )
   }
-  // 1 → 2: only a new kind of history entry; 2 → 3 and 3 → 4: only new optional fields. Older files read as they are.
-  if (raw.version === 1 || raw.version === 2 || raw.version === 3) return { ...raw, version: PROJECT_VERSION }
+  // 1 → 2: only a new kind of history entry; then only new optional fields. Older files read as they are.
+  if (raw.version === 1 || raw.version === 2 || raw.version === 3 || raw.version === 4)
+    return { ...raw, version: PROJECT_VERSION }
   return raw
 }
 

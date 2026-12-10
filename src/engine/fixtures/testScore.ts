@@ -4,7 +4,8 @@
  * and an auxiliary accidental, mordent, tremolo, chord, articulations, dynamics, hairpin, rests
  * added to complete measures, accidentals outside the key, alto clef, and a piano: two braced staves
  * with chords, a tie and directions on each hand (corpus commands 17 to 19), and a second voice in the
- * right hand (milestone 6): a hidden rest, a tie across the barline and accidentals shared by the voices.
+ * right hand (milestone 6): a hidden rest, a tie across the barline and accidentals shared by the voices; chord
+ * symbols above the piano.
  */
 import {
   addDynamic,
@@ -20,6 +21,7 @@ import {
   writeMeasure,
 } from '../build'
 import { frac, ZERO } from '../model/fraction'
+import { setChordSymbols } from '../ops/chordSymbols'
 import type { Score, Staff } from '../model/types'
 
 /** Four triplets of eighths on the given arpeggio, one slur per triplet. */
@@ -131,6 +133,22 @@ export function buildTestScore(): Score {
     },
   )
   writeMeasure(score, right, 4, [note('F4', 'half'), note('Eb4', 'half')], { voice: 2 })
+
+  // Chord symbols above the piano: on attacks, between two attacks (Gsus4 on beat 4 of measure 3), with a
+  // bass (G7/B) and in the jazz way (C-).
+  setChordSymbols(score, {
+    staff: right.id,
+    measures: { from: 1, to: 4 },
+    chords: [
+      { measure: 1, symbol: 'Cm' },
+      { measure: 2, symbol: 'Ab' },
+      { measure: 2, beat: 3, symbol: 'G7' },
+      { measure: 3, symbol: 'Cm' },
+      { measure: 3, beat: 4, symbol: 'Gsus4' },
+      { measure: 4, symbol: 'G7/B' },
+      { measure: 4, beat: 3, symbol: 'C-' },
+    ],
+  })
 
   return score
 }

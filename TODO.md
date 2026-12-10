@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- **Accords chiffrés** : sélectionner des mesures, second toucher → Accords ; « Trouver » par mesure, demi-mesure et temps, style Cm ou C- ; la fiche temps par temps (« A7 », « C-7 », « sol7/si ») ; dicter « mesure 2 temps 1 A7 temps 3 do mineur » ; ouvrir l'export dans MuseScore (accords placés au milieu d'une note).
 - **J5 avec un vrai micro, au téléphone** (ce qui reste avant de valider le jalon) :
   - refaire la prise de piano qui donnait des notes graves en fin de prise : l'historique doit montrer les bonnes notes et « · N sons écartés comme bruit » ;
   - le relais : dicter « transcris ceci », attendre « À vous : jouez », jouer, marquer une courte pause, dire « à la main gauche mesure 18 » ;
@@ -96,7 +97,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Pédale de piano ; notes qui passent d'une main à l'autre.
 - Instruments transpositeurs autres qu'à l'octave (clarinette, cor…), aussi à l'import.
 - **Centre tonal d'une section** : marquer une plage de mesures avec sa tonalité réelle (« mi♭ majeur, mesures 9 à 16 »), distincte de l'armure (modulation passagère, mode, musique sans armure). Le moteur s'en sert pour écrire les altérations (sol♯ ou la♭ selon la tonalité : `pitchInKey`, `spellMidi` des captures, transposition), pour les commandes diatoniques et pour la vue du modèle. Plus tard, le moteur pourrait les suggérer en analysant les notes (profils de tonalité de Krumhansl-Schmuckler ou d'Aarden, sur des fenêtres de quelques mesures).
-- **Accords nommés au-dessus des portées** : à ajouter (outil de l'agent, menu, dictée) et à suggérer à partir des notes (Tonal : `Chord.detect`). Lire plusieurs écritures : « do m7 », « do-7 », « Cm7 », « C-7 », « Cmaj7 », « CΔ7 », « C7/E », « C° », « Cø »… (racines françaises converties avant Tonal) ; afficher dans le format choisi dans les réglages (anglo-saxon ou français). Export et import MusicXML `<harmony>` (racine, type, basse), rendu par Verovio, joué par l'écoute en option ; suivre le skill `add-notation`.
+- **Accords chiffrés, suite** : affichage en noms français (« do m7 ») au choix dans les réglages ; jouer les accords à l'écoute (en option) ; reconnaître les neuvièmes, sixtes et accords altérés ; cliquer un accord pour le modifier (Verovio ne garde pas leurs ids).
 
 ## Écoute
 
