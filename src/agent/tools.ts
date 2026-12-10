@@ -345,7 +345,8 @@ const chordSymbolsInput = z.strictObject({
           .string()
           .describe(
             'Chord symbol with the root spelled in full, the key signature does not apply ("Eb7", never "E7" for mi bémol 7): ' +
-              '"A7", "C-" or "Cm" (as the user says it), "Bbmaj7", "F#ø", "Gsus4", "G7/B"',
+              '"A7", "C-" or "Cm" (as the user says it), "Bbmaj7" or "Bb^7", "F#ø" or "F#h7", "Co7", "Gsus4", "G7sus", ' +
+              '"C6", "C69", "C9", "C7b9", "C7#11", "C13", "G7alt", "C+", "A7/E" (bass after "/"). iReal Pro suffixes are read as written',
           ),
       }),
     )

@@ -400,12 +400,25 @@ describe('chord symbols from the menu', () => {
     const range: UISelection = { kind: 'range', staffId: state.score.staves[0].id, from: 1, to: 1 }
     const info = selectionDurationInfo(state.score, range).chords!
     expect(info).toMatchObject({ staff: 'Flûte', any: false, byNotes: false })
-    expect(info.rows).toEqual([{ measure: 1, slots: ['1', '2', '3', '4'].map((beat) => ({ beat, text: '' })) }])
+    expect(info.rows[0].measure).toBe(1)
+    expect(info.rows[0].slots.map((slot) => [slot.beat, slot.text])).toEqual([
+      ['1', ''],
+      ['2', ''],
+      ['3', ''],
+      ['4', ''],
+    ])
+    // Each beat suggests the chords its notes make: G over C, then F over C; nothing for a lone note.
+    expect(info.rows[0].slots[0].suggestions.standard).toEqual(['C5', 'C', 'Cm', 'Gsus4/C'])
+    expect(info.rows[0].slots[1].suggestions.jazz[0]).toBe('Csus')
+    expect(info.rows[0].slots[2].suggestions.standard).toEqual([])
 
     // Flute G F Eb D over a cello C: C minor, written the jazz way.
     state = runManualCommand(state, { kind: 'chords-detect', grid: 'measure', style: 'jazz' }, range).state
     expect(state.entries.at(-1)).toMatchObject({ command: 'Trouver les accords par mesure', status: 'done' })
-    expect(state.entries.at(-1)!.summary).toMatch(/^Accords trouvés de toutes les portées : C-/)
+    // The other readings are offered: the D and the F could make a C-(add9), a G7sus over C or a C-9.
+    expect(state.entries.at(-1)!.summary).toBe(
+      'Accords trouvés de toutes les portées : C- (m. 1, ou C-(add9), ou G7sus/C, ou C-9)',
+    )
     expect(state.score.staves[0].measures[0].chords?.map((chord) => chord.text)).toEqual(['-'])
 
     state = runManualCommand(
@@ -420,12 +433,10 @@ describe('chord symbols from the menu', () => {
       range,
     ).state
     expect(state.entries.at(-1)!.summary).toBe('Accords : A7 (m. 1), C- (m. 1, temps 3) (Flûte)')
-    expect(selectionDurationInfo(state.score, range).chords!.rows[0].slots.map((slot) => slot.text)).toEqual([
-      'A7',
-      '',
-      'C-',
-      '',
-    ])
+    // A symbol's suggestions cover the notes up to the next symbol.
+    const slots = selectionDurationInfo(state.score, range).chords!.rows[0].slots
+    expect(slots[0].suggestions.standard).toEqual(['Csus4'])
+    expect(slots.map((slot) => slot.text)).toEqual(['A7', '', 'C-', ''])
 
     state = runManualCommand(state, { kind: 'chords-clear' }, range).state
     expect(state.score.staves[0].measures[0].chords).toBeUndefined()

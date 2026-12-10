@@ -486,24 +486,31 @@ test.describe('chord symbols from the radial menu', () => {
     await item(page, 'chords-form').click()
     const form = page.getByTestId('chords-form')
     await expect(form).toContainText('Accords au-dessus de Flûte')
+    // The chords the notes of the first beat make are offered; a tap writes one in the field.
+    const suggestions = form.getByTestId('chord-suggestions')
+    await expect(suggestions).toContainText('m. 1, temps 1')
+    await suggestions.getByRole('button', { name: 'Cm', exact: true }).click()
+    await expect(form.getByLabel('Mesure 1, temps 1')).toHaveValue('Cm')
+    await expect(suggestions.getByRole('button', { name: 'Cm', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await form.getByLabel('Mesure 1, temps 1').fill('A7')
     await form.getByLabel('Mesure 1, temps 3').fill('Hm')
     await expect(form.getByRole('button', { name: 'OK' })).toBeDisabled()
     await expect(form).toContainText('commence par une note')
-    await form.getByLabel('Mesure 1, temps 3').fill('C-')
+    // iReal Pro's way of writing: shown as printed.
+    await form.getByLabel('Mesure 1, temps 3').fill('C-^7')
     await form.getByRole('button', { name: 'OK' }).click()
     await expect(items(page).last()).toContainText('Écrire les accords')
-    await expect(items(page).last()).toContainText('A7 (m. 1), C- (m. 1, temps 3)')
+    await expect(items(page).last()).toContainText('A7 (m. 1), C-Δ7 (m. 1, temps 3)')
     // Above the flute, the first staff: the first symbols of the score.
     await expect
       .poll(async () => (await harms(page).allTextContents()).slice(0, 2).map((text) => text.replace(/\s+/g, '')))
-      .toEqual(['A7', 'C-'])
+      .toEqual(['A7', 'C-Δ7'])
 
     // Found from the notes of the whole score: C minor (the strings' arpeggios, the piano's chords).
     await expect(item(page, 'chords-clear')).toBeVisible()
     await item(page, 'chords-detect').click()
     await expect(items(page).last()).toContainText('Trouver les accords par mesure')
-    await expect(items(page).last()).toContainText('Accords trouvés de toutes les portées : Cm (m. 1)')
+    await expect(items(page).last()).toContainText('Accords trouvés de toutes les portées : Cm (m. 1')
     await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
 
     await item(page, 'chords-clear').click()

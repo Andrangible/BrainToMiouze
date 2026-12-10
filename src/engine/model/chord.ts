@@ -1,5 +1,5 @@
 /**
- * Chord symbols ("A7", "C-", "B♭maj7/D"): reading what the user writes, the notes a symbol means, and
+ * Chord symbols ("A7", "C-", "B♭maj7/D", and iReal Pro's "C^7", "Ch7", "Co7", "C7alt"…): reading what the user writes, the notes a symbol means, and
  * the text printed for a chord the engine names itself. The model keeps the kind (MusicXML `<kind>`),
  * the degrees and the text as written, so that "C-" stays "C-" and still means C minor.
  */
@@ -90,6 +90,15 @@ const JAZZ_TEXT: Partial<Record<ChordKind, string>> = {
 export function kindText(kind: ChordKind, style: ChordStyle = 'standard'): string {
   return (style === 'jazz' ? JAZZ_TEXT[kind] : undefined) ?? STANDARD_TEXT[kind]
 }
+
+const ADD9: ChordDegree = { value: 9, alter: 0, type: 'add' }
+const B7: ChordDegree = { value: 7, alter: -1, type: 'add' }
+const ALT: ChordDegree[] = [
+  { value: 9, alter: -1, type: 'add' },
+  { value: 9, alter: 1, type: 'add' },
+  { value: 11, alter: 1, type: 'add' },
+  { value: 13, alter: -1, type: 'add' },
+]
 
 /** Suffixes as people write them, with the kind and degrees they mean. Matched longest first. */
 const SUFFIXES: [string, ChordKind, ChordDegree[]?][] = [
@@ -188,6 +197,42 @@ const SUFFIXES: [string, ChordKind, ChordDegree[]?][] = [
   ['5', 'power'],
   ['mineur', 'minor'],
   ['majeur', 'major'],
+  ['9/6', 'major-sixth', [ADD9]],
+  ['m6/9', 'minor-sixth', [ADD9]],
+  ['m69', 'minor-sixth', [ADD9]],
+  ['-6/9', 'minor-sixth', [ADD9]],
+  ['-69', 'minor-sixth', [ADD9]],
+  ['2', 'major', [{ value: 2, alter: 0, type: 'add' }]],
+  ['sus9', 'suspended-fourth', [B7, ADD9]],
+  ['9sus', 'suspended-fourth', [B7, ADD9]],
+  ['13sus', 'suspended-fourth', [B7, ADD9, { value: 13, alter: 0, type: 'add' }]],
+  ['13sus4', 'suspended-fourth', [B7, ADD9, { value: 13, alter: 0, type: 'add' }]],
+  ['7b9sus', 'suspended-fourth', [B7, { value: 9, alter: -1, type: 'add' }]],
+  ['7b9sus4', 'suspended-fourth', [B7, { value: 9, alter: -1, type: 'add' }]],
+  ['7b13sus', 'suspended-fourth', [B7, { value: 13, alter: -1, type: 'add' }]],
+  ['7b13sus4', 'suspended-fourth', [B7, { value: 13, alter: -1, type: 'add' }]],
+  // iReal Pro: ^ major seventh, h half-diminished, o diminished.
+  ['^', 'major-seventh'],
+  ['^7', 'major-seventh'],
+  ['^9', 'major-ninth'],
+  ['^13', 'major-13th'],
+  ['-^', 'major-minor'],
+  ['-^7', 'major-minor'],
+  ['m^7', 'major-minor'],
+  ['h', 'half-diminished'],
+  ['h7', 'half-diminished'],
+  ['o^7', 'diminished', [{ value: 7, alter: 0, type: 'add' }]],
+  ['°^7', 'diminished', [{ value: 7, alter: 0, type: 'add' }]],
+  ['dimMaj7', 'diminished', [{ value: 7, alter: 0, type: 'add' }]],
+  ['^7+5', 'major-seventh', [{ value: 5, alter: 1, type: 'alter' }]],
+  ['+^7', 'major-seventh', [{ value: 5, alter: 1, type: 'alter' }]],
+  ['maj7+5', 'major-seventh', [{ value: 5, alter: 1, type: 'alter' }]],
+  ['+9', 'dominant-ninth', [{ value: 5, alter: 1, type: 'alter' }]],
+  ['aug9', 'dominant-ninth', [{ value: 5, alter: 1, type: 'alter' }]],
+  ['°9', 'diminished-seventh', [ADD9]],
+  // Altered dominant: flat and sharp ninths, sharp eleventh, flat thirteenth.
+  ['alt', 'dominant', ALT],
+  ['7alt', 'dominant', ALT],
 ]
 
 const SORTED_SUFFIXES = [...SUFFIXES].sort((a, b) => b[0].length - a[0].length)
@@ -200,9 +245,10 @@ const DEGREE_CLASS: Record<number, readonly number[]> = {
   3: [3, 4],
   5: [6, 7, 8],
   7: [9, 10, 11],
-  9: [1, 2, 3],
-  11: [5, 6],
-  13: [8, 9],
+  // Not the minor third (#9), the flat fifth (#11) or the sharp fifth (b13): those stay.
+  9: [1, 2],
+  11: [5],
+  13: [9],
 }
 
 /** Parses the alterations after a suffix: "(b9)", "#11", "add9", "no3", "(b9, #11)". Undefined when unreadable. */
@@ -267,7 +313,12 @@ function parseRoot(text: string): { name: PitchClassName; rest: string } | undef
 
 /** Display form of a suffix: "b9" becomes "♭9", "#11" becomes "♯11". */
 function displaySuffix(text: string): string {
-  return text.replace(/b(?=\d)/g, '♭').replace(/#(?=\d)/g, '♯')
+  return text
+    .replace(/b(?=\d)/g, '♭')
+    .replace(/#(?=\d)/g, '♯')
+    .replace(/\^/g, 'Δ')
+    .replace(/^h/, 'ø')
+    .replace(/^o(?!m)/, '°')
 }
 
 /**
@@ -286,7 +337,8 @@ export function parseChordSymbol(input: string): ChordData {
   let suffix = root.rest.trim()
   let bass: PitchClassName | undefined
   const slash = suffix.lastIndexOf('/')
-  if (slash >= 0 && !/^6\/9/.test(suffix.slice(Math.max(0, slash - 1)))) {
+  // "6/9" and "9/6" are suffixes, not a bass.
+  if (slash >= 0 && !/^\s*\d/.test(suffix.slice(slash + 1))) {
     const parsed = parseRoot(suffix.slice(slash + 1).trim())
     if (!parsed || parsed.rest.trim() !== '') {
       throw new EngineError(`Basse de l’accord « ${input} » illisible : une note après « / », par exemple C/E`)
@@ -308,7 +360,7 @@ export function parseChordSymbol(input: string): ChordData {
     }
   }
   throw new EngineError(
-    `Accord « ${input} » : suffixe « ${suffix} » inconnu (par exemple m, -, 7, maj7, m7, ø, °, sus4, 6, 9, 7(b9))`,
+    `Accord « ${input} » : suffixe « ${suffix} » inconnu (par exemple m, -, 7, maj7, ^7, m7, ø, h7, °, o7, sus4, 6, 69, 9, 7b9, 7#11, alt)`,
   )
 }
 

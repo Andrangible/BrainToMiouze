@@ -2,7 +2,7 @@ import { DOMParser } from '@xmldom/xmldom'
 import { describe, expect, it } from 'vitest'
 import { addInstrument, addStaff, createScore, note, rest, writeMeasure } from '../build'
 import { toMusicXml } from '../export/musicxml'
-import { detectChord, soundingNotes } from '../harmony'
+import { detectChord, detectChords, soundingNotes } from '../harmony'
 import { fromMusicXml, type XmlDocument } from '../import/musicxml'
 import { chordPitchClasses, chordText, parseChordSymbol } from '../model/chord'
 import { frac } from '../model/fraction'
@@ -53,6 +53,95 @@ describe('chord symbols: reading', () => {
     expect(chordText(slash)).toBe('G7/B')
   })
 
+  it('reads the chord qualities of iReal Pro, with its characters', () => {
+    // Every quality iReal Pro offers, on C: the notes they mean.
+    const cases: [string, number[]][] = [
+      ['C5', [0, 7]],
+      ['C2', [0, 4, 7, 2]],
+      ['Cadd9', [0, 4, 7, 2]],
+      ['C+', [0, 4, 8]],
+      ['Co', [0, 3, 6]],
+      ['Ch', [0, 3, 6, 10]],
+      ['Csus', [0, 5, 7]],
+      ['C^', [0, 4, 7, 11]],
+      ['C-', [0, 3, 7]],
+      ['C^7', [0, 4, 7, 11]],
+      ['C-7', [0, 3, 7, 10]],
+      ['C7', [0, 4, 7, 10]],
+      ['C7sus', [0, 5, 7, 10]],
+      ['Ch7', [0, 3, 6, 10]],
+      ['Co7', [0, 3, 6, 9]],
+      ['C^9', [0, 4, 7, 11, 2]],
+      ['C^13', [0, 4, 7, 11, 2, 9]],
+      ['C6', [0, 4, 7, 9]],
+      ['C69', [0, 4, 7, 9, 2]],
+      ['C^7#11', [0, 4, 7, 11, 6]],
+      ['C^9#11', [0, 4, 7, 11, 2, 6]],
+      ['C^7#5', [0, 4, 8, 11]],
+      ['C-6', [0, 3, 7, 9]],
+      ['C-69', [0, 3, 7, 9, 2]],
+      ['C-^7', [0, 3, 7, 11]],
+      ['C-^9', [0, 3, 7, 11, 2]],
+      ['C-9', [0, 3, 7, 10, 2]],
+      ['C-11', [0, 3, 7, 10, 2, 5]],
+      ['C-7b5', [0, 3, 6, 10]],
+      ['Ch9', [0, 3, 6, 10, 2]],
+      ['C-b6', [0, 3, 7, 8]],
+      ['C-#5', [0, 3, 8]],
+      ['C9', [0, 4, 7, 10, 2]],
+      ['C7b9', [0, 4, 7, 10, 1]],
+      ['C7#9', [0, 4, 7, 10, 3]],
+      ['C7#11', [0, 4, 7, 10, 6]],
+      ['C7b5', [0, 4, 6, 10]],
+      ['C7#5', [0, 4, 8, 10]],
+      ['C9#11', [0, 4, 7, 10, 2, 6]],
+      ['C9b5', [0, 4, 6, 10, 2]],
+      ['C9#5', [0, 4, 8, 10, 2]],
+      ['C7b13', [0, 4, 7, 10, 8]],
+      ['C7#9#5', [0, 4, 8, 10, 3]],
+      ['C7#9b5', [0, 4, 6, 10, 3]],
+      ['C7#9#11', [0, 4, 7, 10, 3, 6]],
+      ['C7b9#11', [0, 4, 7, 10, 1, 6]],
+      ['C7b9b5', [0, 4, 6, 10, 1]],
+      ['C7b9#5', [0, 4, 8, 10, 1]],
+      ['C7b9#9', [0, 4, 7, 10, 1, 3]],
+      ['C7b9b13', [0, 4, 7, 10, 1, 8]],
+      ['C7alt', [0, 4, 7, 10, 1, 3, 6, 8]],
+      ['C13', [0, 4, 7, 10, 2, 9]],
+      ['C13#11', [0, 4, 7, 10, 2, 9, 6]],
+      ['C13b9', [0, 4, 7, 10, 1, 9]],
+      ['C13#9', [0, 4, 7, 10, 3, 9]],
+      ['C7b9sus', [0, 5, 7, 10, 1]],
+      ['C7susadd3', [0, 5, 7, 10, 4]],
+      ['C9sus', [0, 5, 7, 10, 2]],
+      ['C13sus', [0, 5, 7, 10, 2, 9]],
+      ['C7b13sus', [0, 5, 7, 10, 8]],
+      ['C11', [0, 4, 7, 10, 2, 5]],
+      // And the ways people say them: 9/6, a flat ninth over a minor seventh, a bass.
+      ['C9/6', [0, 4, 7, 9, 2]],
+      ['C-7b9', [0, 3, 7, 10, 1]],
+      ['C°7', [0, 3, 6, 9]],
+    ]
+    for (const [text, pcs] of cases) expect(chordPitchClasses(parseChordSymbol(text)), text).toEqual(pcs)
+    // The characters of iReal Pro are shown as printed: triangle, half-diminished, diminished.
+    expect(chordText(parseChordSymbol('Bb^7'))).toBe('BbΔ7')
+    expect(chordText(parseChordSymbol('F#h7'))).toBe('F#ø7')
+    expect(chordText(parseChordSymbol('Co7'))).toBe('C°7')
+    expect(chordText(parseChordSymbol('C-^7'))).toBe('C-Δ7')
+    expect(chordText(parseChordSymbol('G7b9#11'))).toBe('G7♭9♯11')
+    // A bass after "/", even after a suffix with a slash of its own.
+    const slash = parseChordSymbol('A7/E')
+    expect(slash.bass).toEqual({ step: 'E', alter: 0 })
+    expect(chordPitchClasses(slash)).toEqual([9, 1, 4, 7])
+    expect(parseChordSymbol('C6/9/E')).toMatchObject({ kind: 'major-sixth', bass: { step: 'E', alter: 0 } })
+    expect(parseChordSymbol('C9/6').bass).toBeUndefined()
+    // What is shown reads back the same.
+    for (const text of ['Bb^7', 'Ch7', 'Co7', 'C7alt', 'C-69', 'C9/6']) {
+      const chord = parseChordSymbol(text)
+      expect(parseChordSymbol(chordText(chord)), text).toEqual(chord)
+    }
+  })
+
   it('explains in French what it cannot read', () => {
     expect(() => parseChordSymbol('H7')).toThrow(/commence par une note/)
     expect(() => parseChordSymbol('Cxyz')).toThrow(/suffixe « xyz » inconnu/)
@@ -84,6 +173,28 @@ describe('chord symbols: recognition', () => {
     expect(name([['B2', 'D3', 'F3', 'Ab3']])).toBe('B°7')
     // An arpeggio counts as the chord it spells; a passing note does not change it.
     expect(name([['C3'], ['Eb3'], ['G3'], ['F3']])).toBe('Cm')
+  })
+
+  it('names sixths, ninths and suspensions, but not for a melody passing over a chord', () => {
+    expect(name([['C3', 'E3', 'G3', 'A3']], { fifths: 0, mode: 'major' })).toBe('C6')
+    expect(name([['C3', 'E3', 'G3', 'Bb3', 'D4']], { fifths: 0, mode: 'major' })).toBe('C9')
+    expect(name([['C3', 'E3', 'G3', 'D4']], { fifths: 0, mode: 'major' })).toBe('Cadd9')
+    expect(name([['C3', 'E3', 'A3', 'D4', 'G4']], { fifths: 0, mode: 'major' })).toBe('C6/9')
+    expect(name([['G2', 'C3', 'D3', 'F3']])).toBe('G7sus4')
+    expect(name([['C3', 'Eb3', 'G3'], ['G4'], ['D4'], ['F4']])).toBe('Cm')
+  })
+
+  it('offers the other chords the notes could be', () => {
+    const readings = (pitches: string[], key: KeySignature = { fifths: 0, mode: 'major' }) => {
+      const score = createScore({ title: 'T', key, time: { beats: 4, beatType: 4 }, measureCount: 1 })
+      writeMeasure(score, addStaff(score, 'piano'), 1, [note(pitches, 'whole')])
+      return detectChords(soundingNotes(score.staves, 0, frac(0), frac(1)), key).map(chordText)
+    }
+    expect(readings(['A2', 'C3', 'E3', 'G3'])).toEqual(['Am7', 'C6/A'])
+    expect(readings(['C3', 'E3', 'G3', 'A3'])).toEqual(['C6', 'Am7/C'])
+    // A diminished seventh has four names; the bass names it first.
+    expect(readings(['B2', 'D3', 'F3', 'Ab3'], C_MINOR)).toEqual(['B°7', 'D°7/B', 'F°7/B', 'Ab°7/B'])
+    expect(readings(['C3', 'E3', 'G3'])).toEqual(['C'])
   })
 
   it('writes no chord for a single note or a cluster', () => {

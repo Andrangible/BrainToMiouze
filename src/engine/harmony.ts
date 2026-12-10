@@ -2,14 +2,15 @@
  * Chord recognition: names the chord that the notes sounding in a stretch of a measure make, for the
  * chord symbols the engine writes itself. Each note counts for the time it sounds in the stretch; the
  * chord whose notes cover most of that time, with its root and third present, wins, the root in the
- * bass helping. Seventh chords need their seventh, and a stretch without a clear chord gets none.
+ * bass helping. Seventh chords need their seventh, and a stretch without a clear chord gets none. Readings
+ * that fit nearly as well (A C E G: Am7 or C6/A, the four names of a diminished seventh) are offered too.
  */
 import { onsets } from './measure'
-import { kindText, KIND_INTERVALS, pitchClassOf, type ChordData, type ChordStyle } from './model/chord'
+import { chordIntervals, chordText, pitchClassOf, type ChordData, type ChordStyle } from './model/chord'
 import { eventLength } from './model/duration'
 import { add, compare, type Fraction, sub } from './model/fraction'
 import { midiNumber, spellMidi } from './model/pitch'
-import type { ChordKind, KeySignature, Pitch, PitchClassName, Staff } from './model/types'
+import type { ChordDegree, ChordKind, KeySignature, Pitch, PitchClassName, Staff } from './model/types'
 import { measureVoices } from './voices'
 
 /** A note sounding in the stretch: its pitch, how long it sounds there, whether it sounds at its start. */
@@ -56,26 +57,69 @@ export function soundingNotes(
   return notes
 }
 
-/** The kinds the recognition chooses from, simplest first (ties go to the first). */
-const DETECTED: { kind: ChordKind; complexity: number }[] = [
-  { kind: 'major', complexity: 0 },
-  { kind: 'minor', complexity: 0 },
-  { kind: 'dominant', complexity: 0.04 },
-  { kind: 'minor-seventh', complexity: 0.04 },
-  { kind: 'major-seventh', complexity: 0.05 },
-  { kind: 'diminished', complexity: 0.05 },
-  { kind: 'half-diminished', complexity: 0.05 },
-  { kind: 'diminished-seventh', complexity: 0.06 },
-  { kind: 'augmented', complexity: 0.08 },
-  { kind: 'suspended-fourth', complexity: 0.1 },
-  { kind: 'power', complexity: 0.15 },
+/** A chord the recognition can name: its kind and degrees, its text in each style, how much it costs. */
+interface Template {
+  kind: ChordKind
+  degrees?: ChordDegree[]
+  standard: string
+  jazz: string
+  /** Subtracted from the fit: simpler chords win ties. */
+  complexity: number
+  /**
+   * A chord with a ninth, or a seventh over a suspension: it names the chord only when it fits clearly
+   * better than the best plain chord (a melody passing over a chord would make one), and is otherwise
+   * offered as another reading.
+   */
+  extended?: boolean
+}
+
+const ADD9: ChordDegree = { value: 9, alter: 0, type: 'add' }
+const B7: ChordDegree = { value: 7, alter: -1, type: 'add' }
+
+/** The chords the recognition chooses from, simplest first (ties go to the first). */
+const TEMPLATES: Template[] = [
+  { kind: 'major', standard: '', jazz: '', complexity: 0 },
+  { kind: 'minor', standard: 'm', jazz: '-', complexity: 0 },
+  { kind: 'dominant', standard: '7', jazz: '7', complexity: 0.04 },
+  { kind: 'minor-seventh', standard: 'm7', jazz: '-7', complexity: 0.04 },
+  { kind: 'major-seventh', standard: 'maj7', jazz: 'Δ7', complexity: 0.05 },
+  { kind: 'diminished', standard: '°', jazz: '°', complexity: 0.05 },
+  { kind: 'half-diminished', standard: 'ø7', jazz: 'ø7', complexity: 0.05 },
+  { kind: 'diminished-seventh', standard: '°7', jazz: '°7', complexity: 0.06 },
+  { kind: 'major-sixth', standard: '6', jazz: '6', complexity: 0.07 },
+  { kind: 'minor-sixth', standard: 'm6', jazz: '-6', complexity: 0.07 },
+  { kind: 'augmented', standard: '+', jazz: '+', complexity: 0.08 },
+  { kind: 'major', degrees: [ADD9], standard: 'add9', jazz: 'add9', complexity: 0.12, extended: true },
+  { kind: 'dominant-ninth', standard: '9', jazz: '9', complexity: 0.12, extended: true },
+  { kind: 'minor', degrees: [ADD9], standard: 'm(add9)', jazz: '-(add9)', complexity: 0.12, extended: true },
+  { kind: 'major-ninth', standard: 'maj9', jazz: 'Δ9', complexity: 0.12, extended: true },
+  { kind: 'minor-ninth', standard: 'm9', jazz: '-9', complexity: 0.12, extended: true },
+  { kind: 'suspended-fourth', standard: 'sus4', jazz: 'sus', complexity: 0.1 },
+  { kind: 'suspended-fourth', degrees: [B7], standard: '7sus4', jazz: '7sus', complexity: 0.14, extended: true },
+  { kind: 'augmented-seventh', standard: '7♯5', jazz: '7♯5', complexity: 0.1 },
+  { kind: 'major-minor', standard: 'm(maj7)', jazz: '-Δ7', complexity: 0.1 },
+  { kind: 'major-sixth', degrees: [ADD9], standard: '6/9', jazz: '69', complexity: 0.16, extended: true },
+  { kind: 'power', standard: '5', jazz: '5', complexity: 0.15 },
 ]
 
-/** How much a missing tone costs, by its place in the chord: root, third, fifth, seventh. */
-const IMPORTANCE = [1, 1, 0.35, 0.8]
+/**
+ * How much a missing tone costs, by its place in the chord: root, third, fifth, then the others. The fifth
+ * of a chord of five notes costs as much as the others: otherwise a passing note makes a ninth chord.
+ */
+const IMPORTANCE = [1, 1, 0.35]
+const OTHER_IMPORTANCE = 0.8
 
 /** Below this, the stretch has no clear chord. */
 const THRESHOLD = 0.45
+
+/** Other readings are offered when they fit nearly as well as the best: within this much. */
+const MARGIN = 0.15
+
+/** How much better than the best plain chord an extended one must fit to name the chord. */
+const EXTENDED_LEAD = 0.2
+
+/** At most this many other readings. */
+const MAX_ALTERNATIVES = 3
 
 export interface DetectedChord extends ChordData {
   /** How well the chord fits the notes, about 0 to 1.1. */
@@ -88,38 +132,80 @@ export function detectChord(
   key: KeySignature,
   style: ChordStyle = 'standard',
 ): DetectedChord | undefined {
+  return detectChords(notes, key, style)[0]
+}
+
+/**
+ * The chords these notes can be, best first: the best reading, then the others that fit nearly as well
+ * (A C E G: Am7, or C6/A). Empty without a clear chord.
+ */
+export function detectChords(
+  notes: readonly SoundingNote[],
+  key: KeySignature,
+  style: ChordStyle = 'standard',
+): DetectedChord[] {
   const weights = new Array<number>(12).fill(0)
   for (const note of notes) weights[((midiNumber(note.pitch) % 12) + 12) % 12] += note.weight
   const total = weights.reduce((a, b) => a + b, 0)
-  if (total <= 0 || weights.filter((w) => w > 0).length < 2) return undefined
+  if (total <= 0 || weights.filter((w) => w > 0).length < 2) return []
 
   // The bass: the lowest note sounding at the start, else the lowest of the stretch.
   const pool = notes.some((note) => note.atStart) ? notes.filter((note) => note.atStart) : notes
   const lowest = pool.reduce((low, note) => (midiNumber(note.pitch) < midiNumber(low.pitch) ? note : low))
   const bassPc = ((midiNumber(lowest.pitch) % 12) + 12) % 12
 
-  let best: { root: number; kind: ChordKind; fit: number } | undefined
-  for (const { kind, complexity } of DETECTED) {
-    const intervals = KIND_INTERVALS[kind]
+  const candidates: { root: number; template: Template; tones: number[]; fit: number }[] = []
+  for (const template of TEMPLATES) {
+    const intervals = chordIntervals(template)
     for (let root = 0; root < 12; root++) {
-      const tones = intervals.map((interval) => (root + interval) % 12)
       if (weights[root] === 0) continue
+      const tones = intervals.map((interval) => (root + interval) % 12)
       const covered = tones.reduce((sum, pc) => sum + weights[pc], 0)
       const missing = tones.reduce(
-        (sum, pc, i) => sum + (weights[pc] > 0 ? 0 : kind === 'power' && i === 1 ? 0.6 : (IMPORTANCE[i] ?? 0.8)),
+        (sum, pc, i) =>
+          sum +
+          (weights[pc] > 0
+            ? 0
+            : template.kind === 'power' && i === 1
+              ? 0.6
+              : i === 2 && tones.length > 4
+                ? OTHER_IMPORTANCE
+                : (IMPORTANCE[i] ?? OTHER_IMPORTANCE)),
         0,
       )
       const bonus = bassPc === root ? 0.12 : tones.includes(bassPc) ? 0.04 : 0
-      const fit = (covered - 0.6 * (total - covered)) / total - 0.22 * missing - complexity + bonus
-      if (!best || fit > best.fit + 1e-9) best = { root, kind, fit }
+      const fit = (covered - 0.6 * (total - covered)) / total - 0.22 * missing - template.complexity + bonus
+      candidates.push({ root, template, tones, fit })
     }
   }
-  if (!best || best.fit < THRESHOLD) return undefined
+  // Stable sort: on equal fits, the simpler template (earlier in the list) stays first.
+  candidates.sort((a, b) => b.fit - a.fit)
+  const plain = candidates.find((candidate) => !candidate.template.extended)
+  if (plain && candidates[0].template.extended && candidates[0].fit < plain.fit + EXTENDED_LEAD) {
+    candidates.splice(candidates.indexOf(plain), 1)
+    candidates.unshift(plain)
+  }
+  const best = candidates[0]
+  if (!best || best.fit < THRESHOLD) return []
 
-  const root = spell(notes, best.root, key)
-  const tones = KIND_INTERVALS[best.kind].map((interval) => (best.root + interval) % 12)
-  const bass = bassPc !== best.root && tones.includes(bassPc) ? spell(notes, bassPc, key) : undefined
-  return { root, kind: best.kind, text: kindText(best.kind, style), ...(bass ? { bass } : {}), fit: best.fit }
+  const chords: DetectedChord[] = []
+  for (const candidate of candidates) {
+    if (chords.length > MAX_ALTERNATIVES) break
+    if (candidate.fit < Math.max(THRESHOLD, best.fit - MARGIN)) continue
+    const { root, template, tones, fit } = candidate
+    const bass = bassPc !== root && tones.includes(bassPc) ? spell(notes, bassPc, key) : undefined
+    const chord: DetectedChord = {
+      root: spell(notes, root, key),
+      kind: template.kind,
+      text: style === 'jazz' ? template.jazz : template.standard,
+      ...(template.degrees ? { degrees: template.degrees.map((degree) => ({ ...degree })) } : {}),
+      ...(bass ? { bass } : {}),
+      fit,
+    }
+    // A reading already offered under another name (the same text) is not repeated.
+    if (!chords.some((other) => chordText(other) === chordText(chord))) chords.push(chord)
+  }
+  return chords
 }
 
 /** A pitch class as the notes write it (the spelling heard longest), else as the key writes it. */

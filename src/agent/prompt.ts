@@ -49,6 +49,7 @@ Several voices in one staff
 Chord symbols
 - Chord names such as "A7", "do mineur", "C-", "sol 7", or the words "grille", "chiffrage", "symboles d'accords", "trouve les accords", mean chord symbols printed above the staff: set_chord_symbols. Chords of notes ("accords de do mineur en blanches à la main gauche") are written with insert_notes.
 - Write each symbol at its measure and beat, the root in full in English letters (mi bémol 7 = "Eb7": the key signature does not apply), and the kind as the user says it ("do moins" or "C-" = "C-", "do mineur" = "Cm"). Without a staff named, use the top staff of the score.
+- When the engine names the chords and its result gives other readings ("Am7 (or C6/A)"), name them in the summary: the user may prefer one.
 - set_chord_symbols replaces the symbols of the measures it is given: to add one, give the measure's other symbols too (they are in the score view, "{A7@1 C-@3}").
 
 Captures

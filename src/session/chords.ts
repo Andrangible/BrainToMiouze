@@ -4,6 +4,8 @@
  * and the French summary of what was written.
  */
 import { chordText, type ChordStyle } from '../engine/model/chord'
+import { detectChords, soundingNotes } from '../engine/harmony'
+import { measureLength } from '../engine/model/duration'
 import { compare, equals } from '../engine/model/fraction'
 import type { Score, Staff } from '../engine/model/types'
 import {
@@ -61,10 +63,15 @@ export function chordTarget(score: Score, selection: UISelection): ChordTarget |
   }
 }
 
-/** One field of the form: a beat, and the symbol there. */
+/** One field of the form: a beat, the symbol there, and the chords its notes suggest. */
 export interface ChordSlot {
   beat: string
   text: string
+  /**
+   * The chords the notes make, best first, in each style: from this beat to the next symbol (or the end
+   * of the measure) when it has one, over this beat alone otherwise.
+   */
+  suggestions: Record<ChordStyle, string[]>
 }
 
 export interface ChordFormInfo {
@@ -94,11 +101,22 @@ export function chordFormInfo(score: Score, selection: UISelection): ChordFormIn
     const offsets = gridStretches(score, index, 'beat').map(([start]) => start)
     for (const chord of chords) if (!offsets.some((offset) => equals(offset, chord.offset))) offsets.push(chord.offset)
     offsets.sort(compare)
+    const length = measureLength(score.measures[index].time)
+    const staves = target.sources ? score.staves.filter((staff) => target.sources!.includes(staff.id)) : score.staves
+    const only = target.notes ? new Set(target.notes) : undefined
     rows.push({
       measure,
-      slots: offsets.map((offset) => {
+      slots: offsets.map((offset, i) => {
         const chord = chords.find((candidate) => equals(candidate.offset, offset))
-        return { beat: beatText(score, index, offset), text: chord ? chordText(chord) : '' }
+        const next = chord ? chords.find((candidate) => compare(candidate.offset, offset) > 0)?.offset : offsets[i + 1]
+        const notes = soundingNotes(staves, index, offset, next ?? length, only)
+        const key = score.measures[index].key
+        const suggest = (style: ChordStyle) => detectChords(notes, key, style).map((found) => chordText(found))
+        return {
+          beat: beatText(score, index, offset),
+          text: chord ? chordText(chord) : '',
+          suggestions: { standard: suggest('standard'), jazz: suggest('jazz') },
+        }
       }),
     })
   }
@@ -108,10 +126,14 @@ export function chordFormInfo(score: Score, selection: UISelection): ChordFormIn
   return { staff: target.staff.name, rows, any, byNotes: !!target.notes }
 }
 
-/** "A7 (m. 2), C- (m. 2, temps 3)". */
+/** "A7 (m. 2), C- (m. 2, temps 3)", and the other readings of chords named by the engine: "Am7 (m. 1, ou C6/A)". */
 function listText(result: ChordsResult): string {
   return result.written
-    .map((chord) => `${chord.text} (m. ${chord.measure}${chord.beat === '1' ? '' : `, temps ${chord.beat}`})`)
+    .map(
+      (chord) =>
+        `${chord.text} (m. ${chord.measure}${chord.beat === '1' ? '' : `, temps ${chord.beat}`}` +
+        `${chord.alternatives ? `, ou ${chord.alternatives.join(', ou ')}` : ''})`,
+    )
     .join(', ')
 }
 

@@ -3,7 +3,7 @@
  * by the engine from the notes (`harmony.ts`), one per measure, per half measure or per beat. The symbols
  * already in the measures acted on are replaced; an empty list removes them.
  */
-import { detectChord, soundingNotes } from '../harmony'
+import { detectChords, soundingNotes } from '../harmony'
 import { chordText, parseChordSymbol, sameChord, type ChordData, type ChordStyle } from '../model/chord'
 import { beatLength, eventLength, measureLength } from '../model/duration'
 import { add, compare, equals, type Fraction, frac, mul, ZERO } from '../model/fraction'
@@ -52,6 +52,8 @@ export interface WrittenChord {
   measure: number
   beat: string
   text: string
+  /** Named by the engine: other chords the notes could be, nearly as likely ("C6/A" for "Am7"). */
+  alternatives?: string[]
 }
 
 export interface ChordsResult extends OpResult {
@@ -144,9 +146,14 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
   const unclear: ChordsResult['unclear'] = []
   const changedIds: Id[] = []
   let removed = 0
-  const record = (index: number, symbol: ChordSymbol) => {
+  const record = (index: number, symbol: ChordSymbol, alternatives: string[] = []) => {
     changedIds.push(symbol.id)
-    written.push({ measure: index + 1, beat: beatText(score, index, symbol.offset), text: chordText(symbol) })
+    written.push({
+      measure: index + 1,
+      beat: beatText(score, index, symbol.offset),
+      text: chordText(symbol),
+      ...(alternatives.length > 0 ? { alternatives } : {}),
+    })
   }
 
   if (params.detect) {
@@ -169,7 +176,7 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
     else for (let index = from; index <= to; index++) removed += clear(staff, index)
     let previous: ChordData | undefined
     for (const { index, start, end } of stretches) {
-      const chord = detectChord(
+      const [chord, ...others] = detectChords(
         soundingNotes(only ? score.staves : sources, index, start, end, only),
         score.measures[index].key,
         style,
@@ -183,7 +190,11 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
       // A chord that goes on is not written again.
       if (previous && sameChord(previous, data)) continue
       previous = data
-      record(index, place(score, staff, index, start, data))
+      record(
+        index,
+        place(score, staff, index, start, data),
+        others.map((other) => chordText(other)),
+      )
     }
   } else {
     const entries = params.chords ?? []
@@ -206,7 +217,13 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
   }
 
   const range = from === to ? `m${from + 1}` : `m${from + 1}–${to + 1}`
-  const list = written.map((chord) => `m${chord.measure} beat ${chord.beat} ${chord.text}`).join(', ')
+  const list = written
+    .map(
+      (chord) =>
+        `m${chord.measure} beat ${chord.beat} ${chord.text}` +
+        (chord.alternatives ? ` (or ${chord.alternatives.join(', ')})` : ''),
+    )
+    .join(', ')
   const parts = [
     written.length > 0
       ? `Chord symbols above ${staff.name} (${staff.id}): ${list}`

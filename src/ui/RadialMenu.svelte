@@ -62,7 +62,10 @@
    * symbols of the selected measures, a field per beat.
    */
   let form = $state<false | 'tuplet' | 'chords'>(false)
-  let chordFields = $state<{ measure: number; beat: string; text: string }[][]>([])
+  let chordFields = $state<{ measure: number; beat: string; text: string; suggestions: string[] }[][]>([])
+  /** The field the suggestions are for: the last one focused. */
+  let chordFocus = $state<{ row: number; field: number }>({ row: 0, field: 0 })
+  const focusedField = $derived(chordFields[chordFocus.row]?.[chordFocus.field])
   /** Each field read as a chord symbol: the error, in French, of those that cannot be read. */
   const chordErrors = $derived(
     chordFields.map((row) =>
@@ -203,8 +206,14 @@
   function choose(item: RadialItem, index: number): void {
     if (item.form === 'chords') {
       chordFields = (durations?.chords?.rows ?? []).map((row) =>
-        row.slots.map((slot) => ({ measure: row.measure, beat: slot.beat, text: slot.text })),
+        row.slots.map((slot) => ({
+          measure: row.measure,
+          beat: slot.beat,
+          text: slot.text,
+          suggestions: slot.suggestions[prefs.chordStyle],
+        })),
       )
+      chordFocus = { row: 0, field: 0 }
       form = 'chords'
     } else if (item.form) {
       actual = prefs.ratio?.actual ?? 5
@@ -340,13 +349,31 @@
                 placeholder="temps {field.beat}"
                 aria-label="Mesure {field.measure}, temps {field.beat}"
                 title={chordErrors[r]?.[f] ?? `Mesure ${field.measure}, temps ${field.beat}`}
+                onfocus={() => (chordFocus = { row: r, field: f })}
               />
             {/each}
           </div>
         {/each}
       </div>
+      {#if focusedField && focusedField.suggestions.length > 0}
+        <!-- The chords the notes of the focused beat make: a tap writes one in its field. -->
+        <div class="suggestions" data-testid="chord-suggestions">
+          <span class="label">m. {focusedField.measure}, temps {focusedField.beat} :</span>
+          {#each focusedField.suggestions as suggestion (suggestion)}
+            <button
+              type="button"
+              class="plain chip"
+              aria-pressed={focusedField.text.trim() === suggestion}
+              title="Écrire {suggestion} à la mesure {focusedField.measure}, temps {focusedField.beat}"
+              onclick={() => (focusedField.text = suggestion)}
+            >
+              {suggestion}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <p class="hint">
-        {chordError ?? 'Un accord par temps, ou rien : A7, C-, Cm, B♭maj7, F♯ø, G7/B, sib7…'}
+        {chordError ?? 'Un accord par temps, ou rien : A7, C-, Cm, B♭^7, F♯h7, Co7, G7alt, C69, A7/E, sib7…'}
       </p>
       <div class="actions">
         <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
@@ -635,6 +662,30 @@
 
   .chords .hint {
     max-width: 22em;
+  }
+
+  /* The chords the notes suggest for the focused field. */
+  .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .suggestions .label {
+    font-size: 0.8rem;
+    color: #cfd6e4;
+  }
+
+  .chip {
+    padding: 4px 10px;
+    border-radius: 14px;
+    font-size: 0.95rem;
+  }
+
+  .chip[aria-pressed='true'] {
+    outline: 2px solid #8fb3ff;
   }
 
   .row input.invalid {
