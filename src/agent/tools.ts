@@ -303,10 +303,11 @@ const insertCaptureInput = z.strictObject({
     .describe('Octaves added to the pitches, e.g. 1 to bring a sung or hummed melody into the flute range'),
   tempo: tempoInput,
   chords: z
-    .enum(['all', 'top', 'bottom'])
+    .enum(['all', 'top', 'bottom', 'split'])
     .optional()
     .describe(
-      'Chords played: all notes (default), only the highest (the melody, for a one-line instrument) or only the lowest',
+      'Chords played: all notes (default), only the highest (the melody, for a one-line instrument), only the lowest, ' +
+        'or "split" for the piano: the engine shares the notes between the right hand (top staff) and the left hand',
     ),
   voice: voiceInput,
 })

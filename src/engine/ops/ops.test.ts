@@ -154,6 +154,19 @@ describe('insertNotes', () => {
     expect(show(score, 0, 1)).toBe('R')
   })
 
+  it('reads a tuplet 1:1 as no tuplet (Haiku wrote one, 10 Dec. 2026)', () => {
+    const score = setup()
+    insertNotes(score, {
+      staff: 'Violoncelles',
+      measure: 1,
+      notes: [
+        { pitch: 'C3', duration: 'half', tuplet: { actual: 1, normal: 1 } },
+        { pitch: 'D3', duration: 'half', tuplet: { actual: 1, normal: 1 } },
+      ],
+    })
+    expect(show(score, 1, 1)).toBe('C3/half D3/half')
+  })
+
   it('groups tuplets and rejects incomplete or cut ones', () => {
     const score = setup()
     insertNotes(score, {

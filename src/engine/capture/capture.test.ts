@@ -64,7 +64,52 @@ describe('groupOnsets', () => {
   })
 
   it('anchors the chord window on its first note', () => {
-    expect(groupOnsets([note(60, 0), note(64, 0.05), note(67, 0.1)]).map((o) => o.midis)).toEqual([[60, 64], [67]])
+    const run = [note(60, 0, 0.06), note(64, 0.05, 0.06), note(67, 0.1, 0.06)]
+    expect(groupOnsets(run).map((o) => o.midis)).toEqual([[60, 64], [67]])
+  })
+
+  it('groups a rolled chord whose notes keep sounding (André, FP-7)', () => {
+    // Ab major rolled from the bass over 106 ms under the pedal, then the melody.
+    const rolled = [note(51, 0.415, 3.9), note(56, 0.452, 3.8), note(63, 0.462, 3.3), note(60, 0.515, 3.7)]
+    const onsets = groupOnsets([...rolled, note(72, 0.521, 1.8), note(70, 2.32, 0.7)])
+    expect(onsets.map((o) => o.midis)).toEqual([[51, 56, 60, 63, 72], [70]])
+    expect(onsets[0].time).toBe(0.415)
+  })
+
+  it('folds a trill, a mordent and grace notes', () => {
+    const trill = [63, 65, 63, 65, 63, 65, 63, 65, 63].map((midi, i) =>
+      note(midi, 16.4 + [0, 0.238, 0.404, 0.508, 0.587, 0.704, 0.76, 0.87, 0.945][i], 0.08),
+    )
+    const onsets = groupOnsets(
+      [
+        note(70, 6.4, 1.7),
+        note(68, 8.074, 0.1), // mordent Ab G Ab
+        note(67, 8.174, 0.14),
+        note(68, 8.357, 0.8),
+        note(63, 14.341, 0.09), // grace note before D5
+        note(62, 14.499, 1.9),
+        ...trill,
+        note(62, 17.685, 0.2),
+      ],
+      'all',
+      60,
+    )
+    expect(onsets.map((o) => o.midis)).toEqual([[70], [68], [62], [63], [62]])
+    expect(onsets[1]).toMatchObject({ time: 8.174, ornament: { type: 'mordent' } })
+    expect(onsets[1].folded?.map((f) => f.number)).toEqual([3, 4])
+    expect(onsets[2].graces?.map((g) => g.number)).toEqual([5])
+    expect(onsets[3]).toMatchObject({ time: 16.4, ornament: { type: 'trill', upper: 65 } })
+    expect(onsets[3].folded).toHaveLength(8)
+  })
+
+  it('keeps fast scales, dotted rhythms and chords with a second', () => {
+    const scale = [60, 62, 64, 65, 67, 69].map((midi, i) => note(midi, i * 0.1, 0.1))
+    expect(groupOnsets(scale)).toHaveLength(6)
+    expect(groupOnsets(scale).some((o) => o.ornament || o.graces)).toBe(false)
+    // Dotted eighth and sixteenth at quarter = 60, played straight.
+    const dotted = [note(60, 0, 0.75), note(62, 0.75, 0.25), note(64, 1, 1)]
+    expect(groupOnsets(dotted, 'all', 60)).toHaveLength(3)
+    expect(groupOnsets([note(60, 0), note(62, 0.01)]).map((o) => o.midis)).toEqual([[60, 62]])
   })
 
   it('removes duplicates, reduces to the top or bottom voice and clips ends', () => {

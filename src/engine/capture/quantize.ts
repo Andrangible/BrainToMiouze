@@ -40,6 +40,14 @@ const JITTER = 0.035
  */
 const CLICK_DRIFT = 1.12
 const DRIFT_WEIGHT = 40
+/**
+ * After a count-in, the player may come in late, and stay late: on the FP-7, André's first chord came
+ * 0.17 beat after the downbeat, and everything was written a sixteenth late. The downbeat is searched up
+ * to this many beats later than the click, at a cost.
+ */
+const LATE_ENTRY = 0.3
+const LATE_STEP = 0.025
+const LATE_WEIGHT = 4
 /** Below this many onsets, the drift costs more: three notes fit many tempos, and move far from the count-in. */
 const DRIFT_NOTES = 12
 /**
@@ -47,6 +55,11 @@ const DRIFT_NOTES = 12
  * the number of tempos tried times the onsets, and gets finer as the span grows.
  */
 const SEARCH_ONSETS = 32
+/**
+ * Takes with at least this many onsets follow the tempo. A 25 s phrase of André's (29 onsets once its
+ * ornaments were folded) slowed down by 10 % in a run: one tempo dropped a note.
+ */
+const FOLLOW_ONSETS = 20
 /** An onset is moved to a free grid point only if this does not displace it by more (seconds). */
 const MAX_SHIFT = 0.105
 
@@ -295,17 +308,20 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
     // count-in when the onsets fit a nearby tempo much better.
     const click = options.click
     let best: { cost: number; qpm: number; snap: Snap; timing: Timing } | undefined
-    for (let qpm = click.qpm / CLICK_DRIFT; qpm <= click.qpm * CLICK_DRIFT; qpm *= 1.0025) {
-      const timing = { secondsPerTick: spt(qpm), phase: click.downbeat }
-      const first = snapAll(times, timing.phase, timing.secondsPerTick, context)
-      const phase = adjustPhase(times, first, timing, context)
-      const snap = snapAll(times, phase, timing.secondsPerTick, context)
-      const drift = Math.log2(qpm / click.qpm)
-      const weight = DRIFT_WEIGHT * Math.max(1, DRIFT_NOTES / times.length)
-      const cost = (snap.cost + snap.ternary.size) / times.length + weight * drift * drift
-      const closer = best && Math.abs(drift) < Math.abs(Math.log2(best.qpm / click.qpm))
-      if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && closer)) {
-        best = { cost, qpm, snap, timing: { ...timing, phase } }
+    const few = Math.max(1, DRIFT_NOTES / times.length)
+    for (let late = 0; late <= LATE_ENTRY + 1e-9; late += LATE_STEP) {
+      for (let qpm = click.qpm / CLICK_DRIFT; qpm <= click.qpm * CLICK_DRIFT; qpm *= 1.0025) {
+        const timing = { secondsPerTick: spt(qpm), phase: click.downbeat + (late * 60) / qpm }
+        const first = snapAll(times, timing.phase, timing.secondsPerTick, context)
+        const phase = adjustPhase(times, first, timing, context)
+        const snap = snapAll(times, phase, timing.secondsPerTick, context)
+        const drift = Math.log2(qpm / click.qpm)
+        const penalty = few * (DRIFT_WEIGHT * drift * drift + LATE_WEIGHT * late * late)
+        const cost = (snap.cost + snap.ternary.size) / times.length + penalty
+        const closer = best && Math.abs(drift) < Math.abs(Math.log2(best.qpm / click.qpm))
+        if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && closer)) {
+          best = { cost, qpm, snap, timing: { ...timing, phase } }
+        }
       }
     }
     return result(best!.snap, best!.timing, 'click')
@@ -392,7 +408,7 @@ export interface FollowedTempo {
  * placed with one tempo as before.
  */
 export function followTempo(times: number[], options: QuantizeOptions): FollowedTempo | undefined {
-  if (times.length <= SEARCH_ONSETS || options.fixed) return undefined
+  if (times.length < FOLLOW_ONSETS || options.fixed) return undefined
   const { plan, anchor } = options
   const start = quantizeOnsets(times.slice(0, FOLLOW_START), options)
   const base = start.timing
@@ -500,6 +516,8 @@ export interface PlacedOnsets {
   /** Long takes: slowest and fastest local tempos followed (quarter notes per minute). */
   range?: [number, number]
   warnings: string[]
+  /** Position of a played time (seconds), in ticks, not rounded: to place the end of a hand's notes. */
+  tickAt(time: number): number
 }
 
 /**
@@ -603,5 +621,6 @@ export function placeOnsets(
     tempo: quantized.tempo,
     ...(followed ? { range: followed.range } : {}),
     warnings,
+    tickAt: (time) => rawTick(warp ? warp(time) : time, timing, anchor),
   }
 }

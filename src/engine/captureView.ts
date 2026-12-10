@@ -4,6 +4,7 @@
  * the staff, the position, the grid and what to keep.
  */
 import { groupOnsets } from './capture/chords'
+import { estimateKey, keyLabel, spellingKey } from './capture/key'
 import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
 import { inputsText } from './capture/spell'
@@ -25,6 +26,12 @@ function sourceText(capture: Capture): string {
 }
 
 function header(capture: Capture, key: KeySignature): string {
+  const spelling = spellingKey(capture, key)
+  const estimate = estimateKey(capture)
+  const likely = estimate
+    ? `, likely key ${keyLabel(estimate.key)}` +
+      (spelling !== key ? ` (its notes are spelled in it; the score is in ${keyLabel(key)})` : '')
+    : ''
   const count = capture.notes.length
   const what = capture.kind === 'rhythm' ? `tapped rhythm, ${count} tap(s)` : `${count} pitched note(s)`
   const midi = capture.midi
@@ -36,22 +43,23 @@ function header(capture: Capture, key: KeySignature): string {
   const midis = capture.notes.flatMap((note) => (note.midi === undefined ? [] : [note.midi]))
   const range =
     midis.length > 0
-      ? `, range ${formatPitchInKey(spellMidi(Math.min(...midis), key), key.fifths)}–${formatPitchInKey(spellMidi(Math.max(...midis), key), key.fifths)}`
+      ? `, range ${formatPitchInKey(spellMidi(Math.min(...midis), spelling), key.fifths)}–${formatPitchInKey(spellMidi(Math.max(...midis), spelling), key.fifths)}`
       : ''
   const ignored = capture.ignored ? `, ${capture.ignored} sound(s) without an attack ignored as noise` : ''
   const pedal = midi?.pedal?.length ? `, sustain pedal pressed ${midi.pedal.length} time(s)` : ''
-  return `${capture.id}: ${sourceText(capture)}, ${what}, ${s(capture.duration)} s, ${click}${range}${pedal}${ignored}`
+  return `${capture.id}: ${sourceText(capture)}, ${what}, ${s(capture.duration)} s, ${click}${range}${likely}${pedal}${ignored}`
 }
 
 function onsetsText(capture: Capture, key: KeySignature): string {
-  const onsets = groupOnsets(soundingNotes(capture))
+  const spelling = spellingKey(capture, key)
+  const onsets = groupOnsets(soundingNotes(capture), 'all', capture.click?.qpm)
   const parts = onsets.slice(0, MAX_ONSETS).map((onset) => {
     const length = `${s(onset.time)}+${s(Math.max(0, onset.end - onset.time))}`
     if (onset.midis.length === 0) return s(onset.time)
     const names = onset.notes.map(({ note }) => {
-      const name = formatPitchInKey(spellMidi(note.midi!, key), key.fifths)
+      const name = formatPitchInKey(spellMidi(note.midi!, spelling), key.fifths)
       if (note.confidence >= 0.5) return name
-      return `${name}?${note.alt !== undefined ? `(or ${formatPitchInKey(spellMidi(note.alt, key), key.fifths)})` : ''}`
+      return `${name}?${note.alt !== undefined ? `(or ${formatPitchInKey(spellMidi(note.alt, spelling), key.fifths)})` : ''}`
     })
     return `${names.length > 1 ? `<${names.join(' ')}>` : names[0]} ${length}`
   })

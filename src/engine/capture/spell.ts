@@ -15,6 +15,8 @@ export interface Span {
   end: number
   /** Pitch names with octave ("Eb4"): one for a note, several for a chord, none for a rest. */
   pitches?: string[]
+  /** Written on the first note of the span. */
+  ornament?: NoteInput['ornament']
 }
 
 /** Written values by length in ticks (at most one dot). */
@@ -218,7 +220,9 @@ export function spell(spans: Span[], timeline: Timeline, tupletWindows: TupletWi
       }
       const pitches = span.pitches!
       const tie = !(k === written.length - 1 && lastOfSpan)
+      const first = k === 0 && pieces[i].start === span.start
       notes.push({
+        ...(first && span.ornament ? { ornament: span.ornament } : {}),
         ...(pitches.length > 1 ? { chord: [...pitches] } : { pitch: pitches[0] }),
         ...base,
         ...(tie ? { tie: true } : {}),
@@ -254,7 +258,15 @@ export function inputsText(notes: NoteInput[], timeline: Timeline, start: number
     if (tick > start && timeline.locate(tick).local === 0 && !group) parts.push('|')
     const written = WRITTEN[input.duration] * (input.dots ? 1.5 : 1)
     const body = input.rest ? 'r' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
-    const text = `${body}${LETTERS[input.duration]}${input.dots ? '.' : ''}${input.tie ? '~' : ''}`
+    const ornament = input.ornament
+    const mark = !ornament
+      ? ''
+      : ornament.type === 'trill'
+        ? ornament.auxiliary
+          ? `tr(${name(ornament.auxiliary)})`
+          : 'tr'
+        : `+${ornament.type}`
+    const text = `${body}${LETTERS[input.duration]}${input.dots ? '.' : ''}${input.tie ? '~' : ''}${mark}`
     if (input.tuplet) {
       group ??= { texts: [], written: 0, unit: written }
       group.texts.push(text)

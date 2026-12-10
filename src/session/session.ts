@@ -14,6 +14,7 @@ import {
 import type { Dictation } from '../agent/prompt'
 import type { LLMProvider, TokenUsage } from '../agent/provider'
 import { createEmptyScore } from '../engine/empty'
+import { spellingKey } from '../engine/capture/key'
 import { spellMidi } from '../engine/model/pitch'
 import type { Capture, CaptureData, Pitch, Score } from '../engine/model/types'
 import { addCapture } from '../engine/ops/captures'
@@ -285,7 +286,8 @@ export function captureSummary(score: Score, capture: Capture): string {
   if (capture.kind === 'rhythm') {
     return `${capture.id} : ${captureSource(capture)}rythme de ${capture.notes.length} frappes en ${seconds} s${tempo}`
   }
-  const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, key)))
+  const spelling = spellingKey(capture, key)
+  const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, spelling)))
   const more = capture.notes.length > 8 ? '…' : ''
   const ignored = capture.ignored
     ? ` · ${capture.ignored} son${capture.ignored > 1 ? 's' : ''} écarté${capture.ignored > 1 ? 's' : ''} comme bruit`

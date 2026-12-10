@@ -128,7 +128,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
   // A count-in places the rhythm from the downbeat of the first measure; otherwise it starts on the
   // first selected note (by ids) or at the start of the measures.
   const anchor = selection.byNotes && !click ? targets[0].start : rangeStart
-  const placed = placeOnsets(groupOnsets(soundingNotes(capture)), {
+  const placed = placeOnsets(groupOnsets(soundingNotes(capture), 'all', capture.click?.qpm), {
     plan,
     anchor,
     qpm: params.tempo,

@@ -26,7 +26,8 @@ export interface NoteInput {
   tie?: boolean
   /** Consecutive notes with the same tuplet form groups, e.g. {actual: 3, normal: 2} for triplets. */
   tuplet?: { actual: number; normal: number }
-  ornament?: { type: 'trill'; auxiliary?: string }
+  /** Trill (the tools); mordents come from captures only. */
+  ornament?: { type: 'trill'; auxiliary?: string } | { type: 'mordent' | 'inverted-mordent' }
 }
 
 export interface InsertNotesParams {
@@ -45,7 +46,8 @@ function tupletRefs(score: Score, notes: NoteInput[], where: string): (TupletRef
   const refs: (TupletRef | undefined)[] = []
   let current: { ref: TupletRef; written: Fraction; unit: Fraction } | undefined
   notes.forEach((input, index) => {
-    const ratio = input.tuplet
+    // A tuplet 1:1 is no tuplet: Haiku wrote one on plain notes (FP-7 take, 10 Dec. 2026).
+    const ratio = input.tuplet && input.tuplet.actual === input.tuplet.normal ? undefined : input.tuplet
     if (!ratio) {
       if (current) throw new EngineError(`Incomplete tuplet before note ${index + 1} in ${where}`)
       refs.push(undefined)
@@ -122,6 +124,8 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
       event.ornament = input.ornament.auxiliary
         ? { type: 'trill', auxiliary: resolvePitch(input.ornament.auxiliary, midiNumber(main) + 1) }
         : { type: 'trill' }
+    } else if (input.ornament) {
+      event.ornament = { type: input.ornament.type }
     }
     return event
   })

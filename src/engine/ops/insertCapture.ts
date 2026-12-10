@@ -6,12 +6,12 @@
 import type { Voice } from '../capture/chords'
 import { fromTicks, toTicks, Timeline } from '../capture/meter'
 import type { Grid } from '../capture/quantize'
-import { type Keep, renderCapture, type Rendered } from '../capture/render'
+import { type Hand, type Keep, renderCapture, type Rendered } from '../capture/render'
 import { formatPitch, midiNumber, transposeOctaves } from '../model/pitch'
 import type { Score, Staff } from '../model/types'
 import { findCapture } from './captures'
 import { EngineError, type OpResult } from './errors'
-import { buildEvents, changedIdsOf } from './insertNotes'
+import { buildEvents, changedIdsOf, extendTrillLines } from './insertNotes'
 import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
@@ -35,8 +35,8 @@ export interface InsertCaptureParams {
   octave?: number
   /** Tempo of the recording in quarter notes per minute, instead of the count-in or the estimate. */
   tempo?: number
-  /** Chords: keep all notes, the highest or the lowest. */
-  chords?: Voice
+  /** Chords: keep all notes, the highest or the lowest; "split" shares them between the hands of a piano. */
+  chords?: Voice | 'split'
   /** 1-based voice of the staff (default 1); the other voices stay. */
   voice?: number
 }
@@ -77,30 +77,72 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   const timeline = new Timeline(score, index + MAX_MEASURES)
   const anchor = timeline.start(index) + offset
   const octave = params.octave ?? 0
-  const rendered = renderCapture({
-    capture,
-    timeline,
-    anchor,
-    grid: params.grid,
-    keep: params.keep,
-    qpm: params.tempo,
-    voice: params.chords,
-    octave: params.keep === 'rhythm' ? 0 : octave,
-    sequence: params.keep === 'rhythm' ? rhythmSequence(staff, params.pitches, octave) : undefined,
-  })
-  const start = timeline.locate(rendered.regionStart)
-  const where = `${capture.id} on ${staff.name}${voiceText(voice)}`
-  const events = buildEvents(score, staff, rendered.notes, where)
-  const { placed, lastMeasure } = writeEvents(score, staff, start.index, fromTicks(start.local), events, voice)
-  const notes = placed.filter((event) => event.kind === 'note')
-  const heads = notes.flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : []))
-  const register = heads.length > 0 ? `, ${formatMidiRange(Math.min(...heads), Math.max(...heads), placed)}` : ''
+  const split = params.chords === 'split'
+  const partStaves = staff.part ? score.staves.filter((other) => other.part?.id === staff.part!.id) : [staff]
+  if (split && partStaves.length < 2) {
+    throw new EngineError(
+      `chords "split" shares a capture between the two staves of a piano; ${staff.id} "${staff.name}" has one staff`,
+    )
+  }
+  const targets: { staff: Staff; hand?: Hand }[] = split
+    ? [
+        { staff: partStaves[0], hand: 'right' },
+        { staff: partStaves[1], hand: 'left' },
+      ]
+    : [{ staff }]
+
+  const changedIds: string[] = []
+  const warnings: string[] = []
+  const written: string[] = []
+  let first: Rendered | undefined
+  for (const target of targets) {
+    let rendered: Rendered
+    try {
+      rendered = renderCapture({
+        capture,
+        timeline,
+        anchor,
+        grid: params.grid,
+        keep: params.keep,
+        qpm: params.tempo,
+        voice: split ? 'all' : (params.chords as Voice | undefined),
+        hand: target.hand,
+        octave: params.keep === 'rhythm' ? 0 : octave,
+        sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
+      })
+    } catch (error) {
+      // A hand that played nothing keeps its measures.
+      if (split && error instanceof EngineError && /has no note for the/.test(error.message)) {
+        written.push(`nothing for the ${target.hand} hand (${target.staff.id})`)
+        continue
+      }
+      throw error
+    }
+    if (!first) {
+      first = rendered
+      warnings.push(...rendered.warnings)
+    }
+    const start = timeline.locate(rendered.regionStart)
+    const where = `${capture.id} on ${target.staff.name}${voiceText(voice)}`
+    const events = buildEvents(score, target.staff, rendered.notes, where)
+    const { placed, lastMeasure } = writeEvents(score, target.staff, start.index, fromTicks(start.local), events, voice)
+    extendTrillLines(target.staff, placed, voice)
+    const heads = placed.flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : []))
+    const register = heads.length > 0 ? `, ${formatMidiRange(Math.min(...heads), Math.max(...heads), placed)}` : ''
+    changedIds.push(...changedIdsOf(placed))
+    warnings.push(...rangeWarnings(target.staff, placed))
+    written.push(
+      `on ${target.staff.id} "${target.staff.name}"${voiceText(voice)}${target.hand ? ` (${target.hand} hand)` : ''}, ` +
+        `measures ${start.index + 1}–${lastMeasure + 1}: ${rendered.count} note(s) or chord(s)${register}`,
+    )
+  }
+  if (!first) throw new EngineError(`${capture.id} is empty: nothing was heard`)
   return {
-    changedIds: changedIdsOf(placed),
-    warnings: [...rendered.warnings, ...rangeWarnings(staff, placed)],
+    changedIds,
+    warnings,
     summary:
-      `Wrote ${capture.id} (keep ${params.keep}) on ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${start.index + 1}–${lastMeasure + 1}: ` +
-      `${rendered.count} note(s) or chord(s)${register}; ${renderedText(rendered, params.grid)}` +
+      `Wrote ${capture.id} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ${written.join('; ')}; ` +
+      renderedText(first, params.grid) +
       (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : ''),
   }
 }

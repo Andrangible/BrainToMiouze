@@ -207,6 +207,161 @@ describe('long MIDI takes', () => {
   })
 })
 
+/**
+ * André's first takes on his Roland FP-7 (debug export of 10 Dec. 2026), with a count-in at 60:
+ * [midi, start, duration, velocity]. c1: a phrase in Ab major with both hands, its first chord rolled
+ * and late after the count-in; c2: a melody in Eb major with a mordent, a trill and grace notes.
+ */
+const FP7_C1: [number, number, number, number][] = [
+  [51, 0.415, 0.122, 16],
+  [56, 0.452, 0.068, 17],
+  [63, 0.462, 3.343, 21],
+  [60, 0.515, 0.055, 30],
+  [72, 0.521, 1.779, 30],
+  [70, 2.323, 0.779, 51],
+  [68, 3.071, 0.76, 48],
+  [67, 3.799, 0.472, 49],
+  [63, 3.993, 0.364, 40],
+  [54, 4.296, 3.845, 39],
+  [61, 4.313, 3.895, 30],
+  [66, 4.314, 0.992, 49],
+  [58, 4.326, 3.954, 31],
+  [68, 5.248, 0.846, 45],
+  [70, 6.1, 1.038, 62],
+  [73, 7.139, 0.965, 48],
+  [75, 8.089, 0.215, 49],
+  [60, 8.287, 3.714, 21],
+  [53, 8.292, 3.728, 24],
+  [72, 8.294, 3.702, 45],
+]
+const FP7_C1_PEDAL: [number, number][] = [
+  [0.438, 4.275],
+  [4.303, 4.347],
+  [8.136, 8.184],
+]
+const FP7_C2: [number, number, number, number][] = [
+  [65, 0.313, 1.052, 46],
+  [67, 1.371, 1.048, 33],
+  [68, 2.862, 0.559, 63],
+  [72, 3.366, 0.755, 76],
+  [75, 4.14, 0.252, 47],
+  [74, 4.406, 0.671, 56],
+  [70, 5.375, 0.805, 37],
+  [82, 6.398, 0.091, 32],
+  [80, 8.074, 0.092, 32],
+  [79, 8.174, 0.143, 39],
+  [80, 8.357, 0.842, 47],
+  [82, 9.165, 0.193, 47],
+  [79, 9.37, 0.258, 55],
+  [80, 9.597, 0.197, 42],
+  [77, 9.817, 0.243, 49],
+  [79, 10.053, 0.294, 49],
+  [75, 10.317, 0.349, 61],
+  [77, 10.682, 0.314, 35],
+  [74, 11.034, 0.445, 28],
+  [75, 11.451, 0.527, 34],
+  [72, 11.976, 0.999, 56],
+  [77, 12.976, 0.511, 35],
+  [79, 13.509, 0.842, 30],
+  [75, 14.341, 0.092, 37],
+  [74, 14.499, 1.875, 32],
+  [75, 16.402, 0.222, 34],
+  [77, 16.64, 0.151, 33],
+  [75, 16.806, 0.064, 45],
+  [77, 16.91, 0.084, 20],
+  [75, 16.989, 0.092, 43],
+  [77, 17.106, 0.064, 25],
+  [75, 17.162, 0.106, 63],
+  [77, 17.272, 0.12, 36],
+  [75, 17.347, 0.361, 65],
+  [74, 17.685, 0.216, 38],
+  [72, 17.933, 0.358, 38],
+  [77, 18.303, 0.908, 30],
+  [80, 19.29, 0.079, 20],
+  [79, 19.429, 0.877, 45],
+  [75, 20.331, 0.152, 32],
+  [74, 20.475, 1.425, 37],
+  [70, 21.967, 0.483, 28],
+  [74, 22.514, 0.056, 36],
+  [72, 22.593, 1.931, 32],
+]
+const FP7_C2_PEDAL: [number, number][] = [
+  [2.032, 4.432],
+  [4.45, 4.475],
+  [4.768, 8.286],
+  [8.314, 8.338],
+  [14.32, 14.397],
+]
+
+function fp7(notes: [number, number, number, number][], pedal: [number, number][]): Score {
+  const sc = createEmptyScore()
+  addStaff(sc, { instrument: 'piano' })
+  addCapture(sc, {
+    kind: 'notes',
+    duration: 24.6,
+    click: { qpm: 60, downbeat: 0.25 },
+    notes: notes.map(([midi, start, duration, velocity]) => ({ midi, start, duration, confidence: 1, velocity })),
+    midi: { from: 'keyboard', name: 'Roland FP Series', pedal },
+  })
+  return sc
+}
+
+/** The view of a staff from measure 1, without ids. */
+function staffLine(sc: Score, index: number): string {
+  const id = sc.staves[index].id
+  const line = scoreView(sc)
+    .split('\n')
+    .find((text) => text.startsWith(`${id} m1:`))!
+  return line.slice(line.indexOf('m1:')).replace(/#[a-z]\d+/g, '')
+}
+
+describe("André's first takes on the FP-7", () => {
+  it('writes a rolled chord on the beat, late after the count-in, shared between the hands, in Ab major', () => {
+    const sc = fp7(FP7_C1, FP7_C1_PEDAL)
+    expect(captureView(sc)).toContain('likely key Ab major (its notes are spelled in it; the score is in C major)')
+    const result = insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    expect(result.summary).toContain('shared between the hands')
+    expect(result.warnings.join('\n')).toMatch(/c1 note 17 \(Eb5 at 8\.09 s\) is a grace note before C5/)
+    expect(result.warnings.join('\n')).not.toMatch(/dropped/)
+    const right = staffLine(sc, 0)
+    expect(right).toMatch(/^m1: <C4 Eb4 C5>h Bb4e\. Ab4/)
+    expect(right).toContain('| m2: <Bb3 Db4 Gb4>q Ab4q Bb4q Db5q')
+    expect(staffLine(sc, 1)).toMatch(/^m1: <Eb3 Ab3>w \| m2: Gb3w/)
+  })
+
+  it('folds the mordent, the trill and the grace notes of a melody, and keeps every other note', () => {
+    const sc = fp7(FP7_C2, FP7_C2_PEDAL)
+    expect(captureView(sc)).toContain('likely key Eb major')
+    const result = insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    const warnings = result.warnings.join('\n')
+    expect(warnings).toContain('c1 notes 9–11 (Ab5 G5 from 8.07 s) written as a mordent on Ab5')
+    expect(warnings).toContain('c1 notes 26–34 (Eb5 F5 from 16.40 s) written as a trill on Eb5')
+    expect(warnings.match(/is a grace note/g)).toHaveLength(4)
+    expect(warnings).not.toMatch(/dropped/)
+    expect(result.summary).toContain('nothing for the left hand')
+    const right = staffLine(sc, 0)
+    expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5q~/)
+    expect(right).toContain('+mordent')
+    expect(right).toMatch(/Eb5[a-z.]*~?tr/)
+  })
+})
+
 describe('rubato', () => {
   it('follows a tempo that breathes by 5 % over each phrase, with quarters and eighths', () => {
     // Four-measure phrases: quarter, two eighths, quarter, quarter; the tempo swells and relaxes.
