@@ -5,13 +5,16 @@
   import { referenceProvider } from './agent/providers/scripted'
   import type { RecordRequest } from './agent/agent'
   import type { Dictation } from './agent/prompt'
-  import type { CaptureKind } from './audio/analyze'
+  import type { CaptureKind, Recording } from './audio/analyze'
   import { endsWithTrigger, expectsRecording, PLAYED_MARK, relayOverrun } from './audio/anticipate'
   import { preloadTranscription, transcribeRecording } from './audio/capture'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { MANUAL_MONITOR } from './audio/monitor'
   import { ANALYSIS_RATE, resample } from './audio/resample'
   import { encodeWav } from './audio/wav'
+  import { captureToMidiFile } from './midi/file'
+  import { midiCapture, type MidiInput, type MidiRecording, type MidiTakeHandle, webMidiInput } from './midi/input'
+  import { MANUAL_MIDI_TAKE } from './midi/take'
   import { AUDIO_CORPUS } from './corpus/audio'
   import { CORPUS } from './corpus/commands'
   import { createEmptyScore } from './engine/empty'
@@ -180,11 +183,17 @@
   const speechOutput = webSpeechOutput()
   // Music into the microphone (audio captures), when the browser can record.
   const audioInput = webAudioInput()
+  // Or on a MIDI keyboard (setting): access asked for only once the setting is chosen (a prompt in Chrome).
+  let midiInput = $state.raw<MidiInput | undefined>()
+  let midiDevices = $state<string[]>([])
+  let midiError = $state<string | undefined>()
+  /** A take from the microphone or from the MIDI keyboard. */
+  type TakeHandle = RecordingHandle | MidiTakeHandle
   let recording = $state<RecordingView | undefined>()
   let recordNotice = $state<string | undefined>()
-  let recorder: RecordingHandle | undefined
+  let recorder: TakeHandle | undefined
   /** Started when the command announced music to come, before the agent asks for it. */
-  let anticipated: RecordingHandle | undefined
+  let anticipated: TakeHandle | undefined
   /** Sounds recorded during the current command, in order, for the history's download links. */
   let commandSounds: Uint8Array[] = []
   /** Sound of each capture recorded in this page ("entry id:capture id" → object URL). */
@@ -215,6 +224,28 @@
     else if (whisperState.phase === 'error') untrack(() => (whisperState = { phase: 'off' }))
   })
   const recordingPrefs = $derived(recordingSettings(stored))
+  /** Takes come from the MIDI keyboard (setting, and access granted), else from the microphone. */
+  const useMidi = $derived(recordingPrefs.source === 'midi' && !!midiInput)
+  const canRecord = $derived(useMidi || !!audioInput)
+  $effect(() => {
+    if (recordingPrefs.source === 'midi') untrack(() => void connectMidi())
+  })
+
+  /** Asks the browser for the MIDI keyboards, once; the list follows what is plugged in. */
+  async function connectMidi(): Promise<void> {
+    if (midiInput) return
+    try {
+      const input = await webMidiInput()
+      midiInput = input
+      midiError = undefined
+      midiDevices = input.devices()
+      input.onDevicesChange((names) => (midiDevices = names))
+      void logEvent('midi', { phase: 'access', devices: midiDevices }, projectId)
+    } catch (error) {
+      midiError = error instanceof Error ? error.message : String(error)
+      void logEvent('midi', { phase: 'access', error: midiError }, projectId)
+    }
+  }
   /** Manual: nothing is sent before « Envoyer », and only « Terminer » ends a recording. */
   const manual = $derived(sendMode(stored) === 'manual')
   const captureIds = $derived((score.captures ?? []).map((capture) => capture.id))
@@ -371,6 +402,13 @@
   async function openChosenFile(file: File): Promise<void> {
     try {
       const opened = await openFile(file, (bytes, name) => importScoreFile(bytes, name, browserParseXml))
+      // A MIDI file: its tracks become captures of the score already open, to place with a command.
+      if (opened.kind === 'midi') {
+        if (pending) return showNotice('Attendez la fin de la commande en cours pour ouvrir un fichier MIDI.', true)
+        void logEvent('midi', { phase: 'file', name: opened.name, written: opened.read.written }, projectId)
+        update(recordCapture(session, opened.read.captures, `Fichier MIDI « ${opened.name} »`, opened.read.warnings))
+        return
+      }
       if (opened.kind === 'import') {
         openNewProject(opened.session)
         return
@@ -445,7 +483,7 @@
     // "Insère ce motif…": listen right away, the agent will ask for this recording.
     if (
       !played &&
-      audioInput &&
+      canRecord &&
       recordingPrefs.anticipate &&
       !localIntent(command) &&
       expectsRecording(command, { hasSelection: !!selection, justRecorded: session.entries.at(-1)?.kind === 'capture' })
@@ -476,7 +514,7 @@
       },
       selection: $state.snapshot(selection),
       askUser,
-      recordAudio: played ? () => takePlayed(played) : audioInput ? recordForAgent : undefined,
+      recordAudio: played ? () => takePlayed(played) : canRecord ? recordForAgent : undefined,
       listening: played ? 'played' : !!anticipated,
       dictated,
       signal: controller.signal,
@@ -542,14 +580,15 @@
     if ((!selection || pending) && untrack(() => radial)) radial = undefined
   })
 
-  /** Opens the microphone; the progress shows in the command bar. */
-  function startRecording(forAgent: boolean, endSilence?: number): RecordingHandle | undefined {
+  /** Opens the microphone, or listens to the MIDI keyboard; the progress shows in the command bar. */
+  function startRecording(forAgent: boolean, endSilence?: number): TakeHandle | undefined {
+    if (useMidi && midiInput) return startMidiTake(midiInput, forAgent, endSilence)
     if (!audioInput) return undefined
     speechOutput?.cancel()
     preloadTranscription()
     const prefs = recordingPrefs
     recording = { phase: 'starting', seconds: 0, onsets: 0, level: 0, forAgent }
-    const handle = audioInput.start({
+    const handle: TakeHandle = audioInput.start({
       countIn: prefs.countIn ? { qpm: prefs.tempo, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
       metronome: prefs.countIn && prefs.metronome,
       monitor: manual ? MANUAL_MONITOR : { endSilence: endSilence ?? prefs.endSilence },
@@ -571,22 +610,76 @@
     return handle
   }
 
+  /** A take on the MIDI keyboard: same view, same end after a silence, a count-in if set. */
+  function startMidiTake(input: MidiInput, forAgent: boolean, endSilence?: number): TakeHandle {
+    speechOutput?.cancel()
+    const prefs = recordingPrefs
+    recording = { phase: 'starting', seconds: 0, onsets: 0, level: 0, forAgent, midi: true }
+    const handle = input.start({
+      countIn: prefs.countIn ? { qpm: prefs.tempo, beats: score.measures.at(-1)?.time.beats ?? 4 } : undefined,
+      metronome: prefs.countIn && prefs.metronome,
+      take: manual ? MANUAL_MIDI_TAKE : { endSilence: endSilence ?? prefs.endSilence },
+      onBeatClock: (clock) => {
+        if (recording && recorder === handle) recording.beat = clock
+      },
+      onProgress: (progress) => {
+        if (!recording || recorder !== handle) return
+        recording.phase = progress.phase
+        recording.seconds = progress.seconds
+        recording.onsets = progress.onsets
+        recording.level = progress.level
+      },
+    })
+    midiHandles.add(handle)
+    recorder = handle
+    void handle.done.then(() => {
+      if (recording && recorder === handle && recording.forAgent && handle === anticipated) recording.phase = 'waiting'
+    })
+    return handle
+  }
+
+  const midiHandles = new WeakSet<TakeHandle>()
+
   const RECORD_REASONS: Record<string, string> = {
     nothing: 'Rien entendu : jouez, chantez ou tapez plus près du micro.',
     cancelled: 'Enregistrement annulé.',
   }
+  const MIDI_REASONS: Record<string, string> = {
+    nothing: 'Aucune note jouée sur le clavier MIDI.',
+    cancelled: 'Prise MIDI annulée.',
+  }
 
   /** Waits for the end of a recording and transcribes it; the sound is kept for the history. */
   async function finishRecording(
-    handle: RecordingHandle,
+    handle: TakeHandle,
     kind: CaptureKind,
   ): Promise<{ data?: CaptureData; wav?: Uint8Array; reason?: string }> {
-    const result = await handle.done
+    const result: Recording | MidiRecording | undefined = await handle.done
     if (recorder === handle) recorder = undefined
+    const midi = midiHandles.has(handle)
     if (!result) {
       recording = undefined
-      void logEvent('recording', { kind, result: 'none', reason: handle.reason }, projectId)
-      return { reason: handle.reason && (RECORD_REASONS[handle.reason] ?? handle.reason) }
+      void logEvent('recording', { kind, result: 'none', reason: handle.reason, midi }, projectId)
+      const reasons = midi ? MIDI_REASONS : RECORD_REASONS
+      return { reason: handle.reason && (reasons[handle.reason] ?? handle.reason) }
+    }
+    // MIDI: the notes are exact, nothing to transcribe and no sound to keep (a .mid is made from the capture).
+    if ('take' in result) {
+      recording = undefined
+      const data = midiCapture(result, kind)
+      void logEvent(
+        'recording',
+        {
+          kind,
+          source: 'midi',
+          end: result.end,
+          devices: result.devices,
+          messages: result.take.messages,
+          capture: data,
+        },
+        projectId,
+      )
+      return data.notes.length > 0 ? { data } : { reason: MIDI_REASONS.nothing }
     }
     if (recording) recording.phase = 'analyzing'
     try {
@@ -633,7 +726,7 @@
 
   /** Relay: records the music announced by the dictated phrase; true when something was played. */
   async function playForRelay(): Promise<boolean> {
-    if (!audioInput || recorder || pending) return false
+    if (!canRecord || recorder || pending) return false
     recordNotice = undefined
     const handle = startRecording(true, recordingPrefs.relaySilence)
     if (!handle) return false
@@ -722,6 +815,18 @@
     lastSound = undefined
   }
 
+  /** A MIDI capture as a .mid file: for the corpus, or to open it elsewhere. */
+  async function downloadMidi(id: string): Promise<void> {
+    const capture = score.captures?.find((candidate) => candidate.id === id)
+    if (!capture) return
+    const name = `${capture.midi?.name ? `${capture.midi.name}-` : ''}${capture.id}`.replace(/[\\/:*?"<>|]+/g, '-')
+    const hint = await saveFile(captureToMidiFile(capture), `${name}.mid`, 'audio/midi', {
+      title: `Prise MIDI ${capture.id}`,
+      downloadedHint: 'la prise MIDI, pour le corpus ou pour l’ouvrir ailleurs.',
+    })
+    if (hint) showNotice(hint)
+  }
+
   async function downloadLastSound(): Promise<void> {
     if (!lastSound) return
     const hint = await saveFile(lastSound.wav, `enregistrement-${lastSound.captureId}.wav`, 'audio/wav', {
@@ -741,7 +846,7 @@
       midi: note.midi ?? 76,
       time: note.start - first,
       duration: Math.max(0.12, note.duration),
-      velocity: 80,
+      velocity: note.velocity ?? 80,
     }))
     const duration = Math.max(...notes.map((note) => note.time + note.duration))
     playError = undefined
@@ -921,7 +1026,9 @@
       onUndo={() => update(undo(session))}
       {captureAudio}
       {captureIds}
+      midiCaptureIds={(score.captures ?? []).filter((capture) => capture.midi).map((capture) => capture.id)}
       onPlayCapture={playCapture}
+      onDownloadMidi={downloadMidi}
     />
   </main>
   <div class="bottom" bind:clientHeight={bottomHeight}>
@@ -942,7 +1049,7 @@
         controller?.abort()
       }}
       onClearSelection={() => (selection = undefined)}
-      recorder={!!audioInput}
+      recorder={canRecord}
       {recording}
       {recordNotice}
       onRecord={recordFirst}
@@ -950,7 +1057,7 @@
       onCancelRecording={() => recorder?.cancel()}
       countIn={recordingPrefs}
       onCountIn={(patch) => saveSettings((stored = { ...stored, recording: { ...recordingPrefs, ...patch } }))}
-      relay={audioInput && speechInput && recordingPrefs.relay
+      relay={canRecord && speechInput && recordingPrefs.relay
         ? {
             triggers: (phrase) =>
               endsWithTrigger(phrase, {
@@ -1006,6 +1113,9 @@
   speechInput={!!speechInput}
   speechOutput={!!speechOutput}
   audioInput={!!audioInput}
+  midiAvailable={typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator}
+  {midiDevices}
+  midiError={recordingPrefs.source === 'midi' ? midiError : undefined}
   onSave={saveAgentSettings}
   onClose={() => (settingsOpen = false)}
   {whisperState}

@@ -47,6 +47,8 @@ export const OPEN_MIME_TYPES = [
   'application/vnd.recordare.musicxml+xml',
   'application/vnd.recordare.musicxml',
   'application/zip',
+  'audio/midi',
+  'audio/x-midi',
   'application/octet-stream',
   'text/plain',
 ]
@@ -57,5 +59,7 @@ export const OPEN_MIME_TYPES = [
  * the extensions.
  */
 export function openAccept(touch = isTouch()): string {
-  return (touch ? OPEN_MIME_TYPES : ['.btm', '.musicxml', '.xml', '.mxl', ...OPEN_MIME_TYPES]).join(',')
+  return (touch ? OPEN_MIME_TYPES : ['.btm', '.musicxml', '.xml', '.mxl', '.mid', '.midi', ...OPEN_MIME_TYPES]).join(
+    ',',
+  )
 }

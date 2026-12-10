@@ -17,7 +17,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
   - le relais avec des pauses et des « euh » au milieu (« transcrit ces notes euh au piano mesure 12 », « transcrit ceci euh à la mesure 12 ») : la musique ne doit partir qu'à la fin de la phrase ; sinon envoyer l'export de débogage (heures des mots dans `trailMs`) pour régler la pause de 1,5 s ;
   - noter ce qui rate (notes manquées ou en trop, tempo, octave, fin trop tôt ou trop tard, relais qui ne se déclenche pas) et envoyer les prises concernées par « ⋯ → Dernier enregistrement (WAV) » ou l'export de débogage, pour régler les seuils sur du vrai son.
 - **Prises du corpus audio** : les enregistrer (mode d'emploi dans `corpus-audio/README.md`), les ajouter au dépôt et relancer `npm run corpus -- --corpus audio`. Si tout passe avec de vraies prises, le J5 est validé.
-- **Piano MIDI (J6)** : le Roland FP-7 a-t-il une sortie USB (ou seulement des prises MIDI, avec une interface USB) ? Branché à la Surface puis à la Galaxy Tab, est-il vu par Chrome ou Edge (Web MIDI) ? Enregistrer quelques fichiers `.mid` de jeu typique (classique avec rubato, jazz swingué, accords) pour le futur corpus MIDI.
+- **Piano MIDI (J6)** : le Roland FP-7 a-t-il une sortie USB (ou seulement des prises MIDI, avec une interface USB) ? Branché à la Surface puis à la Galaxy Tab, est-il vu par Chrome ou Edge ? **Depuis le 10 déc.** : Réglages → Enregistrement de musique → « Jouer : sur un clavier MIDI », Enregistrer (le navigateur demande l'autorisation) ; le clavier doit apparaître sous le choix. Puis ⏺ et jouer (la prise finit 2 s après le dernier relâchement de touche et de pédale), ou « insère ce motif à la mesure 5 à la main droite » puis jouer, ou le relais (« transcris ceci », jouer au clavier, « à la main gauche mesure 3 »). Avec et sans décompte (♩). Le résumé de la prise donne-t-il les bonnes notes, et la pédale ? Le tempo est-il bien suivi sur une longue prise jouée régulièrement, puis avec rubato (limite attendue : voir `docs/journal.md`, 10 déc.) ? Télécharger les prises par « Fichier MIDI » dans l'historique, et enregistrer aussi quelques fichiers `.mid` avec l'enregistreur du FP-7 (classique avec rubato, jazz swingué, accords), à ouvrir par « Ouvrir un fichier… » : ce sera le corpus MIDI.
 - **Décompte et témoin des temps** : le bouton ♩ à côté de ⏺ (clic : décompte ; appui long : tempo), puis jouer en suivant les points qui s'allument, sans métronome. Le témoin suffit-il pour rester en mesure ? L'appui long ouvre-t-il bien le tempo sur le téléphone ?
 - **Voix sur téléphone**, maintenant que la dictée et l'enregistrement s'enchaînent sur le même micro.
 - **Import de vrais fichiers de MuseScore Studio** (`.mxl` et `.musicxml` : une partition à lui, ou le MusicXML du corpus rouvert puis réexporté par MuseScore). Ensuite, ajouter ces fichiers aux fixtures de `src/engine/import/fixtures/` avec leur résultat attendu.
@@ -63,8 +63,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Étapes prévues (ordre revu le 9 déc. : les voix d'abord, prérequis de l'écriture des prises) :
   1. **Plusieurs voix par portée**. Fait le 9 déc. dans le moteur, l'export et l'import MusicXML, l'affichage, la vue du modèle, l'écoute, le `.btm`, le menu radial (changer de voix, séparer et fusionner les hampes) et les outils de l'agent (`voice`, règle du prompt, commandes 22 à 25 du corpus ; `docs/journal.md`). Reste :
      - capture écrite sur plusieurs voix (`capture/spell.ts`), avec la séparation des voix de l'étape 4.
-  2. Source MIDI : Web MIDI et `.mid` → capture (vélocité, pédale), écrite avec la quantification actuelle ; vue de la capture ; essai avec le FP-7.
-  3. Tempo et rubato : carte de tempo, mesure, grille plus riche (triples croches, quintolets, n-olets selon le type de saisie).
+  2. Source MIDI. Fait le 10 déc. (`docs/journal.md`) : Web MIDI et `.mid` → captures (vélocité, pédale, pistes), réglage micro ou clavier, téléchargement `.mid` des prises, suivi simple du tempo des longues prises. Reste : essai avec le FP-7 (ci-dessus) ; import d'un `.mid` comme partition entière (aujourd'hui, des captures à placer) ; lire les changements de chiffrage et de tempo d'un fichier écrit (seuls les premiers comptent).
+  3. Tempo et rubato : un suivi global des temps à la place du suivi pas à pas du 10 déc. (qui ne tient qu'un rubato de ±2 à 4 % avec le décalage humain d'une note à l'autre) : programmation dynamique sur des temps candidats (variation de tempo pénalisée, attaques sur les temps et leurs divisions simples), ou PM2S ; carte de tempo gardée dans la capture et montrée au modèle ; mesure détectée ; grille plus riche (triples croches, quintolets, n-olets selon le type de saisie).
   4. Séparation des voix et des mains ; accords arpégés, pédale, petits décalages.
   5. Type de saisie jazz (swing écrit droit).
   6. Corpus MIDI (vraies prises d'André dans `corpus-midi/`), mesuré avec une métrique type MV2H.
@@ -112,7 +112,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 ## Fichiers et projets
 
 - Ouvrir un fichier depuis le système sur ordinateur (`file_handlers` du manifeste).
-- Import MIDI (avec la quantification du J5), MEI, ABC.
+- Import d'un MIDI comme partition entière (aujourd'hui des captures à placer), MEI, ABC.
 - Mes partitions : ne charger que le résumé des projets (la liste charge aujourd'hui les instantanés).
 
 ## Après le MVP

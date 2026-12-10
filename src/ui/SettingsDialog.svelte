@@ -25,6 +25,12 @@
     speechOutput: boolean
     /** The browser can record the microphone (audio captures). */
     audioInput?: boolean
+    /** The browser has Web MIDI (Chrome, Edge): takes can come from a MIDI keyboard. */
+    midiAvailable?: boolean
+    /** MIDI keyboards connected, once access is granted. */
+    midiDevices?: string[]
+    /** Why MIDI access failed (refused, no Web MIDI). */
+    midiError?: string
     onSave: (stored: StoredSettings) => void
     onClose: () => void
     /** Builds and saves the debug .zip; resolves with a message for the person. */
@@ -40,6 +46,9 @@
     speechInput,
     speechOutput,
     audioInput = false,
+    midiAvailable = false,
+    midiDevices = [],
+    midiError,
     onSave,
     onClose,
     onExportDebug,
@@ -276,7 +285,30 @@
     {/if}
 
     <h3>Enregistrement de musique</h3>
-    {#if draft.recording && audioInput}
+    {#if draft.recording && (audioInput || midiAvailable)}
+      {#if midiAvailable}
+        <label class="field">
+          Jouer
+          <select bind:value={draft.recording.source} data-testid="recording-source">
+            <option value="microphone" disabled={!audioInput}>dans le micro (voix, piano, rythme tapé)</option>
+            <option value="midi">sur un clavier MIDI (USB)</option>
+          </select>
+        </label>
+        {#if draft.recording.source === 'midi'}
+          <p class="help" data-testid="midi-devices">
+            {#if midiError}
+              <span class="error">{midiError}</span>
+            {:else if stored.recording?.source !== 'midi'}
+              Enregistrez les réglages : le navigateur demandera l’accès aux claviers MIDI.
+            {:else if midiDevices.length === 0}
+              Aucun clavier MIDI branché : branchez-le en USB (il apparaît ici aussitôt).
+            {:else}
+              Clavier{midiDevices.length > 1 ? 's' : ''} : {midiDevices.join(', ')}. Les notes, la vélocité et la pédale
+              sont reçues telles quelles, sans transcription.
+            {/if}
+          </p>
+        {/if}
+      {/if}
       <label class="check">
         <input type="checkbox" bind:checked={draft.recording.anticipate} />
         Écouter dès qu’une commande annonce un motif (« insère ce motif… »), sans attendre l’agent
@@ -297,7 +329,9 @@
       </label>
       <label class="check">
         <input type="checkbox" bind:checked={draft.recording.metronome} disabled={!draft.recording.countIn} />
-        Métronome pendant l’enregistrement (avec des écouteurs)
+        Métronome pendant l’enregistrement ({draft.recording.source === 'midi'
+          ? 'possible sans écouteurs au clavier MIDI'
+          : 'avec des écouteurs'})
       </label>
       <label class="field">
         Fin après un silence de (mode automatique)
@@ -309,7 +343,8 @@
       </label>
       <p class="help">
         Le bouton ⏺ enregistre ce que vous jouez, chantez ou tapez ; la transcription se fait dans ce navigateur, le son
-        n’est envoyé nulle part. Sans décompte, le tempo est estimé.
+        n’est envoyé nulle part. Sans décompte, le tempo est estimé. Un fichier MIDI (.mid) s’ouvre aussi par « Ouvrir
+        un fichier… » : ses notes deviennent une prise à placer.
       </p>
       {#if speechInput}
         <label class="check">
@@ -344,7 +379,7 @@
         {/if}
       {/if}
     {:else}
-      <p class="help">Ce navigateur ne peut pas enregistrer le micro.</p>
+      <p class="help">Ce navigateur ne peut pas enregistrer le micro ni écouter un clavier MIDI.</p>
     {/if}
 
     <h3>Débogage</h3>

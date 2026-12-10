@@ -146,7 +146,7 @@ test('a file that is neither a project nor MusicXML is refused with a message', 
     buffer: Buffer.from('bonjour'),
   })
   await expect(page.getByTestId('export-notice')).toContainText(
-    'n’est ni un projet BrainToMiouze ni un fichier MusicXML',
+    'n’est ni un projet BrainToMiouze, ni un fichier MusicXML, ni un fichier MIDI',
   )
 })
 

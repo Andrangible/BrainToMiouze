@@ -42,6 +42,11 @@ const CLICK_DRIFT = 1.12
 const DRIFT_WEIGHT = 40
 /** Below this many onsets, the drift costs more: three notes fit many tempos, and move far from the count-in. */
 const DRIFT_NOTES = 12
+/**
+ * The tempo is searched on this many first onsets, then refined on the whole capture: the search costs
+ * the number of tempos tried times the onsets, and gets finer as the span grows.
+ */
+const SEARCH_ONSETS = 32
 /** An onset is moved to a free grid point only if this does not displace it by more (seconds). */
 const MAX_SHIFT = 0.105
 
@@ -242,6 +247,8 @@ export interface QuantizedOnsets {
 export interface QuantizeOptions {
   plan: GridPlan
   anchor: number
+  /** Tempo already decided (tempo following): the onsets are placed with it, labelled as `tempo`. */
+  fixed?: { timing: Timing; tempo: QuantizedOnsets['tempo'] }
   /** Tempo given by the caller, in quarter notes per minute. */
   qpm?: number
   click?: { qpm: number; downbeat: number }
@@ -278,6 +285,11 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
     timing,
   })
 
+  if (options.fixed) {
+    const { timing, tempo } = options.fixed
+    const fixedContext: SnapContext = { ...context, firstOnAnchor: tempo !== 'click' }
+    return result(snapAll(times, timing.phase, timing.secondsPerTick, fixedContext), timing, tempo)
+  }
   if (options.click) {
     // The downbeat is fixed (latency measured on the clicks); the tempo may drift a little from the
     // count-in when the onsets fit a nearby tempo much better.
@@ -310,24 +322,27 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
     return result(snapAll(times, timing.phase, timing.secondsPerTick, context), timing, 'estimated')
   }
 
-  // Search the tempo on a logarithmic scale: grid fit + metric simplicity + prior near 90.
-  const span = times[times.length - 1] - times[0]
+  // Search the tempo on a logarithmic scale: grid fit + metric simplicity + prior near 90. On the first
+  // onsets only: the search step shrinks as the span grows, and a long MIDI take would cost minutes.
+  const head = times.slice(0, SEARCH_ONSETS)
+  const span = head[head.length - 1] - head[0]
   const ratio = 1 + Math.min(0.005, 0.01 / Math.max(span, 0.01))
   let best: { cost: number; qpm: number; snap: Snap; timing: Timing } | undefined
   for (let qpm = MIN_QPM; qpm <= MAX_QPM; qpm *= ratio) {
-    const timing = { secondsPerTick: spt(qpm), phase: times[0] }
-    const snap = fitted(times, timing, context)
+    const timing = { secondsPerTick: spt(qpm), phase: head[0] }
+    const snap = fitted(head, timing, context)
     const prior = Math.log2(qpm / DEFAULT_QPM)
     const ternaryPenalty = snap.ternary.size
-    const cost = (snap.cost + ternaryPenalty) / (times.length - 1) + 2 * prior * prior
+    const cost = (snap.cost + ternaryPenalty) / (head.length - 1) + 2 * prior * prior
     const closer = best && Math.abs(Math.log2(qpm / DEFAULT_QPM)) < Math.abs(Math.log2(best.qpm / DEFAULT_QPM))
     if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && closer)) {
-      best = { cost, qpm, snap, timing: { ...timing, phase: adjustPhase(times, snap, timing, context) } }
+      best = { cost, qpm, snap, timing: { ...timing, phase: adjustPhase(head, snap, timing, context) } }
     }
   }
   let { snap, timing } = best!
 
   // Refine tempo and phase by least squares on the chosen positions, then place again.
+  if (times.length > head.length) snap = snapAll(times, timing.phase, timing.secondsPerTick, context)
   for (let round = 0; round < 3; round++) {
     const ps = snap.ticks.map((tick) => tick - anchor)
     const pm = mean(ps)
@@ -348,6 +363,125 @@ export function quantizeOnsets(times: number[], options: QuantizeOptions): Quant
   return result(snap, timing, 'estimated')
 }
 
+/** Onsets of the recent past that give the local tempo, and onsets placed at a time with it. */
+const FOLLOW_MIN_POINTS = 3
+/** Onsets whose tempo is searched before following: a few measures, shorter than a phrase of rubato. */
+const FOLLOW_START = 12
+/** Onsets read ahead with the local tempo before it is measured again (then up to the end of their beat). */
+const FOLLOW_STEP = 1
+/** The local tempo is measured on the onsets of the last four quarter notes. */
+const FOLLOW_SPAN = 4 * QUARTER
+/** The local tempo stays within this ratio of the tempo found at the start. */
+const FOLLOW_LIMIT = 1.6
+
+/** A tempo that follows the player: a map from played time to the time at one tempo, and its range. */
+export interface FollowedTempo {
+  /** Played time → time at the tempo of the start (`timing`): the onsets then fit one tempo. */
+  warp: (time: number) => number
+  timing: Timing
+  tempo: QuantizedOnsets['tempo']
+  /** Slowest and fastest local tempos, quarter notes per minute. */
+  range: [number, number]
+}
+
+/**
+ * Tempo following for long takes (rubato, a player slowing down over minutes): the tempo of the start
+ * is searched as for a short take, then the onsets are placed a few at a time with the local tempo of
+ * the last ones placed. The positions found map played times onto one tempo (`warp`), so that the
+ * placement of every onset and note end can then use a single timing. Undefined for short takes,
+ * placed with one tempo as before.
+ */
+export function followTempo(times: number[], options: QuantizeOptions): FollowedTempo | undefined {
+  if (times.length <= SEARCH_ONSETS || options.fixed) return undefined
+  const { plan, anchor } = options
+  const start = quantizeOnsets(times.slice(0, FOLLOW_START), options)
+  const base = start.timing
+  const points = start.ticks.map((tick, i) => ({ tick, time: times[i] }))
+  const context: SnapContext = { plan, anchor, firstOnAnchor: false }
+  const qpmOf = (secondsPerTick: number) => 60 / (secondsPerTick * QUARTER)
+  let [slowest, fastest] = [start.qpm, start.qpm]
+  type Point = { tick: number; time: number }
+  /** Local timing: least squares of time on tick (old points far away would pull it back, even light). */
+  const fit = (list: Point[]): Timing => {
+    const weights = list.map(() => 1)
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    const tm = list.reduce((sum, point, k) => sum + weights[k] * point.time, 0) / total
+    const km = list.reduce((sum, point, k) => sum + weights[k] * point.tick, 0) / total
+    const variance = list.reduce((sum, point, k) => sum + weights[k] * (point.tick - km) ** 2, 0)
+    let secondsPerTick =
+      variance > 0
+        ? list.reduce((sum, point, k) => sum + weights[k] * (point.tick - km) * (point.time - tm), 0) / variance
+        : base.secondsPerTick
+    if (!(secondsPerTick > 0)) secondsPerTick = base.secondsPerTick
+    secondsPerTick = Math.min(
+      base.secondsPerTick * FOLLOW_LIMIT,
+      Math.max(base.secondsPerTick / FOLLOW_LIMIT, secondsPerTick),
+    )
+    return { secondsPerTick, phase: tm - (km - anchor) * secondsPerTick }
+  }
+  for (let i = FOLLOW_START; i < times.length;) {
+    // Read the next onsets with the local tempo, from the last onset placed.
+    const lastTick = points.at(-1)!.tick
+    const recent = points.filter(
+      (point, k) => point.tick >= lastTick - FOLLOW_SPAN || k >= points.length - FOLLOW_MIN_POINTS,
+    )
+    const local = fit(recent)
+    const last = points.at(-1)!
+    let timing: Timing = { ...local, phase: last.time - (last.tick - anchor) * local.secondsPerTick }
+    // A step ends between beat windows, so that a window is written in one mode (sixteenths or triplets).
+    const windowOf = (time: number) => {
+      const x = rawTick(time, timing, anchor)
+      const probe = plan.window(Math.max(0, Math.floor(x)))
+      return plan.window(Math.max(0, Math.floor(x + probe.length / 8))).start
+    }
+    let end = Math.min(times.length, i + FOLLOW_STEP)
+    while (end < times.length && windowOf(times[end]) === windowOf(times[end - 1])) end += 1
+    const part = times.slice(i, end)
+    // Place them, then fit the tempo again with them and place them again: the read-ahead tempo lags
+    // behind a player who slows down or speeds up, and a tick of error turns eighths into triplets.
+    let snap = snapAll(part, timing.phase, timing.secondsPerTick, context)
+    for (let round = 0; round < 3; round++) {
+      timing = fit([...recent, ...snap.ticks.map((tick, k) => ({ tick, time: part[k] }))])
+      const next = snapAll(part, timing.phase, timing.secondsPerTick, context)
+      const same = next.ticks.every((tick, k) => tick === snap.ticks[k])
+      snap = next
+      if (same) break
+    }
+    snap.ticks.forEach((tick, k) => {
+      if (tick > points.at(-1)!.tick) points.push({ tick, time: part[k] })
+    })
+    const qpm = qpmOf(timing.secondsPerTick)
+    slowest = Math.min(slowest, qpm)
+    fastest = Math.max(fastest, qpm)
+    i = end
+  }
+
+  // Played time → tick, piecewise linear between the onsets placed; beyond them, at the nearest local tempo.
+  const edge = (a: { tick: number; time: number }, b: { tick: number; time: number }) =>
+    (b.time - a.time) / (b.tick - a.tick)
+  const tickAt = (time: number): number => {
+    if (points.length === 1) return points[0].tick + (time - points[0].time) / base.secondsPerTick
+    let [low, high] = [0, points.length - 1]
+    if (time <= points[0].time) return points[0].tick + (time - points[0].time) / edge(points[0], points[1])
+    if (time >= points[high].time) {
+      return points[high].tick + (time - points[high].time) / edge(points[high - 1], points[high])
+    }
+    while (high - low > 1) {
+      const middle = (low + high) >> 1
+      if (points[middle].time <= time) low = middle
+      else high = middle
+    }
+    const [a, b] = [points[low], points[high]]
+    return a.tick + ((time - a.time) / (b.time - a.time)) * (b.tick - a.tick)
+  }
+  return {
+    warp: (time) => base.phase + (tickAt(time) - anchor) * base.secondsPerTick,
+    timing: base,
+    tempo: start.tempo,
+    range: [slowest, fastest],
+  }
+}
+
 /** Raw position of a time in ticks, with a timing. */
 export const rawTick = (time: number, timing: Timing, anchor: number) =>
   anchor + (time - timing.phase) / timing.secondsPerTick
@@ -363,6 +497,8 @@ export interface PlacedOnsets {
   ternary: Set<number>
   qpm: number
   tempo: QuantizedOnsets['tempo']
+  /** Long takes: slowest and fastest local tempos followed (quarter notes per minute). */
+  range?: [number, number]
   warnings: string[]
 }
 
@@ -371,13 +507,22 @@ export interface PlacedOnsets {
  * each note lasts until the next one. Otherwise short notes followed by a long silence keep a rest.
  */
 export function placeOnsets(
-  onsets: Onset[],
+  played: Onset[],
   options: QuantizeOptions & { taps: boolean; label: (onset: Onset) => string },
 ): PlacedOnsets {
   const { plan, anchor } = options
+  // Long takes: the tempo follows the player, and every time below is read at the tempo of the start.
+  const followed = followTempo(
+    played.map((onset) => onset.time),
+    options,
+  )
+  const warp = followed?.warp
+  const onsets = warp ? played.map((onset) => ({ ...onset, time: warp(onset.time), end: warp(onset.end) })) : played
+  // Warnings name the onsets as played.
+  const label = (onset: Onset) => options.label(played[onsets.indexOf(onset)] ?? onset)
   const quantized = quantizeOnsets(
     onsets.map((onset) => onset.time),
-    options,
+    followed ? { ...options, fixed: { timing: followed.timing, tempo: followed.tempo } } : options,
   )
   const { timing } = quantized
   const warnings: string[] = []
@@ -412,9 +557,7 @@ export function placeOnsets(
       continue
     }
     const weaker = entry.onset.weight > previous.onset.weight ? previous : entry
-    warnings.push(
-      `${options.label(weaker.onset)} was dropped: too close to another note for this grid (use a finer grid)`,
-    )
+    warnings.push(`${label(weaker.onset)} was dropped: too close to another note for this grid (use a finer grid)`)
     if (weaker === previous) kept[kept.length - 1] = entry
   }
   entries = kept
@@ -453,5 +596,12 @@ export function placeOnsets(
     }
     return { onset: entry.onset, start: entry.start, end: snapEnd(entry.onset.end) }
   })
-  return { notes, ternary: quantized.ternary, qpm: quantized.qpm, tempo: quantized.tempo, warnings }
+  return {
+    notes,
+    ternary: quantized.ternary,
+    qpm: quantized.qpm,
+    tempo: quantized.tempo,
+    ...(followed ? { range: followed.range } : {}),
+    warnings,
+  }
 }

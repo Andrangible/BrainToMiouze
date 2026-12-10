@@ -19,7 +19,15 @@ describe('opening files on a phone', () => {
     expect(phone).toEqual(OPEN_MIME_TYPES)
     expect(phone.some((type) => type.startsWith('image/') || type.startsWith('.'))).toBe(false)
     expect(phone).toContain('application/octet-stream')
-    expect(openAccept(false).split(',')).toEqual(['.btm', '.musicxml', '.xml', '.mxl', ...OPEN_MIME_TYPES])
+    expect(openAccept(false).split(',')).toEqual([
+      '.btm',
+      '.musicxml',
+      '.xml',
+      '.mxl',
+      '.mid',
+      '.midi',
+      ...OPEN_MIME_TYPES,
+    ])
   })
 
   it('takes the file shared to the app once, with its name', async () => {

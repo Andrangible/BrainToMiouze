@@ -393,7 +393,11 @@
     <div class="recording" role="status" data-testid="recording" data-phase={recording.phase}>
       {#if recording.phase === 'analyzing' || recording.phase === 'waiting' || recording.phase === 'starting'}
         <span class="spinner" aria-hidden="true"></span>
-        <span>{recordingText[recording.phase]}</span>
+        <span>
+          {recording.midi && recording.phase === 'starting'
+            ? 'Écoute du clavier MIDI…'
+            : recordingText[recording.phase]}
+        </span>
       {:else}
         <span class="dot" aria-hidden="true"></span>
         <!-- First, after the dot: the texts that follow change width, the marker must not move. -->
@@ -401,10 +405,13 @@
           <BeatMarker clock={recording.beat} />
         {/if}
         <strong>
-          {recordingText[recording.phase]}{manual && recording.phase === 'recording' ? ', puis « Terminer »' : ''}
+          {recording.midi && recording.phase === 'recording'
+            ? 'À vous : jouez au clavier'
+            : recordingText[recording.phase]}{manual && recording.phase === 'recording' ? ', puis « Terminer »' : ''}
         </strong>
         <span class="meta">
-          {seconds(recording.seconds)} s · {recording.onsets} attaque{recording.onsets > 1 ? 's' : ''}
+          {seconds(recording.seconds)} s · {recording.onsets}
+          {recording.midi ? 'note' : 'attaque'}{recording.onsets > 1 ? 's' : ''}
         </span>
         <span class="level" aria-hidden="true"><span style:width="{Math.round(recording.level * 100)}%"></span></span>
         <span class="actions">

@@ -39,7 +39,7 @@ export function meterOf(info: MeasureInfo): Meter {
   const beat = toTicks(beatLength(info.time))
   if (length === undefined || beat === undefined) {
     throw new EngineError(
-      `Audio captures cannot be written in ${info.time.beats}/${info.time.beatType}: use a time signature with an eighth or longer beat`,
+      `Captures cannot be written in ${info.time.beats}/${info.time.beatType}: use a time signature with an eighth or longer beat`,
     )
   }
   const compound = info.time.beatType >= 8 && info.time.beats % 3 === 0 && info.time.beats > 3
@@ -57,7 +57,7 @@ export class Timeline {
 
   constructor(
     private readonly score: Score,
-    /** Last measure index that may be used (writes are limited to 64 measures). */
+    /** Last measure index that may be used (writes are limited: 64 measures by default). */
     readonly lastIndex = score.measures.length + 63,
   ) {}
 
@@ -77,14 +77,19 @@ export class Timeline {
   /** Measure index and position in the measure of a tick. */
   locate(tick: number): { index: number; local: number } {
     if (tick < 0) throw new EngineError('The capture would start before the first measure: write it later')
-    let index = 0
-    while (this.start(index + 1) <= tick) {
-      index += 1
-      if (index > this.lastIndex) {
-        throw new EngineError('The capture would run past 64 measures: give a tempo, or a coarser grid')
-      }
+    // Measures are added as needed, then found by bisection (long MIDI takes locate many ticks).
+    let last = this.starts.length - 1
+    while (this.starts[last] <= tick && last <= this.lastIndex + 1) this.start(++last)
+    let [low, high] = [0, this.starts.length - 1]
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (this.starts[middle] <= tick) low = middle
+      else high = middle - 1
     }
-    return { index, local: tick - this.start(index) }
+    if (low > this.lastIndex) {
+      throw new EngineError(`The capture would run past measure ${this.lastIndex + 1}: give a tempo, or a coarser grid`)
+    }
+    return { index: low, local: tick - this.starts[low] }
   }
 
   /** The beat window containing a tick. */

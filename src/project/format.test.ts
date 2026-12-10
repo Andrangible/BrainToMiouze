@@ -32,13 +32,13 @@ describe('project file', () => {
     expect(() => parseProject('<score-partwise/>')).toThrow(ProjectError)
     expect(() => parseProject('{"hello": 1}')).toThrow('n’est pas un projet BrainToMiouze')
     const text = serializeProject(newSession(buildTestScore()), 'p')
-    expect(() => parseProject(text.replace('"version": 3', '"version": 99'))).toThrow('version plus récente')
+    expect(() => parseProject(text.replace('"version": 4', '"version": 99'))).toThrow('version plus récente')
   })
 
-  it('opens version 1 and 2 files (before manual commands, before several voices)', () => {
+  it('opens version 1, 2 and 3 files (before manual commands, several voices, MIDI captures)', () => {
     const session = newSession(buildTestScore())
-    for (const version of [1, 2]) {
-      const text = serializeProject(session, 'p').replace('"version": 3', `"version": ${version}`)
+    for (const version of [1, 2, 3]) {
+      const text = serializeProject(session, 'p').replace('"version": 4', `"version": ${version}`)
       expect(parseProject(text).session).toEqual(session)
     }
   })

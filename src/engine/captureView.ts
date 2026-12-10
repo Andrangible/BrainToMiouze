@@ -1,5 +1,5 @@
 /**
- * Text view of the audio captures for the LLM: what was heard (pitches and times), and how the
+ * Text view of the captures (microphone and MIDI) for the LLM: what was heard (pitches and times), and how the
  * engine reads it by default (tempo and a preview in the score's meter), so that the model can choose
  * the staff, the position, the grid and what to keep.
  */
@@ -8,6 +8,7 @@ import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
 import { inputsText } from './capture/spell'
 import { formatPitchInKey, spellMidi } from './model/pitch'
+import { soundingNotes } from './ops/captures'
 import type { Capture, KeySignature, Score } from './model/types'
 
 const DETAILED = 3
@@ -16,21 +17,34 @@ const PREVIEW_MEASURES = 8
 
 const s = (value: number) => value.toFixed(2)
 
+/** "MIDI keyboard", "MIDI file « valse.mid »": said first, so that the model names the capture as the user does. */
+function sourceText(capture: Capture): string {
+  const midi = capture.midi
+  if (!midi) return 'microphone'
+  return `MIDI ${midi.from === 'file' ? 'file' : 'keyboard'}${midi.name ? ` "${midi.name}"` : ''}`
+}
+
 function header(capture: Capture, key: KeySignature): string {
   const count = capture.notes.length
   const what = capture.kind === 'rhythm' ? `tapped rhythm, ${count} tap(s)` : `${count} pitched note(s)`
-  const click = capture.click ? `count-in at quarter = ${Math.round(capture.click.qpm)}` : 'no count-in'
+  const midi = capture.midi
+  const click = capture.click
+    ? midi?.time
+      ? `written at quarter = ${Math.round(capture.click.qpm)} in ${midi.time.beats}/${midi.time.beatType}, first note in measure 1 of the file`
+      : `count-in at quarter = ${Math.round(capture.click.qpm)}`
+    : 'no count-in'
   const midis = capture.notes.flatMap((note) => (note.midi === undefined ? [] : [note.midi]))
   const range =
     midis.length > 0
       ? `, range ${formatPitchInKey(spellMidi(Math.min(...midis), key), key.fifths)}–${formatPitchInKey(spellMidi(Math.max(...midis), key), key.fifths)}`
       : ''
   const ignored = capture.ignored ? `, ${capture.ignored} sound(s) without an attack ignored as noise` : ''
-  return `${capture.id}: ${what}, ${s(capture.duration)} s, ${click}${range}${ignored}`
+  const pedal = midi?.pedal?.length ? `, sustain pedal pressed ${midi.pedal.length} time(s)` : ''
+  return `${capture.id}: ${sourceText(capture)}, ${what}, ${s(capture.duration)} s, ${click}${range}${pedal}${ignored}`
 }
 
 function onsetsText(capture: Capture, key: KeySignature): string {
-  const onsets = groupOnsets(capture.notes)
+  const onsets = groupOnsets(soundingNotes(capture))
   const parts = onsets.slice(0, MAX_ONSETS).map((onset) => {
     const length = `${s(onset.time)}+${s(Math.max(0, onset.end - onset.time))}`
     if (onset.midis.length === 0) return s(onset.time)
@@ -65,7 +79,10 @@ function previewText(capture: Capture, score: Score): string {
       rendered.tempo === 'click'
         ? `tempo quarter = ${Math.round(rendered.qpm!)} (count-in${rendered.clickQpm ? ` at ${Math.round(rendered.clickQpm)}, followed` : ''})`
         : `estimated tempo quarter = ${Math.round(rendered.qpm!)} (first note = beat 1)`
-    return `Default reading (grid auto, ${info.time.beats}/${info.time.beatType}, ${tempo}): ${text}`
+    const followed = rendered.range
+      ? `, then followed between ${Math.round(rendered.range[0])} and ${Math.round(rendered.range[1])}`
+      : ''
+    return `Default reading (grid auto, ${info.time.beats}/${info.time.beatType}, ${tempo}${followed}): ${text}`
   } catch (error) {
     return `Default reading unavailable: ${error instanceof Error ? error.message : String(error)}`
   }
@@ -83,7 +100,7 @@ export function captureView(score: Score): string {
   if (captures.length === 0) return ''
   const key = score.measures[score.measures.length - 1].key
   const lines = [
-    'Audio captures (oldest first, the last one is the most recent). Write them with insert_capture or apply_rhythm:',
+    'Captures (recordings and MIDI; oldest first, the last one is the most recent). Write them with insert_capture or apply_rhythm:',
   ]
   captures.forEach((capture, index) => {
     lines.push(

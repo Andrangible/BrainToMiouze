@@ -261,7 +261,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
   }
 }
 
-function outputStamp(context: AudioContext): OutputStamp | undefined {
+export function outputStamp(context: AudioContext): OutputStamp | undefined {
   return typeof context.getOutputTimestamp === 'function' ? context.getOutputTimestamp() : undefined
 }
 
@@ -269,7 +269,7 @@ function outputStamp(context: AudioContext): OutputStamp | undefined {
  * Waits until the sound card really plays (output timestamp past 0), at most `maxMs`; returns the
  * milliseconds waited. Without the output timestamp (older browsers), returns at once.
  */
-async function waitForOutput(context: AudioContext, maxMs = 1500): Promise<number> {
+export async function waitForOutput(context: AudioContext, maxMs = 1500): Promise<number> {
   const started = performance.now()
   if (typeof context.getOutputTimestamp !== 'function') return 0
   while (!outputRunning(context.getOutputTimestamp()) && performance.now() - started < maxMs) {
@@ -289,7 +289,7 @@ function concat(chunks: Float32Array[], length = chunks.reduce((sum, chunk) => s
 }
 
 /** A short click (higher on the first beat of the measure). */
-function click(context: AudioContext, time: number, accent: boolean): void {
+export function click(context: AudioContext, time: number, accent: boolean): void {
   const oscillator = context.createOscillator()
   const gain = context.createGain()
   oscillator.frequency.value = accent ? 1760 : 1320

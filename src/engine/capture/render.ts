@@ -5,6 +5,7 @@
  */
 import { formatPitch, spellMidi } from '../model/pitch'
 import type { Capture } from '../model/types'
+import { soundingNotes } from '../ops/captures'
 import { EngineError } from '../ops/errors'
 import type { NoteInput } from '../ops/insertNotes'
 import { groupOnsets, type Onset, type Voice } from './chords'
@@ -43,6 +44,8 @@ export interface Rendered {
   tempo?: 'click' | 'given' | 'estimated'
   /** Tempo of the count-in, when the player drifted from it. */
   clickQpm?: number
+  /** Long takes: slowest and fastest tempos followed (quarter notes per minute). */
+  range?: [number, number]
   /** Number of beats written in triplets with the auto grid. */
   tripletBeats: number
   warnings: string[]
@@ -57,7 +60,7 @@ export function onsetLabel(capture: Capture, onset: Onset, name?: string): strin
 
 export function renderCapture(options: RenderOptions): Rendered {
   const { capture, timeline, anchor, keep } = options
-  const onsets = groupOnsets(capture.notes, options.voice ?? 'all')
+  const onsets = groupOnsets(soundingNotes(capture), options.voice ?? 'all')
   if (onsets.length === 0) throw new EngineError(`${capture.id} is empty: nothing was heard`)
   if (keep !== 'rhythm' && onsets.some((onset) => onset.midis.length === 0)) {
     throw new EngineError(
@@ -101,6 +104,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   let regionEnd: number
   let qpm: number | undefined
   let tempo: Rendered['tempo']
+  let range: [number, number] | undefined
   let count: number
   let tripletBeats = 0
 
@@ -142,6 +146,7 @@ export function renderCapture(options: RenderOptions): Rendered {
     warnings.push(...placed.warnings)
     qpm = placed.qpm
     tempo = placed.tempo
+    range = placed.range
     count = placed.notes.length
     const ternaryWindows = (tick: number) => {
       const window = plan.window(tick)
@@ -183,6 +188,7 @@ export function renderCapture(options: RenderOptions): Rendered {
     qpm,
     tempo,
     ...(drifted ? { clickQpm: click } : {}),
+    ...(range && Math.round(range[0]) !== Math.round(range[1]) ? { range } : {}),
     tripletBeats,
     warnings,
   }

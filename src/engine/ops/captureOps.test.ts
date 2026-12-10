@@ -171,7 +171,7 @@ describe('insertCapture', () => {
     const score = start()
     expect(() =>
       insertCapture(score, { capture: 'c1', staff: 'flute', measure: 1, grid: 'auto', keep: 'both' }),
-    ).toThrow(/no audio capture yet/)
+    ).toThrow(/no capture yet/)
     addCapture(score, performance('C3q D3q'))
     expect(() =>
       insertCapture(score, { capture: 'c1', staff: 'cello', measure: 1, beat: 1.5, grid: 'auto', keep: 'both' }),
@@ -303,12 +303,12 @@ describe('captureView', () => {
     })
     addCapture(score, performance('xq xe xe xq', { taps: true, click: true }))
     const view = captureView(score)
-    expect(view).toContain('- c1: 4 pitched note(s), 4.17 s, no count-in, range G4–C5')
+    expect(view).toContain('- c1: microphone, 4 pitched note(s), 4.17 s, no count-in, range G4–C5')
     expect(view).toContain('G4 0.50+0.60, An4 1.17+0.30, Bb4?(or Bn4) 1.50+0.30, C5 1.83+1.20')
     expect(view).toContain(
       'Default reading (grid auto, 4/4, estimated tempo quarter = 90 (first note = beat 1)): G4q An4e Bb4e C5h',
     )
-    expect(view).toContain('- c2: tapped rhythm, 4 tap(s), 3.50 s, count-in at quarter = 90')
+    expect(view).toContain('- c2: microphone, tapped rhythm, 4 tap(s), 3.50 s, count-in at quarter = 90')
     expect(view).toContain('tempo quarter = 90 (count-in)): xq xe xe xq')
   })
 })

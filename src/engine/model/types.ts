@@ -161,11 +161,29 @@ export interface CaptureNote {
   confidence: number
   /** Second most likely MIDI pitch, when the transcription hesitated. */
   alt?: number
+  /** Key velocity, 1 to 127: notes played on a MIDI keyboard or read from a .mid file. */
+  velocity?: number
 }
 
 /**
- * A recording turned into notes: sung, played or tapped. The engine quantizes it when it is written
- * on a staff; the audio itself is never stored in the score.
+ * Where a MIDI capture comes from, and what MIDI tells beyond the notes. Its notes are exact (confidence
+ * 1, no other reading); their `duration` is the time the key was held down, the pedal comes apart.
+ */
+export interface CaptureMidi {
+  /** Played on a MIDI keyboard (Web MIDI), or read from a .mid file. */
+  from: 'keyboard' | 'file'
+  /** File name, or track name in the file. */
+  name?: string
+  /** Sustain pedal (CC64) held down: [start, end] in seconds, sorted. */
+  pedal?: [number, number][]
+  /** Meter written in the file, when its notes sit on its beats (a file written in a notation program). */
+  time?: { beats: number; beatType: number }
+}
+
+/**
+ * A recording turned into notes: sung, played or tapped into the microphone, or played on a MIDI
+ * keyboard. The engine quantizes it when it is written on a staff; the audio itself is never stored
+ * in the score.
  */
 export interface Capture {
   /** "c1", "c2"…: numbered on their own, so that the user can name them. */
@@ -182,6 +200,8 @@ export interface Capture {
   notes: CaptureNote[]
   /** Sounds the transcription dropped as noise (room noise, hum, resonance after the last note). */
   ignored?: number
+  /** A MIDI take or file; absent for a microphone recording. */
+  midi?: CaptureMidi
 }
 
 /** A capture before it gets its id. */
@@ -194,6 +214,6 @@ export interface Score {
   measures: MeasureInfo[]
   staves: Staff[]
   spanners: Spanner[]
-  /** Audio captures, oldest first. Absent in scores saved before milestone 5. */
+  /** Captures (microphone and MIDI), oldest first. Absent in scores saved before milestone 5. */
   captures?: Capture[]
 }

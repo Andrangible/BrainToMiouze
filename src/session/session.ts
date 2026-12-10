@@ -267,38 +267,56 @@ export function frenchPitch(pitch: Pitch): string {
 }
 
 /** French description of a capture for the history: "c1 : 7 notes en 4,1 s (sol4 la4 si♭4…)". */
+/** "clavier MIDI", "fichier MIDI « valse »"; nothing for the microphone. */
+function captureSource(capture: Capture): string {
+  const midi = capture.midi
+  if (!midi) return ''
+  return `${midi.from === 'file' ? 'fichier' : 'clavier'} MIDI${midi.name ? ` « ${midi.name} »` : ''}, `
+}
+
 export function captureSummary(score: Score, capture: Capture): string {
   const seconds = capture.duration.toFixed(1).replace('.', ',')
   const key = score.measures[score.measures.length - 1].key
-  const tempo = capture.click ? `, décompte à ${Math.round(capture.click.qpm)}` : ''
+  const tempo = capture.click
+    ? capture.midi?.time
+      ? `, écrit à ${Math.round(capture.click.qpm)} en ${capture.midi.time.beats}/${capture.midi.time.beatType}`
+      : `, décompte à ${Math.round(capture.click.qpm)}`
+    : ''
   if (capture.kind === 'rhythm') {
-    return `${capture.id} : rythme de ${capture.notes.length} frappes en ${seconds} s${tempo}`
+    return `${capture.id} : ${captureSource(capture)}rythme de ${capture.notes.length} frappes en ${seconds} s${tempo}`
   }
   const names = capture.notes.slice(0, 8).map((note) => frenchPitch(spellMidi(note.midi ?? 60, key)))
   const more = capture.notes.length > 8 ? '…' : ''
   const ignored = capture.ignored
     ? ` · ${capture.ignored} son${capture.ignored > 1 ? 's' : ''} écarté${capture.ignored > 1 ? 's' : ''} comme bruit`
     : ''
-  return `${capture.id} : ${capture.notes.length} notes en ${seconds} s${tempo} (${names.join(' ')}${more})${ignored}`
+  const pedal = capture.midi?.pedal?.length ? ` · pédale ×${capture.midi.pedal.length}` : ''
+  return `${capture.id} : ${captureSource(capture)}${capture.notes.length} notes en ${seconds} s${tempo} (${names.join(' ')}${more})${pedal}${ignored}`
 }
 
 /**
  * Adds a recording to the score as a step of its own ("jouer d'abord, puis décrire"): it can be
- * undone like a command, and the next commands can refer to it.
+ * undone like a command, and the next commands can refer to it. A MIDI file can give several
+ * captures (one per track) in one step.
  */
-export function recordCapture(state: SessionState, data: CaptureData, command = 'Enregistrement'): SessionState {
+export function recordCapture(
+  state: SessionState,
+  data: CaptureData | CaptureData[],
+  command = 'Enregistrement',
+  warnings: string[] = [],
+): SessionState {
   const score = structuredClone(state.score)
-  const capture = addCapture(score, data)
+  const captures = (Array.isArray(data) ? data : [data]).map((one) => addCapture(score, one))
   const pushed = pushEntry(state, {
     command,
     kind: 'capture',
     status: 'done',
-    summary: captureSummary(score, capture),
-    warnings: [],
+    summary: captures.map((capture) => captureSummary(score, capture)).join(' ; '),
+    warnings,
     calls: [],
     questions: [],
     provider: '',
-    captures: [capture.id],
+    captures: captures.map((capture) => capture.id),
   })
   return {
     ...state,

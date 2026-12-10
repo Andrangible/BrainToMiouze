@@ -17,6 +17,9 @@ import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
 import { writeEvents } from './timeline'
 
+/** Measures a capture may fill: a long MIDI take (ten minutes at quarter = 120 in 4/4 is 300 measures). */
+const MAX_MEASURES = 400
+
 export interface InsertCaptureParams {
   capture: string
   staff: string
@@ -46,7 +49,7 @@ export function rhythmSequence(staff: Staff, pitches: string[] | undefined, octa
 
 /** Describes the grid and tempo used, for summaries. */
 export function renderedText(
-  rendered: Pick<Rendered, 'qpm' | 'tempo' | 'clickQpm' | 'tripletBeats'>,
+  rendered: Pick<Rendered, 'qpm' | 'tempo' | 'clickQpm' | 'tripletBeats' | 'range'>,
   grid: Grid,
 ): string {
   const parts = [`grid ${grid}`]
@@ -57,6 +60,9 @@ export function renderedText(
         ? `count-in at ${Math.round(rendered.clickQpm)}, played ${rendered.qpm < rendered.clickQpm ? 'slower' : 'faster'}`
         : { click: 'count-in', given: 'given', estimated: 'estimated' }[rendered.tempo!]
     parts.push(`tempo quarter = ${Math.round(rendered.qpm)} (${source})`)
+    if (rendered.range) {
+      parts.push(`then followed between ${Math.round(rendered.range[0])} and ${Math.round(rendered.range[1])}`)
+    }
   }
   return parts.join(', ')
 }
@@ -68,7 +74,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   const index = measureIndex(score, params.measure, { allowAppend: true })
   const offset = toTicks(beatOffset(score, index, params.beat ?? 1))
   if (offset === undefined) throw new EngineError(`Beat ${params.beat} is not a sixteenth or triplet position`)
-  const timeline = new Timeline(score, index + 64)
+  const timeline = new Timeline(score, index + MAX_MEASURES)
   const anchor = timeline.start(index) + offset
   const octave = params.octave ?? 0
   const rendered = renderCapture({

@@ -54,8 +54,13 @@ export function sendMode(stored: StoredSettings): SendMode {
   return stored.sendMode ?? (stored.voice?.autoSend === false ? 'manual' : 'auto')
 }
 
-/** Recording music into the microphone (audio captures). */
+/** Where the music is played: into the microphone, or on a MIDI keyboard (Web MIDI). */
+export type RecordingSource = 'microphone' | 'midi'
+
+/** Recording music into the microphone or from a MIDI keyboard (captures). */
 export interface RecordingSettings {
+  /** Microphone by default: asking for MIDI access shows a permission prompt in Chrome. */
+  source: RecordingSource
   /** One measure of clicks before playing: the tempo and the first beat are then known. */
   countIn: boolean
   /** Clicks go on while playing (with headphones only: the microphone would hear them). */
@@ -76,6 +81,7 @@ export interface RecordingSettings {
 }
 
 export const DEFAULT_RECORDING: RecordingSettings = {
+  source: 'microphone',
   countIn: false,
   metronome: false,
   tempo: 90,

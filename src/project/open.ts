@@ -1,13 +1,16 @@
 /**
- * Opens a file chosen by the user: a BrainToMiouze project (.btm), or a score to import (MusicXML,
- * compressed or not). The kind is recognized from the content, not only from the extension: phones
- * often rename or lose extensions.
+ * Opens a file chosen by the user: a BrainToMiouze project (.btm), a score to import (MusicXML,
+ * compressed or not), or a MIDI file, whose notes become captures of the open score. The kind is
+ * recognized from the content, not only from the extension: phones often rename or lose extensions.
  */
+import { isMidiFile, type MidiFileRead, readMidiFile } from '../midi/file'
 import type { SessionState } from '../session/session'
 import { parseProject, ProjectError } from './format'
 
 export type OpenedFile =
-  { kind: 'project'; id: string; session: SessionState } | { kind: 'import'; session: SessionState }
+  | { kind: 'project'; id: string; session: SessionState }
+  | { kind: 'import'; session: SessionState }
+  | { kind: 'midi'; name: string; read: MidiFileRead }
 
 /** Imports a score file; set in step C (MusicXML). */
 export type Importer = (bytes: Uint8Array, fileName: string) => SessionState
@@ -20,6 +23,18 @@ export function decodeText(bytes: Uint8Array): string {
 }
 
 export function openBytes(bytes: Uint8Array, fileName: string, importScore?: Importer): OpenedFile {
+  if (isMidiFile(bytes)) {
+    let read: MidiFileRead
+    try {
+      read = readMidiFile(bytes, fileName)
+    } catch (error) {
+      throw new ProjectError(
+        `« ${fileName} » n’est pas un fichier MIDI lisible (${error instanceof Error ? error.message : String(error)}).`,
+      )
+    }
+    if (read.captures.length === 0) throw new ProjectError(`« ${fileName} » n’a aucune note à écrire.`)
+    return { kind: 'midi', name: fileName, read }
+  }
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b // "PK": a compressed MusicXML (.mxl)
   if (!zip) {
     const start = decodeText(bytes.subarray(0, 512)).trimStart()
@@ -28,7 +43,9 @@ export function openBytes(bytes: Uint8Array, fileName: string, importScore?: Imp
       return { kind: 'project', id, session }
     }
     if (!start.startsWith('<')) {
-      throw new ProjectError(`« ${fileName} » n’est ni un projet BrainToMiouze ni un fichier MusicXML.`)
+      throw new ProjectError(
+        `« ${fileName} » n’est ni un projet BrainToMiouze, ni un fichier MusicXML, ni un fichier MIDI.`,
+      )
     }
   }
   if (!importScore) throw new ProjectError('L’import de MusicXML n’est pas encore disponible.')

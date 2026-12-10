@@ -15,9 +15,22 @@
     /** Captures in the current score, which can be listened to. */
     captureIds?: string[]
     onPlayCapture?: (id: string) => void
+    /** MIDI captures (keyboard or file): a 🎹 and a .mid to download instead of a sound. */
+    midiCaptureIds?: string[]
+    onDownloadMidi?: (id: string) => void
   }
 
-  let { items, pending, undoableId, onUndo, captureAudio = {}, captureIds = [], onPlayCapture }: Props = $props()
+  let {
+    items,
+    pending,
+    undoableId,
+    onUndo,
+    captureAudio = {},
+    captureIds = [],
+    onPlayCapture,
+    midiCaptureIds = [],
+    onDownloadMidi,
+  }: Props = $props()
   let list: HTMLOListElement | undefined = $state()
   let now = $state(Date.now())
 
@@ -158,12 +171,15 @@
           {/each}
           {#each item.captures ?? [] as id (id)}
             <p class="capture" data-testid="capture">
-              <span class="capture-id">🎙 {id}</span>
+              <span class="capture-id">{midiCaptureIds.includes(id) ? '🎹' : '🎙'} {id}</span>
               {#if captureIds.includes(id) && item.status !== 'undone'}
                 <button type="button" class="link" onclick={() => onPlayCapture?.(id)}>Écouter les notes</button>
               {/if}
               {#if captureAudio[`${item.id}:${id}`]}
                 <a href={captureAudio[`${item.id}:${id}`]} download="enregistrement-{id}.wav">Son (WAV)</a>
+              {/if}
+              {#if midiCaptureIds.includes(id) && item.status !== 'undone'}
+                <button type="button" class="link" onclick={() => onDownloadMidi?.(id)}>Fichier MIDI</button>
               {/if}
             </p>
           {/each}

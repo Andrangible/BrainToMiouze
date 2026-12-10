@@ -30,4 +30,6 @@ export interface RecordingView {
   forAgent: boolean
   /** After a count-in: the beats, for the visual marker. */
   beat?: BeatClock
+  /** A take on the MIDI keyboard: notes counted instead of onsets, nothing to analyze. */
+  midi?: boolean
 }

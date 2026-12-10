@@ -255,7 +255,7 @@ const deleteInput = z.strictObject({
 
 const captureRef = z
   .string()
-  .describe('Capture id from the "Audio captures" list, e.g. "c1"; the last one listed is the most recent')
+  .describe('Capture id from the "Captures" list, e.g. "c1"; the last one listed is the most recent')
 
 const gridInput = z
   .enum(GRIDS)
@@ -500,7 +500,7 @@ export const TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'insert_capture',
     description:
-      'Write an audio capture (what the user sang, played or tapped) on a staff: as played, its pitches only on one note value, ' +
+      'Write a capture (what the user sang, played or tapped, or a MIDI take or file) on a staff: as played, its pitches only on one note value, ' +
       'or its rhythm on given pitches. Overwrites what was there; the rhythm is quantized by the engine.',
     schema: insertCaptureInput,
     run: (score, input) =>
@@ -518,11 +518,11 @@ export const TOOLS: ToolDefinition[] = [
   }),
 ]
 
-/** record_audio is answered by the person, who plays into the microphone: the agent loop handles it. */
+/** record_audio is answered by the person, who plays into the microphone or on a MIDI keyboard: the agent loop handles it. */
 export const RECORD_AUDIO_TOOL = {
   name: 'record_audio',
   description:
-    'Record what the user is about to play, sing or tap, when the command announces it ("insère ce motif", "écoute", ' +
+    'Record what the user is about to play, sing or tap (microphone or MIDI keyboard, as set in the app), when the command announces it ("insère ce motif", "écoute", ' +
     '"ce que je vais jouer", "les notes suivantes") and no capture listed fits. Returns the new capture; then write it with insert_capture or apply_rhythm.',
   schema: recordAudioInput,
 }

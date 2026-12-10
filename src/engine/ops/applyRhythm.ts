@@ -11,7 +11,7 @@ import { type Span, spell } from '../capture/spell'
 import { formatPitch, samePitch } from '../model/pitch'
 import { eventLength } from '../model/duration'
 import type { Event, NoteEvent, Score, Staff } from '../model/types'
-import { findCapture } from './captures'
+import { findCapture, soundingNotes } from './captures'
 import { EngineError, type OpResult } from './errors'
 import { renderedText } from './insertCapture'
 import { buildEvents, changedIdsOf } from './insertNotes'
@@ -128,7 +128,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
   // A count-in places the rhythm from the downbeat of the first measure; otherwise it starts on the
   // first selected note (by ids) or at the start of the measures.
   const anchor = selection.byNotes && !click ? targets[0].start : rangeStart
-  const placed = placeOnsets(groupOnsets(capture.notes), {
+  const placed = placeOnsets(groupOnsets(soundingNotes(capture)), {
     plan,
     anchor,
     qpm: params.tempo,
@@ -274,7 +274,10 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
     summary:
       `Applied the rhythm of ${capture.id} (${placed.notes.length} attack(s), repeated every ${cycle / 12} quarter(s)) ` +
       `to ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${from + 1}–${to + 1}; ${use}; ` +
-      renderedText({ qpm: placed.qpm, tempo: placed.tempo, tripletBeats: placed.ternary.size }, params.grid),
+      renderedText(
+        { qpm: placed.qpm, tempo: placed.tempo, tripletBeats: placed.ternary.size, range: placed.range },
+        params.grid,
+      ),
   }
 }
 

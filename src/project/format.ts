@@ -11,8 +11,9 @@ export const PROJECT_FORMAT = 'braintomiouze-project'
 /**
  * 2: history entries of kind « manual » (menu commands), which version 1 apps cannot read.
  * 3: several voices per staff (`extraVoices`), which version 2 apps would drop without a word.
+ * 4: MIDI captures (`midi`, `velocity`), which version 3 apps would take for microphone recordings.
  */
-export const PROJECT_VERSION = 3
+export const PROJECT_VERSION = 4
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'
@@ -74,8 +75,18 @@ const capture = z.looseObject({
       duration: z.number(),
       confidence: z.number(),
       alt: z.number().int().optional(),
+      velocity: z.number().int().optional(),
     }),
   ),
+  ignored: z.number().int().optional(),
+  midi: z
+    .looseObject({
+      from: z.enum(['keyboard', 'file']),
+      name: z.string().optional(),
+      pedal: z.array(z.tuple([z.number(), z.number()])).optional(),
+      time: z.looseObject({ beats: z.number().int().positive(), beatType: z.number().int().positive() }).optional(),
+    })
+    .optional(),
 })
 const anchor = z.looseObject({ measure: z.number().int().nonnegative(), offset: fraction })
 const scoreSchema = z.looseObject({
@@ -208,8 +219,8 @@ function migrateProject(raw: Record<string, unknown>): Record<string, unknown> {
       `Ce projet vient d’une version plus récente de BrainToMiouze (format ${raw.version}) : mettez l’application à jour.`,
     )
   }
-  // 1 → 2: only a new kind of history entry; 2 → 3: only a new optional field. Older files read as they are.
-  if (raw.version === 1 || raw.version === 2) return { ...raw, version: PROJECT_VERSION }
+  // 1 → 2: only a new kind of history entry; 2 → 3 and 3 → 4: only new optional fields. Older files read as they are.
+  if (raw.version === 1 || raw.version === 2 || raw.version === 3) return { ...raw, version: PROJECT_VERSION }
   return raw
 }
 

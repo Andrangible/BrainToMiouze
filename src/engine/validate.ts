@@ -110,7 +110,7 @@ export function validateScore(score: Score): string[] {
     if (!staffIds.has(spanner.staffId)) problems.push(`spanner ${spanner.id} refers to a missing staff`)
   }
   for (const [id, n] of ids) if (n > 1) problems.push(`id ${id} is used ${n} times`)
-  // Audio captures: "cN" ids, each once, with valid data.
+  // Captures: "cN" ids, each once, with valid data.
   const captureIds = new Set<string>()
   for (const capture of score.captures ?? []) {
     if (!/^c\d+$/.test(capture.id)) problems.push(`capture id ${capture.id} is not of the form cN`)

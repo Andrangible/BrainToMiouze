@@ -289,7 +289,7 @@ describe('runCommand', () => {
     expect(outcome.recorded.map((capture) => capture.id)).toEqual(['c1'])
     expect(outcome.score.captures).toHaveLength(1)
     expect(score.captures).toBeUndefined()
-    expect(outcome.calls[0].result).toMatch(/^Recorded c1:\n- c1|^Recorded c1:\nc1: 3 pitched note/)
+    expect(outcome.calls[0].result).toMatch(/^Recorded c1:\n- c1|^Recorded c1:\nc1: microphone, 3 pitched note/)
     expect(outcome.calls[1].ok).toBe(true)
     expect(outcome.score.staves[0].measures[1].events.map((e) => e.kind)).toEqual(['note', 'note', 'note'])
   })
@@ -306,7 +306,7 @@ describe('runCommand', () => {
     expect(outcome.calls[0].result).toMatch(/^Recording is not available/)
     const first = provider.requests[0].messages[0]
     expect(first.role === 'user' && first.text).toMatch(
-      /Audio captures[\s\S]*- c1: 2 pitched note[\s\S]*Command: écoute/,
+      /Captures \(recordings[\s\S]*- c1: microphone, 2 pitched note[\s\S]*Command: écoute/,
     )
   })
 
