@@ -155,15 +155,17 @@ describe('radial menu', () => {
 describe('radial menu: chord symbols', () => {
   const keys = (items: { key: string }[]) => items.map((item) => item.key)
 
-  it('finds chords by the grid kept, writes them in a form, and erases them when there are some', () => {
+  it('proposes chords by the grid kept in the form, writes them in a form, and erases them when there are some', () => {
     const info = { staff: 'Flûte', rows: [], any: false, byNotes: false }
     const items = radialItems('chords', DEFAULT_PREFS, { rests: false, chords: info })
     expect(keys(items)).toEqual(['chords-detect', 'chords-grid', 'chords-style', 'chords-form'])
-    expect(items[0].action).toEqual({ kind: 'chords-detect', grid: 'measure', style: 'standard' })
+    // « Trouver » opens the form filled with the chords proposed, to check before OK.
+    expect(items[0]).toMatchObject({ form: 'chords', detect: 'measure' })
+    expect(items[0].action).toBeUndefined()
     const half = items[1].toggle!
     expect(half.chordGrid).toBe('half')
     const jazz = radialItems('chords', half)[2].toggle!
-    expect(radialItems('chords', jazz)[0].action).toEqual({ kind: 'chords-detect', grid: 'half', style: 'jazz' })
+    expect(radialItems('chords', jazz)[0]).toMatchObject({ form: 'chords', detect: 'half' })
     expect(items[3].form).toBe('chords')
     // Notes selected: one chord over them, no grid; symbols already there: they can be erased.
     const notes = radialItems('chords', DEFAULT_PREFS, { rests: false, chords: { ...info, any: true, byNotes: true } })
@@ -177,5 +179,7 @@ describe('radial menu: chord symbols', () => {
       chordStyle: 'jazz',
     })
     expect(loadRadialPrefs(storage({ chordGrid: 'bar', chordStyle: 'pop' }))).toEqual(DEFAULT_PREFS)
+    expect(loadRadialPrefs(storage({ chordRespell: true })).chordRespell).toBe(true)
+    expect(loadRadialPrefs(storage({ chordRespell: 'yes' })).chordRespell).toBeUndefined()
   })
 })

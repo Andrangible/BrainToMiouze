@@ -3,12 +3,13 @@
  * by the engine from the notes (`harmony.ts`), one per measure, per half measure or per beat. The symbols
  * already in the measures acted on are replaced; an empty list removes them.
  */
-import { detectChords, soundingNotes } from '../harmony'
+import { chordSpelling, detectChords, soundingNotes } from '../harmony'
 import { chordText, parseChordSymbol, sameChord, type ChordData, type ChordStyle } from '../model/chord'
 import { beatLength, eventLength, measureLength } from '../model/duration'
 import { add, compare, equals, type Fraction, frac, mul, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
-import type { ChordSymbol, Id, Score, Staff } from '../model/types'
+import { midiNumber } from '../model/pitch'
+import type { ChordSymbol, Id, Pitch, PitchClassName, Score, Staff } from '../model/types'
 import { locate } from '../query'
 import { onsets } from '../measure'
 import { measureVoices } from '../voices'
@@ -45,6 +46,11 @@ export interface SetChordsParams {
     staves?: Id[]
     style?: ChordStyle
   }
+  /**
+   * Then writes the notes under each symbol as the chord spells them (F♯ rather than G♭ under D7): those
+   * of these staves or note ids, else those of the detection, else of every staff.
+   */
+  respell?: { staves?: Id[]; notes?: Id[] }
 }
 
 /** A chord symbol written, for the summaries. */
@@ -64,6 +70,8 @@ export interface ChordsResult extends OpResult {
   unclear: { measure: number; beat: string }[]
   /** Symbols of the measures removed before writing (some may be written again). */
   removed: number
+  /** Note heads written under another name to follow the chords (`respell`). */
+  respelled: number
 }
 
 /** The staff that shows chord symbols for this one: a piano shows them above its right hand. */
@@ -95,7 +103,7 @@ export function gridStretches(score: Score, index: number, grid: ChordGrid): [Fr
 }
 
 /** The stretch of each measure that the selected notes cover: from the first attack to the last end. */
-function noteStretches(score: Score, ids: Id[]): Map<number, [Fraction, Fraction]> {
+export function noteStretches(score: Score, ids: Id[]): Map<number, [Fraction, Fraction]> {
   const stretches = new Map<number, [Fraction, Fraction]>()
   for (const id of ids) {
     const found = locate(score, id)
@@ -216,6 +224,17 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
     for (const { index, offset, chord } of placed) record(index, place(score, staff, index, offset, chord))
   }
 
+  let respelled = 0
+  if (params.respell) {
+    const notes = params.respell.notes ?? params.detect?.notes
+    const staves = params.respell.staves ?? params.detect?.staves
+    const only = notes?.length ? new Set(notes) : undefined
+    const sources = staves?.length ? staves.map((id) => findStaff(score, id)) : score.staves
+    const heads = respellToChords(staff, from, to, sources, only)
+    respelled = heads.length
+    changedIds.push(...heads)
+  }
+
   const range = from === to ? `m${from + 1}` : `m${from + 1}–${to + 1}`
   const list = written
     .map(
@@ -232,8 +251,83 @@ export function setChordSymbols(score: Score, params: SetChordsParams): ChordsRe
       ? [`no clear chord at ${unclear.map((u) => `m${u.measure} beat ${u.beat}`).join(', ')}`]
       : []),
     ...(removed > 0 ? [`${removed} older symbol(s) replaced`] : []),
+    ...(params.respell ? [`${respelled} note(s) respelled to follow the chords`] : []),
   ]
-  return { changedIds, warnings: [], summary: parts.join('; '), staffId: staff.id, written, unclear, removed }
+  return {
+    changedIds,
+    warnings: [],
+    summary: parts.join('; '),
+    staffId: staff.id,
+    written,
+    unclear,
+    removed,
+    respelled,
+  }
+}
+
+const STEP_SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 } as const
+
+/** The same sound under another name: B♯3 for C4. */
+function renamed(pitch: Pitch, name: PitchClassName): Pitch {
+  const octave = (midiNumber(pitch) - STEP_SEMITONES[name.step] - name.alter) / 12 - 1
+  return { step: name.step, alter: name.alter, octave }
+}
+
+/**
+ * Writes the notes of measures `from`–`to` (0-based) of these staves as the chord symbols of `chordStaff`
+ * spell them: a note struck under a symbol (or under the last symbol before it) whose pitch class is a
+ * tone of the chord takes the chord's name for it. The other notes stay as they are; a tied note keeps
+ * the name of the note it is tied from, past the last measure too. Returns the ids of the heads renamed.
+ */
+export function respellToChords(
+  chordStaff: Staff,
+  from: number,
+  to: number,
+  sources: readonly Staff[],
+  only?: ReadonlySet<Id>,
+): Id[] {
+  const changed: Id[] = []
+  for (const staff of sources) {
+    // The symbol in force: the last one before the measures acted on, then each one met.
+    let current: ChordSymbol | undefined
+    for (let index = from - 1; index >= 0 && !current; index--) current = chordStaff.measures[index].chords?.at(-1)
+    // By voice: the heads tied over to the next event, by their sound, with the name they now have.
+    const tied = new Map<number, Map<number, Pitch>>()
+    for (let index = from; index < staff.measures.length; index++) {
+      if (index > to && [...tied.values()].every((heads) => heads.size === 0)) break
+      const chords = chordStaff.measures[index].chords ?? []
+      measureVoices(staff.measures[index]).forEach((events, voice) => {
+        const starts = onsets(events)
+        let held = tied.get(voice) ?? new Map<number, Pitch>()
+        events.forEach((event, i) => {
+          if (event.kind !== 'note') {
+            held = new Map()
+            return
+          }
+          const symbol =
+            index <= to ? ([...chords].reverse().find((c) => compare(c.offset, starts[i]) <= 0) ?? current) : undefined
+          const names = symbol ? chordSpelling(symbol) : undefined
+          const next = new Map<number, Pitch>()
+          for (const head of event.heads) {
+            const midi = midiNumber(head.pitch)
+            const selected = !only || only.has(head.id) || only.has(event.id)
+            const name = selected ? names?.get(((midi % 12) + 12) % 12) : undefined
+            // A tied note keeps the name of the note it is tied from.
+            const pitch = held.get(midi) ?? (name && renamed(head.pitch, name))
+            if (pitch && (pitch.step !== head.pitch.step || pitch.alter !== head.pitch.alter)) {
+              head.pitch = pitch
+              changed.push(head.id)
+            }
+            if (head.tieToNext) next.set(midi, head.pitch)
+          }
+          held = next
+        })
+        tied.set(voice, held)
+      })
+      if (index <= to && chords.length > 0) current = chords.at(-1)
+    }
+  }
+  return changed
 }
 
 /** Drops the chord symbols at or past the end of a measure that got shorter (new time signature). */

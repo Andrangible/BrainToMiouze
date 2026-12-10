@@ -363,6 +363,13 @@ const chordSymbolsInput = z.strictObject({
     .enum(['standard', 'jazz'])
     .optional()
     .describe('detect: standard (Cm, Cm7, Cmaj7; the default) or jazz (C-, C-7, CΔ7)'),
+  respell: z
+    .boolean()
+    .optional()
+    .describe(
+      'Also rewrite the notes under the symbols as the chords spell them (enharmonics: F# rather than Gb under D7, ' +
+        'B rather than Cb under G): "réécris les notes selon les accords"',
+    ),
 })
 
 const scoreViewInput = z.strictObject({
@@ -538,6 +545,7 @@ export const TOOLS: ToolDefinition[] = [
         measures: input.measures,
         chords: input.chords,
         detect: input.detect ? { grid: input.detect, style: input.style } : undefined,
+        respell: input.respell ? {} : undefined,
       }),
   }),
   defineTool({

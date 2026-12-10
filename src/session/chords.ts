@@ -6,15 +6,17 @@
 import { chordText, type ChordStyle } from '../engine/model/chord'
 import { detectChords, soundingNotes } from '../engine/harmony'
 import { measureLength } from '../engine/model/duration'
-import { compare, equals } from '../engine/model/fraction'
+import { compare, equals, type Fraction } from '../engine/model/fraction'
 import type { Score, Staff } from '../engine/model/types'
 import {
   beatText,
+  CHORD_GRIDS,
   chordStaff,
   type ChordEntry,
   type ChordGrid,
   type ChordsResult,
   gridStretches,
+  noteStretches,
   setChordSymbols,
 } from '../engine/ops/chordSymbols'
 import { EngineError } from '../engine/ops/errors'
@@ -25,8 +27,11 @@ import { rangeStaves, type UISelection } from './selection'
 export type ChordAction =
   /** The engine names the chords of the selection: by grid for measures, over the selected notes otherwise. */
   | { kind: 'chords-detect'; grid: ChordGrid; style: ChordStyle }
-  /** The symbols of the form: they replace those of the selected measures. */
-  | { kind: 'chords-set'; chords: ChordEntry[] }
+  /**
+   * The symbols of the form: they replace those of the selected measures. With `respell`, the notes under
+   * them are then written as the chords spell them (enharmonics).
+   */
+  | { kind: 'chords-set'; chords: ChordEntry[]; respell?: boolean }
   | { kind: 'chords-clear' }
 
 /** Where the chords of a selection go: the staff that shows them, the measures (1-based), what they come from. */
@@ -72,6 +77,11 @@ export interface ChordSlot {
    * of the measure) when it has one, over this beat alone otherwise.
    */
   suggestions: Record<ChordStyle, string[]>
+  /**
+   * The chords the engine proposes when it looks for them, for each grid whose stretch starts here (for a
+   * selection of notes: where the selected notes of the measure start, whatever the grid), best first.
+   */
+  found?: Partial<Record<ChordGrid, Record<ChordStyle, string[]>>>
 }
 
 export interface ChordFormInfo {
@@ -97,30 +107,52 @@ export function chordFormInfo(score: Score, selection: UISelection): ChordFormIn
     const index = measure - 1
     const chords = target.staff.measures[index].chords ?? []
     any ||= chords.length > 0
-    // The beats, and the positions of symbols between them.
-    const offsets = gridStretches(score, index, 'beat').map(([start]) => start)
-    for (const chord of chords) if (!offsets.some((offset) => equals(offset, chord.offset))) offsets.push(chord.offset)
-    offsets.sort(compare)
     const length = measureLength(score.measures[index].time)
     const staves = target.sources ? score.staves.filter((staff) => target.sources!.includes(staff.id)) : score.staves
     const only = target.notes ? new Set(target.notes) : undefined
+    const key = score.measures[index].key
+    const readings = (start: Fraction, end: Fraction): Record<ChordStyle, string[]> => {
+      const notes = soundingNotes(staves, index, start, end, only)
+      const named = (style: ChordStyle) => detectChords(notes, key, style).map((found) => chordText(found))
+      return { standard: named('standard'), jazz: named('jazz') }
+    }
+    // What the engine proposes when it looks for the chords: by grid, or over the selected notes.
+    const found = new Map<string, NonNullable<ChordSlot['found']>>()
+    const propose = (start: Fraction, grid: ChordGrid, list: Record<ChordStyle, string[]>) => {
+      const at = `${start.n}/${start.d}`
+      found.set(at, { ...found.get(at), [grid]: list })
+    }
+    const byNotes = target.notes && noteStretches(score, target.notes).get(index)
+    if (byNotes) {
+      const list = readings(byNotes[0], byNotes[1])
+      for (const grid of CHORD_GRIDS) propose(byNotes[0], grid, list)
+    } else if (!only) {
+      for (const grid of CHORD_GRIDS) {
+        for (const [start, end] of gridStretches(score, index, grid)) propose(start, grid, readings(start, end))
+      }
+    }
+    // The beats, and the positions of symbols and proposals between them.
+    const offsets = gridStretches(score, index, 'beat').map(([start]) => start)
+    const extra = [...chords.map((chord) => chord.offset), ...(byNotes ? [byNotes[0]] : [])]
+    for (const offset of extra) if (!offsets.some((other) => equals(other, offset))) offsets.push(offset)
+    offsets.sort(compare)
+    if (only && !byNotes) continue
     rows.push({
       measure,
       slots: offsets.map((offset, i) => {
         const chord = chords.find((candidate) => equals(candidate.offset, offset))
         const next = chord ? chords.find((candidate) => compare(candidate.offset, offset) > 0)?.offset : offsets[i + 1]
-        const notes = soundingNotes(staves, index, offset, next ?? length, only)
-        const key = score.measures[index].key
-        const suggest = (style: ChordStyle) => detectChords(notes, key, style).map((found) => chordText(found))
+        const proposals = found.get(`${offset.n}/${offset.d}`)
         return {
           beat: beatText(score, index, offset),
           text: chord ? chordText(chord) : '',
-          suggestions: { standard: suggest('standard'), jazz: suggest('jazz') },
+          suggestions: readings(offset, next ?? length),
+          ...(proposals ? { found: proposals } : {}),
         }
       }),
     })
   }
-  for (let measure = rows.length + target.from; measure <= target.to; measure++) {
+  for (let measure = target.from + FORM_MEASURES; measure <= target.to; measure++) {
     any ||= !!target.staff.measures[measure - 1].chords
   }
   return { staff: target.staff.name, rows, any, byNotes: !!target.notes }
@@ -156,14 +188,24 @@ export function applyChords(
     }
   }
   if (action.kind === 'chords-set') {
-    const result = setChordSymbols(score, { staff: target.staff.id, measures, chords: action.chords })
+    const result = setChordSymbols(score, {
+      staff: target.staff.id,
+      measures,
+      chords: action.chords,
+      ...(action.respell ? { respell: { staves: target.sources, notes: target.notes } } : {}),
+    })
+    const respelled = action.respell
+      ? result.respelled > 0
+        ? ` ; ${result.respelled} note${result.respelled > 1 ? 's' : ''} réécrite${result.respelled > 1 ? 's' : ''} selon les accords`
+        : ' ; aucune note à réécrire'
+      : ''
     return {
       result,
-      command: 'Écrire les accords',
+      command: action.respell ? 'Écrire les accords et réécrire les notes' : 'Écrire les accords',
       summary:
-        result.written.length > 0
+        (result.written.length > 0
           ? `Accords : ${listText(result)} (${target.staff.name})`
-          : `Accords effacés (${where})`,
+          : `Accords effacés (${where})`) + respelled,
     }
   }
   const result = setChordSymbols(score, {

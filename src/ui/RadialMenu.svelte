@@ -62,7 +62,14 @@
    * symbols of the selected measures, a field per beat.
    */
   let form = $state<false | 'tuplet' | 'chords'>(false)
+  /**
+   * A field per beat: its symbol, and the chords offered under it, the recommended one first (what the
+   * engine proposes there when it looked for the chords, else what the notes of the beat make).
+   */
   let chordFields = $state<{ measure: number; beat: string; text: string; suggestions: string[] }[][]>([])
+  /** The form was filled by « Trouver »: the places where the notes make no clear chord. */
+  let chordUnclear = $state<string[]>([])
+  let chordDetected = $state(false)
   /** The field the suggestions are for: the last one focused. */
   let chordFocus = $state<{ row: number; field: number }>({ row: 0, field: 0 })
   const focusedField = $derived(chordFields[chordFocus.row]?.[chordFocus.field])
@@ -205,15 +212,34 @@
 
   function choose(item: RadialItem, index: number): void {
     if (item.form === 'chords') {
+      const grid = item.detect
+      const style = prefs.chordStyle
+      // « Trouver » fills each stretch of the grid with the recommended chord (once while it goes on).
+      let previous: string | undefined
+      chordUnclear = []
       chordFields = (durations?.chords?.rows ?? []).map((row) =>
-        row.slots.map((slot) => ({
-          measure: row.measure,
-          beat: slot.beat,
-          text: slot.text,
-          suggestions: slot.suggestions[prefs.chordStyle],
-        })),
+        row.slots.map((slot) => {
+          const found = grid ? slot.found?.[grid]?.[style] : undefined
+          let text = slot.text
+          if (grid) {
+            text = found?.[0] && found[0] !== previous ? found[0] : ''
+            if (found) previous = found[0]
+            if (found && found.length === 0)
+              chordUnclear.push(`m. ${row.measure}${slot.beat === '1' ? '' : ` temps ${slot.beat}`}`)
+          }
+          return { measure: row.measure, beat: slot.beat, text, suggestions: found ?? slot.suggestions[style] }
+        }),
       )
-      chordFocus = { row: 0, field: 0 }
+      chordDetected = !!grid
+      // The first field the engine filled, else the first one.
+      const rowIndex = Math.max(
+        0,
+        chordFields.findIndex((row) => row.some((field) => field.text !== '')),
+      )
+      chordFocus = {
+        row: rowIndex,
+        field: Math.max(0, chordFields[rowIndex]?.findIndex((field) => field.text !== '') ?? 0),
+      }
       form = 'chords'
     } else if (item.form) {
       actual = prefs.ratio?.actual ?? 5
@@ -253,14 +279,19 @@
       .flat()
       .filter((field) => field.text.trim() !== '')
       .map((field) => ({ measure: field.measure, beat: Number(field.beat), symbol: field.text.trim() }))
-    onAction({ kind: 'chords-set', chords })
+    onAction({ kind: 'chords-set', chords, ...(prefs.chordRespell ? { respell: true } : {}) })
     form = false
   }
 
   $effect(() => {
     if (form && firstField) {
-      firstField.focus()
-      firstField.select()
+      // The chord form starts on the field of the first chord proposed.
+      const { row, field } = untrack(() => chordFocus)
+      const start =
+        (form === 'chords' && menu?.querySelector<HTMLInputElement>(`input[data-field="${row}-${field}"]`)) ||
+        firstField
+      start.focus()
+      start.select()
     }
   })
 
@@ -341,6 +372,7 @@
                   }
                 }
                 bind:value={field.text}
+                data-field="{r}-{f}"
                 class:invalid={!!chordErrors[r]?.[f]}
                 type="text"
                 autocomplete="off"
@@ -359,21 +391,37 @@
         <!-- The chords the notes of the focused beat make: a tap writes one in its field. -->
         <div class="suggestions" data-testid="chord-suggestions">
           <span class="label">m. {focusedField.measure}, temps {focusedField.beat} :</span>
-          {#each focusedField.suggestions as suggestion (suggestion)}
+          {#each focusedField.suggestions as suggestion, i (suggestion)}
             <button
               type="button"
               class="plain chip"
+              class:recommended={i === 0}
               aria-pressed={focusedField.text.trim() === suggestion}
-              title="Écrire {suggestion} à la mesure {focusedField.measure}, temps {focusedField.beat}"
+              title="Écrire {suggestion} à la mesure {focusedField.measure}, temps {focusedField.beat}{i === 0
+                ? ' (recommandé)'
+                : ''}"
               onclick={() => (focusedField.text = suggestion)}
             >
-              {suggestion}
+              {#if i === 0}<span class="star" aria-hidden="true">★</span>{/if}{suggestion}
             </button>
           {/each}
         </div>
       {/if}
+      <label class="respell">
+        <input
+          type="checkbox"
+          checked={!!prefs.chordRespell}
+          onchange={(event) => onPrefs({ ...prefs, chordRespell: event.currentTarget.checked })}
+        />
+        Réécrire les notes selon les accords (enharmonie : fa♯ plutôt que sol♭ sous D7)
+      </label>
       <p class="hint">
-        {chordError ?? 'Un accord par temps, ou rien : A7, C-, Cm, B♭^7, F♯h7, Co7, G7alt, C69, A7/E, sib7…'}
+        {chordError ??
+          (chordDetected
+            ? `Accords proposés, ★ recommandé : touchez une case pour voir les autres lectures, puis OK.${
+                chordUnclear.length > 0 ? ` Pas d’accord clair : ${chordUnclear.join(', ')}.` : ''
+              }`
+            : 'Un accord par temps, ou rien : A7, C-, Cm, B♭^7, F♯h7, Co7, G7alt, C69, A7/E, sib7…')}
       </p>
       <div class="actions">
         <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
@@ -682,6 +730,20 @@
     padding: 4px 10px;
     border-radius: 14px;
     font-size: 0.95rem;
+  }
+
+  .chip .star {
+    margin-right: 3px;
+    color: #ffd166;
+  }
+
+  .respell {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+    font-size: 0.8rem;
+    color: #e6ebf5;
+    max-width: 22em;
   }
 
   .chip[aria-pressed='true'] {

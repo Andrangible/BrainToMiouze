@@ -8,7 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
-- **Accords chiffrés** : sélectionner des mesures, second toucher → Accords ; « Trouver » par mesure, demi-mesure et temps, style Cm ou C- ; la fiche temps par temps (« A7 », « C-7 », « sol7/si », écritures d'iReal Pro « Bb^7 », « F#h7 », « G7alt », « C69 ») et ses accords proposés ; les autres lectures dans le résumé (« Am7, ou C6/A ») ; dicter « mesure 2 temps 1 A7 temps 3 do mineur » ; ouvrir l'export dans MuseScore (accords placés au milieu d'une note).
+- **Accords chiffrés** : sélectionner des mesures, second toucher → Accords ; « Trouver » par mesure, demi-mesure et temps, style Cm ou C- ; **depuis le 10 déc. au soir** : « Trouver » remplit la fiche sans rien écrire (★ recommandé, autres lectures et enharmonie en puces), case « Réécrire les notes selon les accords » ; reprendre la partition du `…-202612101801.zip` (m. 1 à 12) et dire si les choix recommandés et proposés conviennent, et si la réécriture des notes (fa♯ sous F♯7sus) est juste ; la fiche temps par temps (« A7 », « C-7 », « sol7/si », écritures d'iReal Pro « Bb^7 », « F#h7 », « G7alt », « C69 ») et ses accords proposés ; les autres lectures dans le résumé (« Am7, ou C6/A ») ; dicter « mesure 2 temps 1 A7 temps 3 do mineur » ; ouvrir l'export dans MuseScore (accords placés au milieu d'une note).
 - **J5 avec un vrai micro, au téléphone** (ce qui reste avant de valider le jalon) :
   - refaire la prise de piano qui donnait des notes graves en fin de prise : l'historique doit montrer les bonnes notes et « · N sons écartés comme bruit » ;
   - le relais : dicter « transcris ceci », attendre « À vous : jouez », jouer, marquer une courte pause, dire « à la main gauche mesure 18 » ;
@@ -94,7 +94,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Notation et moteur
 
-- Tonal 6.19 (veille du 10 déc. 2026) : module `Chart` (grilles d'accords en texte, accord à une position, en fractions exactes) et intégration `@tonaljs/ireal` (liens `irealb://` lus en grilles) : piste pour importer une grille d'iReal Pro dans les accords chiffrés ; `@tonaljs/chord-detect` à comparer avec `detectChords` de `harmony.ts`.
+- Tonal 6.19 (veille du 10 déc. 2026) : module `Chart` (grilles d'accords en texte, accord à une position, en fractions exactes) et intégration `@tonaljs/ireal` (liens `irealb://` lus en grilles) : piste pour importer une grille d'iReal Pro dans les accords chiffrés ; `Chord.detect` est maintenant utilisé par `detectChords` (10 déc.).
 - Trémolo à deux notes (l'autre lecture de « trille sol–fa# »).
 - Pédale de piano ; notes qui passent d'une main à l'autre.
 - Instruments transpositeurs autres qu'à l'octave (clarinette, cor…), aussi à l'import.

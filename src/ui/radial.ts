@@ -37,6 +37,8 @@ export interface RadialItem {
   current?: boolean
   /** Opens a form in place of the ring: another tuplet ratio, or the chord symbols beat by beat. */
   form?: 'tuplet' | 'chords'
+  /** The chord form opens filled with the chords the engine proposes for this grid, to check before OK. */
+  detect?: ChordGrid
 }
 
 /** The selection as the sub-menus show it: rests or notes, the value they share, the first value, tuplet, ties. */
@@ -213,9 +215,10 @@ export function radialItems(
           key: 'chords-detect',
           glyph: 'chords-detect',
           title: notes
-            ? 'Trouver l’accord des notes choisies'
-            : `Trouver les accords ${GRID_NAMES[grid]}, d’après les notes`,
-          action: { kind: 'chords-detect', grid, style },
+            ? 'Trouver l’accord des notes choisies : choix recommandé et autres lectures, à vérifier'
+            : `Trouver les accords ${GRID_NAMES[grid]}, d’après les notes : choix recommandés et autres lectures, à vérifier`,
+          form: 'chords',
+          detect: grid,
         },
         // The selected notes get one chord; measures, one per measure, half measure or beat.
         ...(notes
@@ -378,6 +381,8 @@ export interface RadialPrefs {
   /** How often the engine names a chord, and how it writes them. */
   chordGrid: ChordGrid
   chordStyle: ChordStyle
+  /** The chord form also rewrites the notes as the chords spell them (enharmonics). */
+  chordRespell?: boolean
 }
 
 export const DEFAULT_PREFS: RadialPrefs = {
@@ -411,6 +416,7 @@ export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
       ...(ratio ? { ratio } : {}),
       chordGrid: CHORD_GRIDS.includes(raw.chordGrid as ChordGrid) ? raw.chordGrid! : DEFAULT_PREFS.chordGrid,
       chordStyle: raw.chordStyle === 'jazz' ? 'jazz' : 'standard',
+      ...(raw.chordRespell === true ? { chordRespell: true } : {}),
     }
   } catch {
     return structuredClone(DEFAULT_PREFS)

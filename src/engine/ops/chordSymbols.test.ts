@@ -1,11 +1,12 @@
 import { DOMParser } from '@xmldom/xmldom'
 import { describe, expect, it } from 'vitest'
-import { addInstrument, addStaff, createScore, note, rest, writeMeasure } from '../build'
+import { addInstrument, addStaff, createScore, type EventSpec, note, rest, triplet, writeMeasure } from '../build'
 import { toMusicXml } from '../export/musicxml'
 import { detectChord, detectChords, soundingNotes } from '../harmony'
 import { fromMusicXml, type XmlDocument } from '../import/musicxml'
-import { chordPitchClasses, chordText, parseChordSymbol } from '../model/chord'
+import { chordPitchClasses, chordText, parseChordSymbol, type ChordStyle } from '../model/chord'
 import { frac } from '../model/fraction'
+import { formatPitch } from '../model/pitch'
 import type { KeySignature } from '../model/types'
 import { scoreView } from '../scoreView'
 import { validateScore } from '../validate'
@@ -192,8 +193,8 @@ describe('chord symbols: recognition', () => {
     }
     expect(readings(['A2', 'C3', 'E3', 'G3'])).toEqual(['Am7', 'C6/A'])
     expect(readings(['C3', 'E3', 'G3', 'A3'])).toEqual(['C6', 'Am7/C'])
-    // A diminished seventh has four names; the bass names it first.
-    expect(readings(['B2', 'D3', 'F3', 'Ab3'], C_MINOR)).toEqual(['B°7', 'D°7/B', 'F°7/B', 'Ab°7/B'])
+    // A diminished seventh has four names; the bass names it first (G♯ rather than A♭: A♭°7 needs E𝄫).
+    expect(readings(['B2', 'D3', 'F3', 'Ab3'], C_MINOR)).toEqual(['B°7', 'D°7/B', 'F°7/B', 'G#°7/B'])
     expect(readings(['C3', 'E3', 'G3'])).toEqual(['C'])
   })
 
@@ -207,6 +208,81 @@ describe('chord symbols: recognition', () => {
     writeMeasure(score, addStaff(score, 'piano'), 1, [note(['C3', 'Eb3', 'G3', 'Bb3'], 'whole')])
     const chord = detectChord(soundingNotes(score.staves, 0, frac(0), frac(1)), C_MINOR, 'jazz')
     expect(chord && chordText(chord)).toBe('C-7')
+  })
+})
+
+describe('chord symbols: proposals and enharmonics', () => {
+  /** The readings of a measure of piano: right hand, left hand. */
+  const readings = (right: EventSpec[], left: EventSpec[], key: KeySignature = C_MINOR, style: ChordStyle = 'jazz') => {
+    const score = createScore({ title: 'T', key, time: { beats: 4, beatType: 4 }, measureCount: 1 })
+    const [rh, lh] = addInstrument(score, 'piano')
+    writeMeasure(score, rh, 1, right)
+    writeMeasure(score, lh, 1, left)
+    return detectChords(soundingNotes(score.staves, 0, frac(0), frac(1)), key, style).map(chordText)
+  }
+
+  it('recommends the simpler chord when a tone only passes, and offers the others', () => {
+    // G♭ and D♭ held under B, E, and an A♭ that passes: F♯7sus, under its easier name (G♭7sus needs C♭ and
+    // F♭), then G♭7sus; E6/9 over F♯ is offered too.
+    const found = readings(
+      [
+        note(['B3', 'E4'], 'half'),
+        note(['Ab3', 'B3'], 'eighth'),
+        note(['B3', 'Db4'], 'eighth'),
+        note(['B3', 'E4'], 'quarter'),
+      ],
+      [note(['Gb2', 'Db3'], 'whole')],
+    )
+    expect(found.slice(0, 2)).toEqual(['F#7sus', 'Gb7sus'])
+    expect(found).toContain('E69/F#')
+  })
+
+  it('offers the other name of a black-key root, unless it makes seven sharps', () => {
+    expect(readings([note(['Bb3', 'Db4', 'F4'], 'whole')], [note('Gb2', 'whole')]).slice(0, 2)).toEqual([
+      'GbΔ7',
+      'F#Δ7',
+    ])
+    // D♭ in C minor: C♯ major would have seven sharps.
+    expect(readings([note(['Ab3', 'Db4', 'F4'], 'whole')], [note('Db2', 'whole')])).toEqual(['Db'])
+  })
+
+  it('offers a first bass note heard briefly as the bass of the recommended chord', () => {
+    const found = readings(
+      [note(['G3', 'Bb3', 'Eb4', 'F4'], 'half'), note('D4', 'half')],
+      [note('D2', 'eighth'), note('G2', 'eighth'), note('G2', 'half', { dots: 1 })],
+    )
+    expect(found.slice(0, 2)).toEqual(['G-7', 'G-7/D'])
+    // The notes of an arpeggio do not take the bass from its first note.
+    const arpeggio = triplet([note('C3', 'eighth'), note('Eb3', 'eighth'), note('G3', 'eighth')])
+    expect(readings([note('G4', 'whole')], [arpeggio, arpeggio, arpeggio, arpeggio])[0]).toBe('C-')
+  })
+
+  it('rewrites the notes as the chords spell them, tied notes with them, and leaves the others', () => {
+    const score = createScore({
+      title: 'T',
+      key: { fifths: 0, mode: 'major' },
+      time: { beats: 4, beatType: 4 },
+      measureCount: 2,
+    })
+    const flute = addStaff(score, 'flute')
+    writeMeasure(score, flute, 1, [note('Gb4', 'quarter'), note('Bb4', 'quarter'), note('Gb4', 'half', { tie: true })])
+    writeMeasure(score, flute, 2, [note('Gb4', 'half'), note('Gb4', 'half')])
+    const result = setChordSymbols(score, {
+      staff: flute.id,
+      measures: { from: 1, to: 1 },
+      chords: [{ measure: 1, symbol: 'D7' }],
+      respell: {},
+    })
+    expect(validateScore(score)).toEqual([])
+    const pitches = (index: number) =>
+      flute.measures[index].events.flatMap((event) =>
+        event.kind === 'note' ? event.heads.map((h) => formatPitch(h.pitch)) : [],
+      )
+    // B♭ is not in D7: it stays. The G♭ tied into measure 2 follows; the next one, out of the range, does not.
+    expect(pitches(0)).toEqual(['F#4', 'Bb4', 'F#4'])
+    expect(pitches(1)).toEqual(['F#4', 'Gb4'])
+    expect(result.respelled).toBe(3)
+    expect(result.summary).toContain('3 note(s) respelled')
   })
 })
 

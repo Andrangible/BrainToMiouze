@@ -469,7 +469,7 @@ test.describe('chord symbols from the radial menu', () => {
   /** The chord symbols drawn above a staff of a measure (Verovio's harm elements), left to right. */
   const harms = (page: Page) => page.getByTestId('score').locator('g.harm')
 
-  test('writes chords beat by beat in the form, finds them from the notes, and erases them', async ({ page }) => {
+  test('writes chords beat by beat in the form, proposes them from the notes, and erases them', async ({ page }) => {
     await showTestScore(page)
     // Measure 1 of the flute, clicked in its empty part, then clicked again for the menu.
     const staff = page.getByTestId('score').locator('g.measure').first().locator('> g.staff').first()
@@ -506,12 +506,22 @@ test.describe('chord symbols from the radial menu', () => {
       .poll(async () => (await harms(page).allTextContents()).slice(0, 2).map((text) => text.replace(/\s+/g, '')))
       .toEqual(['A7', 'C-Δ7'])
 
-    // Found from the notes of the whole score: C minor (the strings' arpeggios, the piano's chords).
+    // Found from the notes of the whole score: the form opens with the recommended chord, C minor (the
+    // strings' arpeggios, the piano's chords), the others offered under it; nothing is written before OK.
     await expect(item(page, 'chords-clear')).toBeVisible()
     await item(page, 'chords-detect').click()
-    await expect(items(page).last()).toContainText('Trouver les accords par mesure')
-    await expect(items(page).last()).toContainText('Accords trouvés de toutes les portées : Cm (m. 1')
+    await expect(form).toContainText('Accords proposés, ★ recommandé')
+    await expect(form.getByLabel('Mesure 1, temps 1')).toHaveValue('Cm')
+    await expect(form.getByLabel('Mesure 1, temps 3')).toHaveValue('')
+    await expect(suggestions.locator('.recommended')).toHaveText(/Cm$/)
+    await expect(items(page).last()).toContainText('Écrire les accords')
+    // The notes can be rewritten as the chords spell them; the choice is kept.
+    await form.getByLabel(/Réécrire les notes selon les accords/).check()
+    await form.getByRole('button', { name: 'OK' }).click()
+    await expect(items(page).last()).toContainText('Écrire les accords et réécrire les notes')
+    await expect(items(page).last()).toContainText('Accords : Cm (m. 1)')
     await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('btm.radial') ?? '{}').chordRespell)).toBe(true)
 
     await item(page, 'chords-clear').click()
     await expect(items(page).last()).toContainText('Accords effacés (Flûte, mesure 1)')

@@ -407,17 +407,23 @@ describe('chord symbols from the menu', () => {
       ['3', ''],
       ['4', ''],
     ])
-    // Each beat suggests the chords its notes make: G over C, then F over C; nothing for a lone note.
-    expect(info.rows[0].slots[0].suggestions.standard).toEqual(['C5', 'C', 'Cm', 'Gsus4/C'])
+    // Each beat suggests the chords its notes make: G over C (C, Cm: their third is not heard), then F over C;
+    // nothing for a lone note.
+    expect(info.rows[0].slots[0].suggestions.standard).toEqual(['C5', 'C', 'Cm'])
     expect(info.rows[0].slots[1].suggestions.jazz[0]).toBe('Csus')
     expect(info.rows[0].slots[2].suggestions.standard).toEqual([])
+    // What « Trouver » proposes in the form: by measure on beat 1, by half measure on beats 1 and 3.
+    expect(info.rows[0].slots[0].found?.measure?.jazz[0]).toBe('C-')
+    expect(info.rows[0].slots[1].found?.measure).toBeUndefined()
+    expect(info.rows[0].slots[2].found?.half).toBeDefined()
 
     // Flute G F Eb D over a cello C: C minor, written the jazz way.
     state = runManualCommand(state, { kind: 'chords-detect', grid: 'measure', style: 'jazz' }, range).state
     expect(state.entries.at(-1)).toMatchObject({ command: 'Trouver les accords par mesure', status: 'done' })
-    // The other readings are offered: the D and the F could make a C-(add9), a G7sus over C or a C-9.
+    // The other readings are offered: the D and the F could make a C-(add9), a G7sus over C or a Csus (not
+    // a C-9: no B♭ is heard).
     expect(state.entries.at(-1)!.summary).toBe(
-      'Accords trouvés de toutes les portées : C- (m. 1, ou C-(add9), ou G7sus/C, ou C-9)',
+      'Accords trouvés de toutes les portées : C- (m. 1, ou C-(add9), ou G7sus/C, ou Csus)',
     )
     expect(state.score.staves[0].measures[0].chords?.map((chord) => chord.text)).toEqual(['-'])
 
@@ -433,6 +439,15 @@ describe('chord symbols from the menu', () => {
       range,
     ).state
     expect(state.entries.at(-1)!.summary).toBe('Accords : A7 (m. 1), C- (m. 1, temps 3) (Flûte)')
+    // With the notes rewritten: under B7 the flute's E♭ becomes D♯; G, F, D and the cello's C are not B7's
+    // tones under these names and stay.
+    const respelled = runManualCommand(
+      state,
+      { kind: 'chords-set', chords: [{ measure: 1, symbol: 'B7' }], respell: true },
+      range,
+    ).state
+    expect(respelled.entries.at(-1)).toMatchObject({ command: 'Écrire les accords et réécrire les notes' })
+    expect(respelled.entries.at(-1)!.summary).toBe('Accords : B7 (m. 1) (Flûte) ; 1 note réécrite selon les accords')
     // A symbol's suggestions cover the notes up to the next symbol.
     const slots = selectionDurationInfo(state.score, range).chords!.rows[0].slots
     expect(slots[0].suggestions.standard).toEqual(['Csus4'])
