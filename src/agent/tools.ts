@@ -595,7 +595,8 @@ export const ASK_USER_TOOL = {
   name: 'ask_user',
   description:
     'Ask the user a short question with 2 to 4 choices. Only when a default would be risky or the request is too vague ' +
-    'to act on; otherwise choose a sensible default and say so in the summary.',
+    'to act on; otherwise choose a sensible default and say so in the summary. The user can also answer in their own ' +
+    'words.',
   schema: askUserInput,
 }
 

@@ -41,6 +41,37 @@ test('a question from the agent unfolds the history, where it is answered', asyn
   await expect(page.getByRole('button', { name: 'Afficher l’historique' })).toBeVisible()
 })
 
+test("a question can be answered in the person's own words (« Autre… », or the command bar)", async ({ page }) => {
+  await page.goto('/?provider=scripted')
+  const vague = CORPUS.find((entry) => entry.reference?.toolCalls.some((call) => call.name === 'ask_user'))
+  test.skip(!vague, 'no corpus entry with a question')
+  const bar = page.getByRole('textbox', { name: 'Commande' })
+  const question = page.getByTestId('ask-user')
+
+  await bar.fill(vague!.command)
+  await page.getByRole('button', { name: 'Envoyer' }).click()
+  await question.getByRole('button', { name: 'Autre…' }).click()
+  const own = question.getByRole('textbox', { name: 'Votre réponse' })
+  await expect(own).toBeFocused()
+  await expect(question.getByRole('button', { name: 'Répondre' })).toBeDisabled()
+  await own.fill('une contre-mélodie au violoncelle')
+  await own.press('Enter')
+  await expect(question).toHaveCount(0)
+  const items = page.getByTestId('history-item')
+  await expect(items.last()).toContainText('→ une contre-mélodie au violoncelle')
+
+  // Typed in the command bar while the question is open: « Répondre » takes the place of « Arrêter ».
+  await bar.fill(vague!.command)
+  await page.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(question).toBeVisible()
+  await expect(bar).toHaveAttribute('placeholder', /Votre réponse/)
+  await bar.fill('des pizz aux altos')
+  await page.getByRole('button', { name: 'Répondre' }).click()
+  await expect(question).toHaveCount(0)
+  await expect(items.last()).toContainText('→ des pizz aux altos')
+  await expect(bar).toHaveValue('')
+})
+
 const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 
 test.describe('on a phone', () => {

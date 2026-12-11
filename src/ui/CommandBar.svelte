@@ -25,8 +25,8 @@
     onToggleMode?: () => void
     /** The agent asked a question: what is heard answers it instead of becoming a command. */
     answering?: boolean
-    /** Answers the pending question from a spoken phrase; false when no choice matches. */
-    onAnswer?: (spoken: string) => boolean
+    /** Answers the pending question (a choice, « ignorer », or the person's own words); false if nothing to answer. */
+    onAnswer?: (said: string) => boolean
     /** The microphone starts listening (to stop a reply being read aloud). */
     onListen?: () => void
     /** `dictated`: the command is the dictated text, unchanged, with the other readings (and Whisper's). */
@@ -152,6 +152,14 @@
   function send(): void {
     cancelAutoSend()
     const command = text.trim()
+    // A question from the agent: what is typed (or dictated in manual mode) answers it.
+    if (answering && command) {
+      if (onAnswer?.(command)) {
+        text = ''
+        dictatedText = undefined
+      }
+      return
+    }
     if (!command || busy) return
     // Sent during a relay: the music being played ends here (it belongs to this command), or the
     // dictation that follows it stops. A recording started with ⏺ is ended by the app.
@@ -245,7 +253,7 @@
           }
           if (answering) {
             if (!onAnswer?.(heard))
-              voiceNotice = `« ${heard} » : je n’ai pas reconnu de choix. Dites « la première », « la deuxième »…`
+              voiceNotice = 'Je n’ai rien entendu. Dites « la première », « la deuxième »… ou votre réponse.'
             return
           }
           text = joined(base, heard)
@@ -442,7 +450,7 @@
         </span>
       {:else if answering && speech && !voiceNotice}
         <span class="hint" role="status">
-          Répondez à la question avec les boutons, ou au micro : « la première », « la deuxième »…
+          Répondez avec les boutons, ou au micro : « la première », « la deuxième »… ou avec vos mots.
         </span>
       {/if}
       {#if voiceNotice}<span class="notice" role="status" data-testid="voice-notice">{voiceNotice}</span>{/if}
@@ -520,16 +528,20 @@
     <input
       bind:value={text}
       aria-label="Commande"
-      placeholder={speech
-        ? 'Dictez ou tapez une modification, ex. « violoncelles arpèges do mi bémol sol en triolets pendant 2 mesures »'
-        : 'Décrivez une modification, ex. « Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures »'}
+      placeholder={answering
+        ? 'Votre réponse à la question, avec vos mots'
+        : speech
+          ? 'Dictez ou tapez une modification, ex. « violoncelles arpèges do mi bémol sol en triolets pendant 2 mesures »'
+          : 'Décrivez une modification, ex. « Violoncelles : arpèges do-mib-sol en triolets pendant 2 mesures »'}
       autocomplete="off"
       enterkeyhint="send"
       oninput={cancelAutoSend}
       onpointerdown={cancelAutoSend}
       onkeydown={(event) => event.key !== 'Enter' && cancelAutoSend()}
     />
-    {#if busy}
+    {#if answering && text.trim()}
+      <button type="submit">Répondre</button>
+    {:else if busy}
       <button type="button" class="stop" onclick={stop}>Arrêter</button>
     {:else}
       <button type="submit" disabled={!text.trim()}>Envoyer</button>

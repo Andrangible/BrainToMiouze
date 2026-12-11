@@ -32,7 +32,7 @@ export interface HistoryEntry {
 export interface AskedQuestion {
   question: string
   choices: string[]
-  /** The user's answer, or undefined when nobody answered (scripts). */
+  /** The user's answer, or undefined when nobody answered (scripts). Not one of the choices: their own words. */
   answer?: string
 }
 
@@ -81,7 +81,10 @@ export interface RunCommandOptions {
   selection?: string
   /** Measures to include in the view of long scores (the selection, usually). */
   focus?: { from: number; to: number }
-  /** Asks the person a question (ask_user); undefined when nobody can answer (scripts). */
+  /**
+   * Asks the person a question (ask_user): one of the choices, or their own words; undefined when nobody can
+   * answer (scripts).
+   */
   askUser?: (question: string, choices: string[]) => Promise<string | undefined>
   /**
    * Records what the person plays, sings or taps (record_audio) and transcribes it; undefined when
@@ -268,7 +271,10 @@ async function ask(call: ToolCall, options: RunCommandOptions, questions: AskedQ
       ? 'No answer: the user cannot answer now. Do not change the score further for this question; finish with a ' +
         'short message that asks the question or presents your proposal explicitly as a proposal. ' +
         LANGUAGE_REMINDER
-      : `The user answered: "${answer}". ${LANGUAGE_REMINDER}`
+      : choices.includes(answer)
+        ? `The user answered: "${answer}". ${LANGUAGE_REMINDER}`
+        : `The user answered in their own words, none of your choices: "${answer}". Do what it says; if it is ` +
+          `still unclear, ask again. ${LANGUAGE_REMINDER}`
   return { callId: call.id, name: call.name, content, isError: false }
 }
 

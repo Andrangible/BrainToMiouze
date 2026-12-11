@@ -191,6 +191,24 @@ describe('runCommand', () => {
     )
   })
 
+  it("tells the model when the answer is in the user's own words, none of the choices", async () => {
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: 'ask_user', input: { question: 'Quel style ?', choices: ['Valse', 'Marche'] } }] },
+      { text: 'Compris.' },
+    ])
+    const outcome = await runCommand({
+      score: scoreWithFlute(),
+      command: 'Fais quelque chose de joli',
+      provider,
+      askUser: async () => 'un choral',
+    })
+    expect(outcome).toMatchObject({ questions: [{ answer: 'un choral' }] })
+    const toolMessage = provider.requests[1].messages.at(-1)
+    expect(toolMessage?.role === 'tool' && toolMessage.results[0].content).toMatch(
+      /^The user answered in their own words, none of your choices: "un choral"\. Do what it says/,
+    )
+  })
+
   it('checks its draft against Whisper’s reading when it comes, before anything is applied', async () => {
     // Whisper en renfort: the command left with Chrome's reading; Whisper heard the notes better.
     const provider = new ScriptedProvider([

@@ -999,12 +999,16 @@
     playState = 'idle'
   }
 
-  /** A spoken answer to the agent's question: false when it names no choice. */
-  function answerBySpeech(spoken: string): boolean {
+  /**
+   * An answer to the agent's question, spoken or typed in the command bar: a choice (« la deuxième »,
+   * words of a choice), « ignorer », or else the person's own words. False when there is nothing to answer.
+   */
+  function answerQuestion(said: string): boolean {
     const question = pending?.question
-    const answer = question ? matchChoice(spoken, question.choices) : undefined
-    if (!question || !answer) return false
-    question.answer(answer.kind === 'choice' ? answer.choice : undefined)
+    const text = said.trim()
+    if (!question || !text) return false
+    const answer = matchChoice(text, question.choices)
+    question.answer(answer ? (answer.kind === 'choice' ? answer.choice : undefined) : text)
     return true
   }
 
@@ -1155,7 +1159,7 @@
       {manual}
       onToggleMode={() => saveSettings((stored = { ...stored, sendMode: manual ? 'auto' : 'manual' }))}
       answering={!!pending?.question}
-      onAnswer={answerBySpeech}
+      onAnswer={answerQuestion}
       onListen={() => speechOutput?.cancel()}
       onSubmit={submit}
       onStop={() => {

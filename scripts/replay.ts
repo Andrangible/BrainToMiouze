@@ -55,14 +55,15 @@ if (!entry || entry.kind !== 'agent') {
   process.exit(2)
 }
 
-/** The score just before entry `id`: its own snapshot, else the last one written before it. */
+/**
+ * The score just before entry `id`: its own snapshot; else (a command that changed nothing) the score before
+ * the next change still applied, or the current score. Snapshots on the redo stack are undone: never used.
+ */
 function scoreBefore(state: SessionState, id: number): Score {
-  const snapshots = [...state.undoStack, ...state.redoStack]
-  const own = snapshots.find((s) => s.entryId === id)
+  const own = [...state.undoStack, ...state.redoStack].find((s) => s.entryId === id)
   if (own) return own.before
-  const earlier = snapshots.filter((s) => s.entryId < id).sort((a, b) => a.entryId - b.entryId)
-  if (earlier.length === 0) throw new Error('No snapshot before this command (undo history too short).')
-  return earlier.at(-1)!.after
+  const next = state.undoStack.filter((s) => s.entryId > id).sort((a, b) => a.entryId - b.entryId)[0]
+  return next ? next.before : state.score
 }
 
 /** The dictated readings of the command and Whisper's late reading, from the debug journal. */

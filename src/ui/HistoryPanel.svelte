@@ -52,6 +52,21 @@
   let folded = $state(readFolded())
   const hidden = $derived(folded && !pending?.question)
 
+  // « Autre… »: an answer in the person's own words, when no choice fits.
+  let otherOpen = $state(false)
+  let otherText = $state('')
+  $effect(() => {
+    void pending?.question
+    otherOpen = false
+    otherText = ''
+  })
+  const focusNow = (element: HTMLElement) => element.focus()
+  function answerOther(event: SubmitEvent): void {
+    event.preventDefault()
+    const answer = otherText.trim()
+    if (answer) pending?.question?.answer(answer)
+  }
+
   function readFolded(): boolean {
     try {
       return localStorage.getItem(FOLDED_KEY) === '1'
@@ -214,10 +229,31 @@
                 {#each pending.question.choices as choice (choice)}
                   <button type="button" onclick={() => pending.question?.answer(choice)}>{choice}</button>
                 {/each}
+                <button
+                  type="button"
+                  class="secondary"
+                  aria-expanded={otherOpen}
+                  onclick={() => (otherOpen = !otherOpen)}
+                >
+                  Autre…
+                </button>
                 <button type="button" class="secondary" onclick={() => pending.question?.answer(undefined)}>
                   Ignorer
                 </button>
               </div>
+              {#if otherOpen}
+                <form class="other" onsubmit={answerOther}>
+                  <input
+                    bind:value={otherText}
+                    aria-label="Votre réponse"
+                    placeholder="Votre réponse, avec vos mots"
+                    autocomplete="off"
+                    enterkeyhint="send"
+                    use:focusNow
+                  />
+                  <button type="submit" disabled={!otherText.trim()}>Répondre</button>
+                </form>
+              {/if}
             </div>
           {/if}
           {#each pending.calls as call, index (index)}
@@ -440,6 +476,40 @@
     background: transparent;
     color: var(--text);
     border: 1px solid var(--border);
+  }
+
+  .other {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .other input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+
+  .other button {
+    padding: 6px 10px;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .other button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .meta,

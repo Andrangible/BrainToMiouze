@@ -133,14 +133,14 @@ test('replies are read aloud, and a question is answered by voice', async ({ pag
   expect((await spoken(page))[1]).toContain('un contrechant au hautbois ou un accord final')
 })
 
-test('an unclear spoken answer leaves the question open', async ({ page }) => {
+test("a spoken answer that names no choice is sent in the person's own words", async ({ page }) => {
   await fakeSpeech(page)
   await page.goto('/?provider=scripted')
   await say(page, CORPUS.find((entry) => entry.id === '16')!.command)
   await expect(page.getByTestId('ask-user')).toBeVisible()
   await say(page, 'quelque chose de doux')
-  await expect(page.getByTestId('voice-notice')).toContainText('je n’ai pas reconnu de choix')
-  await expect(page.getByTestId('ask-user')).toBeVisible()
+  await expect(page.getByTestId('ask-user')).toHaveCount(0)
+  await expect(items(page).first()).toContainText('Question : Que voulez-vous ajouter ? → quelque chose de doux')
 })
 
 test('without speech recognition there is no microphone button', async ({ page }) => {
