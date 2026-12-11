@@ -370,6 +370,28 @@ export function clampCenter(
   return { x: clamp(point.x, area.left, area.right), y: clamp(point.y, area.top, area.bottom) }
 }
 
+/**
+ * Where the chord form goes so as not to hide the selection (client coordinates, the bars left out):
+ * below it if it fits there, else above it, else on the side with more room (below when equal); centred
+ * on the ring without a selection on the screen.
+ */
+export function chordFormSide(
+  selection: { top: number; bottom: number } | undefined,
+  height: number,
+  area: { top: number; bottom: number },
+  gap = FORM_GAP,
+): 'below' | 'above' | 'center' {
+  if (!selection || selection.bottom < area.top || selection.top > area.bottom) return 'center'
+  const below = area.bottom - selection.bottom - gap
+  const above = selection.top - area.top - gap
+  if (below >= height) return 'below'
+  if (above >= height) return 'above'
+  return below >= above ? 'below' : 'above'
+}
+
+/** Space between the chord form and the selection. */
+export const FORM_GAP = 10
+
 export interface RadialPrefs {
   where: InsertWhere
   /** The value inserted last, highlighted next time. */

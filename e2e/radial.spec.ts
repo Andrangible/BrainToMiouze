@@ -486,6 +486,12 @@ test.describe('chord symbols from the radial menu', () => {
     await item(page, 'chords-form').click()
     const form = page.getByTestId('chords-form')
     await expect(form).toContainText('Accords au-dessus de Flûte')
+    // Beside the selected measure, not over it.
+    await expect(form).toHaveAttribute('data-side', /below|above/)
+    await expect(form.getByLabel('Mesure 1, temps 1')).toBeFocused()
+    const formBox = (await form.boundingBox())!
+    const selected = (await page.getByTestId('score').locator('g.selected-range').first().boundingBox())!
+    expect(formBox.y >= selected.y + selected.height || formBox.y + formBox.height <= selected.y).toBe(true)
     // The chords the notes of the first beat make are offered; a tap writes one in the field.
     const suggestions = form.getByTestId('chord-suggestions')
     await expect(suggestions).toContainText('m. 1, temps 1')

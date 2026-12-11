@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { parseChordSymbol } from '../engine/model/chord'
   import type { NoteValue } from '../engine/model/types'
   import type { ManualAction } from '../session/manual'
   import { glyph, type GlyphName } from './glyphs'
   import {
     BUTTON_SIZE,
+    chordFormSide,
     clampCenter,
+    FORM_GAP,
     initialNudgeValue,
     radialItems,
     ringPositions,
@@ -70,6 +72,30 @@
   /** The form was filled by « Trouver »: the places where the notes make no clear chord. */
   let chordUnclear = $state<string[]>([])
   let chordDetected = $state(false)
+  /**
+   * The selection on the screen when the chord form opened, in page coordinates, and the side of it the
+   * form takes once its height is known (it then grows away from the selection).
+   */
+  let chordAnchor = $state<{ top: number; bottom: number; area: { top: number; bottom: number } }>()
+  let chordSide = $state<'below' | 'above' | 'center'>()
+  let chordHeight = $state(0)
+
+  /** The box of the selected notes or measures drawn by the score, in client coordinates. */
+  function selectionBox(): { top: number; bottom: number } | undefined {
+    const boxes = [...document.querySelectorAll('g.selected, g.selected-range')]
+      .map((element) => element.getBoundingClientRect())
+      .filter((box) => box.height > 0)
+    if (boxes.length === 0) return undefined
+    return { top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) }
+  }
+
+  $effect(() => {
+    if (form === 'chords' && chordAnchor && !chordSide && chordHeight > 0) {
+      const { top, bottom, area } = chordAnchor
+      const view = { top: area.top - scrollY, bottom: area.bottom - scrollY }
+      chordSide = chordFormSide({ top: top - scrollY, bottom: bottom - scrollY }, chordHeight, view)
+    }
+  })
   /** The field the suggestions are for: the last one focused. */
   let chordFocus = $state<{ row: number; field: number }>({ row: 0, field: 0 })
   const focusedField = $derived(chordFields[chordFocus.row]?.[chordFocus.field])
@@ -240,6 +266,16 @@
         row: rowIndex,
         field: Math.max(0, chordFields[rowIndex]?.findIndex((field) => field.text !== '') ?? 0),
       }
+      // The form goes beside the selection, not over it.
+      const box = selectionBox()
+      chordAnchor = box
+        ? {
+            top: box.top + scrollY,
+            bottom: box.bottom + scrollY,
+            area: { top: area().top + scrollY, bottom: area().bottom + scrollY },
+          }
+        : undefined
+      chordSide = box ? undefined : 'center'
       form = 'chords'
     } else if (item.form) {
       actual = prefs.ratio?.actual ?? 5
@@ -284,14 +320,18 @@
   }
 
   $effect(() => {
-    if (form && firstField) {
+    // The chord form is hidden until it knows its side: nothing can take the focus before.
+    if (form && firstField && (form !== 'chords' || chordSide)) {
       // The chord form starts on the field of the first chord proposed.
       const { row, field } = untrack(() => chordFocus)
       const start =
         (form === 'chords' && menu?.querySelector<HTMLInputElement>(`input[data-field="${row}-${field}"]`)) ||
         firstField
-      start.focus()
-      start.select()
+      // Once the form is shown (it was hidden while it measured itself).
+      void tick().then(() => {
+        start.focus()
+        start.select()
+      })
     }
   })
 
@@ -353,8 +393,17 @@
     <!-- Wider than a ring: centred in the screen, so that it never leaves it on a phone. -->
     <form
       class="ratio chords"
+      class:below={chordSide === 'below'}
+      class:above={chordSide === 'above'}
+      style:visibility={chordSide ? undefined : 'hidden'}
       style:left="{inPage({ x: innerWidth / 2, y: 0 }).x}px"
-      style:top="{inPage(subCenter).y}px"
+      style:top="{chordSide === 'below' && chordAnchor
+        ? chordAnchor.bottom + FORM_GAP
+        : chordSide === 'above' && chordAnchor
+          ? chordAnchor.top - FORM_GAP
+          : inPage(subCenter).y}px"
+      bind:offsetHeight={chordHeight}
+      data-side={chordSide}
       data-testid="chords-form"
       onsubmit={submitChords}
     >
@@ -658,6 +707,15 @@
   }
 
   /* The chord symbols, a row per measure and a field per beat. */
+  /* Beside the selection: it grows away from it. */
+  .chords.below {
+    transform: translateX(-50%);
+  }
+
+  .chords.above {
+    transform: translate(-50%, -100%);
+  }
+
   .chords {
     box-sizing: border-box;
     width: min(26em, calc(100vw - 16px));

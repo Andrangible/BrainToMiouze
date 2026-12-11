@@ -291,7 +291,25 @@ export function detectChords(
   // Stable sort: on equal fits, the simpler template (earlier in the list) stays first.
   candidates.sort((a, b) => b.fit - a.fit)
   const plain = candidates.find((candidate) => !candidate.extended)
-  if (plain && candidates[0].extended && candidates[0].fit < plain.fit + EXTENDED_LEAD) {
+  // A tone struck with others (in a chord, not passing in a melody), held long, a semitone from a tone of
+  // the simple chord: the simple chord cannot leave it out (B♮ held in B♭ D F: B♭7♭9, not B♭).
+  const struck = new Array<number>(12).fill(0)
+  for (const note of notes) {
+    if (notes.some((other) => other !== note && other.from === note.from)) struck[pcOfPitch(note.pitch)] += note.weight
+  }
+  const clashes = (extended: Candidate, simple: Candidate) =>
+    extended.tones.some(
+      (pc) =>
+        !simple.tones.includes(pc) &&
+        struck[pc] >= MINOR_TONE * total &&
+        simple.tones.some((tone) => (pc - tone + 12) % 12 === 1 || (tone - pc + 12) % 12 === 1),
+    )
+  if (
+    plain &&
+    candidates[0].extended &&
+    candidates[0].fit < plain.fit + EXTENDED_LEAD &&
+    !clashes(candidates[0], plain)
+  ) {
     candidates.splice(candidates.indexOf(plain), 1)
     candidates.unshift(plain)
   }
@@ -305,6 +323,8 @@ export function detectChords(
         (other.root === current.root || other.root === bassPc) &&
         other.fit >= current.fit - EXTENDED_LEAD &&
         other.tones.length < current.tones.length &&
+        // Simpler to read too: not B♭add♭9 for B♭7♭9.
+        other.complexity <= current.complexity &&
         other.tones.every((pc) => current.tones.includes(pc)) &&
         current.tones.filter((pc) => !other.tones.includes(pc)).reduce((sum, pc) => sum + weights[pc], 0) <
           MINOR_TONE * total,

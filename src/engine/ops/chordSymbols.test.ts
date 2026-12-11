@@ -237,6 +237,16 @@ describe('chord symbols: proposals and enharmonics', () => {
     expect(found).toContain('E69/F#')
   })
 
+  it('names a tone held in the chord a semitone from the simple chord, rather than leaving it out', () => {
+    // B♮ held with B♭ D F (André's measure 9): B♭7♭9, and not B♭ or B♭add♭9 for the A♭ that passes.
+    const found = readings(
+      [note('Bb4', 'half'), note('Ab4', 'quarter'), note('Bb4', 'quarter')],
+      [note(['Bb2', 'F3', 'Bb3', 'B3', 'D4'], 'whole')],
+    )
+    expect(found[0]).toBe('Bb7♭9')
+    expect(found).toContain('Bb')
+  })
+
   it('offers the other name of a black-key root, unless it makes seven sharps', () => {
     expect(readings([note(['Bb3', 'Db4', 'F4'], 'whole')], [note('Gb2', 'whole')]).slice(0, 2)).toEqual([
       'GbΔ7',
@@ -251,7 +261,8 @@ describe('chord symbols: proposals and enharmonics', () => {
       [note(['G3', 'Bb3', 'Eb4', 'F4'], 'half'), note('D4', 'half')],
       [note('D2', 'eighth'), note('G2', 'eighth'), note('G2', 'half', { dots: 1 })],
     )
-    expect(found.slice(0, 2)).toEqual(['G-7', 'G-7/D'])
+    // The E♭ struck in the chord, a semitone from D, is named: G-7(♭6).
+    expect(found.slice(0, 2)).toEqual(['G-7(♭6)', 'G-7(♭6)/D'])
     // The notes of an arpeggio do not take the bass from its first note.
     const arpeggio = triplet([note('C3', 'eighth'), note('Eb3', 'eighth'), note('G3', 'eighth')])
     expect(readings([note('G4', 'whole')], [arpeggio, arpeggio, arpeggio, arpeggio])[0]).toBe('C-')

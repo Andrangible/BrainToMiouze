@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, initialNudgeValue, loadRadialPrefs, radialItems, shortcutAction, validRatio } from './radial'
+import {
+  chordFormSide,
+  DEFAULT_PREFS,
+  initialNudgeValue,
+  loadRadialPrefs,
+  radialItems,
+  shortcutAction,
+  validRatio,
+} from './radial'
 
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) })
 
@@ -181,5 +189,18 @@ describe('radial menu: chord symbols', () => {
     expect(loadRadialPrefs(storage({ chordGrid: 'bar', chordStyle: 'pop' }))).toEqual(DEFAULT_PREFS)
     expect(loadRadialPrefs(storage({ chordRespell: true })).chordRespell).toBe(true)
     expect(loadRadialPrefs(storage({ chordRespell: 'yes' })).chordRespell).toBeUndefined()
+  })
+})
+
+describe('radial menu: chord form placement', () => {
+  const area = { top: 60, bottom: 800 }
+  it('goes below the selection, else above, else where there is more room', () => {
+    expect(chordFormSide({ top: 100, bottom: 200 }, 300, area)).toBe('below')
+    expect(chordFormSide({ top: 500, bottom: 700 }, 300, area)).toBe('above')
+    expect(chordFormSide({ top: 300, bottom: 400 }, 500, area)).toBe('below')
+    expect(chordFormSide({ top: 500, bottom: 650 }, 500, area)).toBe('above')
+    expect(chordFormSide(undefined, 300, area)).toBe('center')
+    // A selection scrolled out of sight: the form stays by the ring.
+    expect(chordFormSide({ top: -400, bottom: -300 }, 300, area)).toBe('center')
   })
 })
