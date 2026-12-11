@@ -10,7 +10,7 @@ import { newId } from '../model/ids'
 import type { Event, Id, NoteEvent, RestEvent, Score, Staff, StaffMeasure } from '../model/types'
 import { reanchorDirections } from './directions'
 import { EngineError } from './errors'
-import { MAX_VOICES, measureEvents, setVoiceEvents, trimVoices, voiceEvents } from '../voices'
+import { hideSpareRests, MAX_VOICES, measureEvents, setVoiceEvents, trimVoices, voiceEvents } from '../voices'
 
 /** Appends measures (same key and time as the last one, whole-measure rests) up to `count`. */
 export function ensureMeasureCount(score: Score, count: number): void {
@@ -151,6 +151,8 @@ function rebuildMeasure(
     ...makeRests(score, regionEnd, afterStart ?? len, where, hiddenRest(removed.at(-1))),
     ...after,
   ]
+  // Voices 2 to 4 show only the rests that place a note.
+  if (voice > 0) hideSpareRests(events)
   if (events.every((event) => event.kind === 'rest' && !event.tuplet)) {
     const existing = events.length === 1 && events[0].kind === 'rest' && events[0].fullMeasure
     const hidden = events.every(hiddenRest)
@@ -168,12 +170,15 @@ export interface WriteResult {
   lastMeasure: number
 }
 
-/** Creates voice `voice` (0-based) of a measure, and the voices before it, as whole-measure rests. */
+/**
+ * Creates voice `voice` (0-based) of a measure, and the voices before it, as whole-measure rests,
+ * hidden: an empty voice 2 to 4 is not printed.
+ */
 export function addVoice(score: Score, measure: StaffMeasure, voice: number): void {
   if (voice >= MAX_VOICES) throw new EngineError(`A staff has at most ${MAX_VOICES} voices`)
   if (voice === 0) return
   measure.extraVoices ??= []
-  while (measure.extraVoices.length < voice) measure.extraVoices.push([fullMeasureRest(score)])
+  while (measure.extraVoices.length < voice) measure.extraVoices.push([{ ...fullMeasureRest(score), hidden: true }])
 }
 
 /**

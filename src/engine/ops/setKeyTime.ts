@@ -4,7 +4,7 @@ import { eventLength, measureLength } from '../model/duration'
 import { add, compare, type Fraction, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
 import type { Event, KeySignature, Score, TimeSignature } from '../model/types'
-import { measureVoices, setVoiceEvents, trimVoices } from '../voices'
+import { measureVoices, setVoiceEvents, tidyVoiceRests, trimVoices } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { measureIndex } from './position'
 import { dropChordsPast } from './chordSymbols'
@@ -86,6 +86,7 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
         measureVoices(measure).forEach((events, voice) => {
           const where = `Measure ${i + 1}${voice > 0 ? ` (voice ${voice + 1})` : ''} of ${staff.name}`
           setVoiceEvents(measure, voice, refit(score, events, measureLength(time), where))
+          tidyVoiceRests(measure, voice)
         })
         trimVoices(measure)
         dropChordsPast(staff, i, measureLength(time))

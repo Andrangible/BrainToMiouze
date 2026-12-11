@@ -14,7 +14,15 @@ import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
 import { type ResolvedSelection, resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
 import { ensureMeasureCount, lengthIn, writeEvents } from './timeline'
-import { MAX_VOICES, measureVoices, setVoiceEvents, trimVoices, voiceChain, voiceEvents } from '../voices'
+import {
+  MAX_VOICES,
+  measureVoices,
+  setVoiceEvents,
+  tidyVoiceRests,
+  trimVoices,
+  voiceChain,
+  voiceEvents,
+} from '../voices'
 import { collapseRests } from './delete'
 
 /** An event of a staff with its measure index and its offset in the measure. */
@@ -1177,6 +1185,7 @@ function moveHeads(
 
   const moved: string[] = []
   let merged = false
+  const touched = new Set(sorted.map((index) => flat[index].measure))
   const where = (placed: Placed) => `${staff.name}, mesure ${placed.measure + 1}`
   for (const run of runs) {
     const first = flat[run[0]]
@@ -1276,6 +1285,10 @@ function moveHeads(
 
   untieDangling(lane)
   untieDangling(to)
+  for (const index of touched) {
+    tidyVoiceRests(staff.measures[index], voice)
+    tidyVoiceRests(staff.measures[index], target)
+  }
   for (const measure of staff.measures) {
     measureVoices(measure).forEach((events, index) => setVoiceEvents(measure, index, collapseRests(score, events)))
     trimVoices(measure)

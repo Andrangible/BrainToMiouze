@@ -299,7 +299,38 @@ describe('several voices per staff', () => {
     expect(validateScore(score)).toEqual([])
   })
 
-  it('hides rests: print-object="no" in the file, "x" in the view, kept by a rewrite and read back', () => {
+  it('hides the rests a voice 2 to 4 does not need, by default', () => {
+    const { score, viola } = piano()
+    const quarter = (id: string, step: 'C' | 'E'): Event => ({
+      kind: 'note',
+      id,
+      value: 'quarter',
+      dots: 0,
+      heads: [{ id: `n${id}`, pitch: { step, alter: 0, octave: 4 }, tieToNext: false }],
+      articulations: [],
+    })
+    // Voice 3 on beat 2: the rest before the note places it, the rests after it are hidden, and so is
+    // voice 2, created empty in between.
+    writeEvents(score, viola, 0, frac(1, 4), [quarter('e901', 'C')], 2)
+    expect(scoreView(score)).toContain('m1: R & X & rq C4q xh')
+    // A note after the hidden rests: the rest before it is shown again.
+    writeEvents(score, viola, 0, frac(3, 4), [quarter('e902', 'E')], 2)
+    expect(scoreView(score)).toContain('m1: R & X & rq C4q rq E4q')
+    // Its last note deleted: the rests left after the first note are hidden.
+    deleteSelection(score, { selection: { notes: ['ne902'] } })
+    expect(scoreView(score)).toContain('m1: R & X & rq C4q xq xq')
+    expect(validateScore(score)).toEqual([])
+
+    // A note moved to voice 3 by the menu: the rest after it there is hidden, the rest it leaves in
+    // voice 1 stays printed.
+    const { score: other, right } = piano()
+    const [e5] = voiceEvents(right.measures[0], 0)!
+    changeVoice(other, { selection: { notes: ids([e5]) }, voice: 3 })
+    expect(scoreView(other)).toContain('m1: rh D5h & rq G4q A4h~ & E5h xh')
+    expect(validateScore(other)).toEqual([])
+  })
+
+  it('hides rests: print-object="no" in the file, "x" in the view, shown before a written note, read back', () => {
     const { score, right } = piano()
     // A range takes the rests of voices 2 to 4 only.
     setRestsHidden(score, { selection: { staff: right.id, measures: { from: 1, to: 1 } }, hidden: true })
@@ -315,7 +346,7 @@ describe('several voices per staff', () => {
     ).score
     expect(scoreView(again)).toContain('m1: E5h D5h & xq G4q A4h~')
 
-    // A note written in the hidden rest: what is left of it stays hidden.
+    // A note written in the hidden rest: what is left of it places the note, and is shown.
     writeEvents(
       score,
       right,
@@ -334,9 +365,12 @@ describe('several voices per staff', () => {
       1,
     )
     const [left] = voiceEvents(right.measures[0], 1)!
-    expect(left).toMatchObject({ kind: 'rest', value: 'eighth', hidden: true })
+    expect(left).toMatchObject({ kind: 'rest', value: 'eighth' })
+    expect(left).not.toHaveProperty('hidden')
 
-    // Shown again by id.
+    // Hidden, then shown again by id.
+    setRestsHidden(score, { selection: { notes: [left.id] }, hidden: true })
+    expect(voiceEvents(right.measures[0], 1)![0]).toMatchObject({ hidden: true })
     setRestsHidden(score, { selection: { notes: [left.id] }, hidden: false })
     expect(voiceEvents(right.measures[0], 1)![0]).not.toHaveProperty('hidden')
     expect(() =>

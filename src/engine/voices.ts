@@ -61,6 +61,28 @@ export function trimVoices(measure: StaffMeasure): void {
   if (measure.extraVoices.length === 0) delete measure.extraVoices
 }
 
+/**
+ * Default look of the rests of a voice 2 to 4 in a measure, given its events: the rests after its last
+ * note, or all of them when it plays nothing there, are not needed and are hidden (as one deletes them
+ * in MuseScore); the rests before a note show where the note starts and are shown. The rests of a
+ * tuplet that holds a note stay shown. Voice 1 is never tidied: its rests are always printed.
+ */
+export function hideSpareRests(events: Event[]): void {
+  const last = events.findLastIndex((event) => event.kind === 'note')
+  const noted = new Set(events.flatMap((event) => (event.kind === 'note' && event.tuplet ? [event.tuplet.id] : [])))
+  events.forEach((event, i) => {
+    if (event.kind !== 'rest') return
+    if (i > last && !(event.tuplet && noted.has(event.tuplet.id))) event.hidden = true
+    else delete event.hidden
+  })
+}
+
+/** `hideSpareRests` on voice `voice` (0-based) of a measure, when it is a voice 2 to 4 that exists. */
+export function tidyVoiceRests(measure: StaffMeasure, voice: number): void {
+  const events = voice > 0 ? voiceEvents(measure, voice) : undefined
+  if (events) hideSpareRests(events)
+}
+
 /** Number of voices used anywhere in the staff. */
 export function staffVoiceCount(staff: Staff): number {
   return Math.max(1, ...staff.measures.map((measure) => 1 + (measure.extraVoices?.length ?? 0)))
