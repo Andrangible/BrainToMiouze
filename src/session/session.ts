@@ -253,7 +253,7 @@ export function agentHistory(state: SessionState): HistoryEntry[] {
       command:
         entry.kind === 'manual'
           ? `(done by the user from the menu, without you) ${entry.command}${entry.selection ? `; selection: ${entry.selection}` : ''}`
-          : entry.command,
+          : `${entry.command}${entry.selection ? ` [selection: ${entry.selection}]` : ''}`,
       summary: entry.summary,
       status: entry.status,
     }))
@@ -364,15 +364,19 @@ export async function runSessionCommand(
   if (intent === 'redo') return redo(state, command)
   // « Annule ça, je parlais du 3e temps »: undo here, then the model does the rest.
   let undid: string | undefined
+  // The selection the undone command was sent with: « annule, je parlais du 3e temps » is about it.
+  let undoneSelection: string | undefined
   const last = state.undoStack.at(-1)
   if (last && undoThenCommand(command)) {
-    undid = state.entries.find((entry) => entry.id === last.entryId)?.command ?? ''
+    const entry = state.entries.find((entry) => entry.id === last.entryId)
+    undid = entry?.command ?? ''
+    undoneSelection = entry?.selection
     const before = state
     state = undo(state)
     options.onUndo?.(before, state)
   }
 
-  const selectionText = describeSelection(state.score, options.selection)
+  const selectionText = describeSelection(state.score, options.selection) ?? undoneSelection
   let provider: LLMProvider
   try {
     provider = options.provider()

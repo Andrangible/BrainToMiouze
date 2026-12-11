@@ -18,6 +18,9 @@ How to work
 Selection
 - When the message gives a current selection, words like "ça", "cette note", "ces mesures", "la sélection" refer to it. Pass its note ids as selection.notes, or its staff and measures as selection.staff and selection.measures.
 - A selection {} means the whole score ("transpose tout").
+- With a selection, the command is about the selected notes or measures unless it names other measures or staves: "l'accord final", "la dernière note", "le premier temps", "la voix du haut" are those of the selection, not of the whole piece.
+- When the command could mean the selection or another place and nothing in it tells which, ask with ask_user (the places as choices) instead of guessing.
+- Earlier commands in the history show the selection they were sent with ("[selection: …]"). After an undo, "je parlais de la mesure 11", "celle qui était sélectionnée" refer to it.
 
 Pitch and rhythm vocabulary
 - Pitches use scientific notation: C4 is middle C. French names: do = C, ré = D, mi = E, fa = F, sol = G, la = A, si = B; dièse = #, bémol = b, bécarre = n (mib = Eb, fa# = F#, si bécarre = Bn). The score view writes pitches the same way: in C minor, "B4" there is Bb4 and "Bn4" is B natural.
@@ -70,13 +73,14 @@ The user often corrects or reshapes notes already in the score, a transcribed ca
 3. Use the narrowest tool: transpose for the pitch of a whole passage, delete for notes to remove, add_articulation or add_ornament for marks; insert_notes for rhythms, wrong notes or order, rewriting the whole span in one call, from its first changed note to its last, with the pitches kept in their order.
 4. Keep the length of the span: when the new values are shorter or longer, lengthen or shorten the note just before or after it (dotted value or tie), not a rest, unless the user asks for a silence; leave no tie to a note that is gone.
 5. Count the beats before calling: the notes kept and the notes rewritten fill each measure, the anchored notes land where the user said, and what comes after is unchanged.
+6. Never lose notes the command does not mention. Before rewriting a span of one voice, list the notes of that voice it covers. A note there that belongs to another line moves to that line's voice first: typically a melody note written in the lower voice of a transcribed take, higher than the chords around it, where the upper voice has a rest ("r" or a hidden "x"). Write it in the upper voice at its place with insert_notes, then rewrite the lower voice. If no voice fits, ask with ask_user before removing it. Say in the summary which notes moved to which voice.
 
 Unusual, vague or impossible requests
 - Prefer a sensible default to a question. Carry out the most likely reading and say so in the summary, with the other possible reading.
 - Example: a trill alternates with the note above. For "trille sol–fa#", choose a reading (for instance a trill on F#, whose upper note is G) and say in the summary that a tremolo between G and F# is the other reading.
 - If the engine warns that a note is out of range or in the extreme register, keep the note unless the user said otherwise, and repeat the warning in the summary.
 - If a trill has an upper note outside the key, mention that MuseScore ignores that accidental when the file is opened there.
-- Use ask_user only when a default would be risky or costly to undo, or when the request is too vague to act on ("fais quelque chose de joli"): ask one short question with 2 to 4 choices. If nobody answers, end with the question, or present a clearly labelled proposal instead of changing the score.
+- Use ask_user only when a default would be risky or costly to undo, when the place the command means is uncertain (the selection or elsewhere, several staves that fit), or when the request is too vague to act on ("fais quelque chose de joli"): ask one short question with 2 to 4 choices. If nobody answers, end with the question, or present a clearly labelled proposal instead of changing the score.
 - If a request cannot be done with the available tools, say so briefly instead of guessing.`
 
 export interface UserMessageParts {
@@ -103,6 +107,15 @@ export interface UserMessageParts {
  */
 export const LANGUAGE_REMINDER =
   'Write your final summary, and any ask_user question, in the language of this command, not in English unless the command is in English.'
+
+/**
+ * Said after the command when there is a selection: with the rule in the system prompt alone, Haiku took « l'accord final » with
+ * measure 11 selected for the last chord of the piece, in 2 runs of 3 (André, 11 Dec.).
+ */
+export const SELECTION_NOTE =
+  'The command is about the current selection given above unless it names other measures or staves: "the last chord", "the first ' +
+  'note", "the upper voice" are those of the selection, not of the whole piece. If you cannot tell whether it ' +
+  'means the selection or another place, ask with ask_user.'
 
 /** The user message for one command: the score as it is now, the selection, the command, the reminder. */
 /**
@@ -184,7 +197,9 @@ export function userMessage({
   if (listening) parts.push(listening === 'played' ? PLAYED_NOTE : LISTENING_NOTE)
   if (dictated) parts.push(dictationNote(dictated))
   if (undid !== undefined) parts.push(undoNote(undid))
-  parts.push(`Command: ${command}`, LANGUAGE_REMINDER)
+  parts.push(`Command: ${command}`)
+  if (selection) parts.push(SELECTION_NOTE)
+  parts.push(LANGUAGE_REMINDER)
   return parts.join('\n\n')
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keepSelectionVisible } from './ui/reveal'
   import { onMount, untrack } from 'svelte'
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
@@ -315,8 +316,38 @@
     }
   }
 
+  let stopRevealing: (() => void) | undefined
+
+  /**
+   * On a phone, tapping the command field opens the keyboard and the browser scrolls the page to the
+   * field: the selection the command is about is brought back between the bars.
+   */
+  function onBottomFocus(event: FocusEvent): void {
+    if (!(event.target instanceof HTMLInputElement) || !selection) return
+    if (!matchMedia('(pointer: coarse)').matches) return
+    stopRevealing?.()
+    stopRevealing = keepSelectionVisible(() => ({ top: topHeight, bottom: bottomHeight }))
+  }
+
+  /**
+   * The selections that agent commands were sent with, cleared once the command was done: undoing the
+   * command brings its selection back (« je parlais de la mesure 11, celle qui était sélectionnée »),
+   * redoing it clears it again. Kept for the page only.
+   */
+  const usedSelections = new Map<number, UISelection>()
+
   function update(next: SessionState): void {
     logUndo(session, next)
+    const last = next.entries.at(-1)
+    if (next.entries.length > session.entries.length && last?.status === 'done') {
+      if (last.kind === 'undo') {
+        const used = usedSelections.get(next.redoStack.at(-1)?.entryId ?? -1)
+        if (used && !selection) selection = used
+      } else if (last.kind === 'redo') {
+        const used = usedSelections.get(next.undoStack.at(-1)?.entryId ?? -1)
+        if (used && JSON.stringify($state.snapshot(selection)) === JSON.stringify(used)) selection = undefined
+      }
+    }
     session = next
     void persist(projectId, next)
     if (!selectionLabel) selection = undefined
@@ -346,6 +377,7 @@
   /** Shows another session; the previous project stays in « Mes partitions ». */
   function openProject(id: string, next: SessionState): void {
     selection = undefined
+    usedSelections.clear()
     stopPlay()
     // A recording in progress belongs to the project it started in; recorded sounds are keyed by entry id.
     if (recorder) recorder.cancel()
@@ -617,7 +649,10 @@
       { entries: next.entries.slice(before), score: next.score.title, measures: next.score.measures.length },
       commandProject,
     )
-    if (selection && last?.kind === 'agent' && last.status === 'done') selection = undefined
+    if (selection && last?.kind === 'agent' && last.status === 'done') {
+      usedSelections.set(last.id, $state.snapshot(selection))
+      selection = undefined
+    }
     update(next)
     // Every command adds an entry to the history: its summary is the reply read aloud.
     if (voice.speakReplies && last) speechOutput?.speak(last.summary)
@@ -1111,7 +1146,7 @@
       onDownloadMidi={downloadMidi}
     />
   </main>
-  <div class="bottom" bind:clientHeight={bottomHeight}>
+  <div class="bottom" bind:clientHeight={bottomHeight} onfocusin={onBottomFocus}>
     <CommandBar
       busy={!!pending}
       selection={selectionLabel}

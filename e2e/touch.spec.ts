@@ -69,6 +69,35 @@ test.describe('on an Android phone', () => {
     await expect(page.getByTestId('selection')).toContainText('Flûte, mesure 1 : G5, ronde')
   })
 
+  test('the keyboard opening under the command bar keeps the selection in view', async ({ page }) => {
+    await page.goto('/')
+    await openTestScore(page)
+    const score = page.getByTestId('score')
+    const head = score.locator('g.note .notehead').last()
+    await head.waitFor({ timeout: 30_000 })
+    await head.scrollIntoViewIfNeeded()
+    let box = (await head.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page.getByTestId('selection')).toBeVisible()
+    // The selection just above the command bar, as when one taps a note low on the screen.
+    const size = page.viewportSize()!
+    const barTop = async () => (await page.locator('.bottom').boundingBox())!.y
+    const selected = score.locator('g.selected').first()
+    box = (await selected.boundingBox())!
+    await page.evaluate((dy) => window.scrollBy(0, dy), box.y + box.height - ((await barTop()) - 4))
+    // The keyboard: the field gets the focus, then the page gets 300 px shorter (interactive-widget=resizes-content).
+    await page.getByRole('textbox', { name: 'Commande' }).tap()
+    await page.setViewportSize({ width: size.width, height: size.height - 300 })
+    const top = (await page.locator('.top').boundingBox())!
+    await expect
+      .poll(async () => {
+        const now = (await selected.boundingBox())!
+        return now.y >= top.y + top.height && now.y + now.height <= (await barTop())
+      })
+      .toBe(true)
+    await expect(page.getByRole('textbox', { name: 'Commande' })).toBeFocused()
+  })
+
   test('the toolbar fits on one row: every action visible without scrolling', async ({ page }) => {
     await page.goto('/')
     const width = page.viewportSize()!.width

@@ -5,7 +5,8 @@
  * matters (validation, export, view, playback, lookup).
  */
 import { onsets } from './measure'
-import { compare, equals, type Fraction } from './model/fraction'
+import { eventLength } from './model/duration'
+import { add, compare, equals, type Fraction, ZERO } from './model/fraction'
 import type { Event, StaffMeasure, Staff } from './model/types'
 
 /** Voices per staff, as in MuseScore (and MusicXML voices 1–4 per staff). */
@@ -77,10 +78,39 @@ export function hideSpareRests(events: Event[]): void {
   })
 }
 
-/** `hideSpareRests` on voice `voice` (0-based) of a measure, when it is a voice 2 to 4 that exists. */
-export function tidyVoiceRests(measure: StaffMeasure, voice: number): void {
+/**
+ * Voice 1 keeps its rests printed: a hidden rest of voice 1 stays hidden only where another voice
+ * attacks a note inside it (a melody note written in a lower voice takes its place, as a MIDI take
+ * writes it); with nothing attacked there any more, it is shown again. `length` is the measure's.
+ */
+export function showBareRests(measure: StaffMeasure, length: Fraction): void {
+  if (!measure.extraVoices) {
+    for (const event of measure.events) if (event.kind === 'rest') delete event.hidden
+    return
+  }
+  const attacks = measure.extraVoices.flatMap((events) => {
+    const starts = onsets(events)
+    return events.flatMap((event, i) => (event.kind === 'note' ? [starts[i]] : []))
+  })
+  let position = ZERO
+  for (const event of measure.events) {
+    const end = event.kind === 'rest' && event.fullMeasure ? length : add(position, eventLength(event))
+    if (event.kind === 'rest' && event.hidden) {
+      const covered = attacks.some((at) => compare(at, position) >= 0 && compare(at, end) < 0)
+      if (!covered) delete event.hidden
+    }
+    position = end
+  }
+}
+
+/**
+ * The default look of the rests of a measure whose voice `voice` (0-based) was rewritten:
+ * `hideSpareRests` on that voice when it is a voice 2 to 4, `showBareRests` on voice 1.
+ */
+export function tidyRests(measure: StaffMeasure, voice: number, length: Fraction): void {
   const events = voice > 0 ? voiceEvents(measure, voice) : undefined
   if (events) hideSpareRests(events)
+  showBareRests(measure, length)
 }
 
 /** Number of voices used anywhere in the staff. */

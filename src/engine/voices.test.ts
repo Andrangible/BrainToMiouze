@@ -330,6 +330,46 @@ describe('several voices per staff', () => {
     expect(validateScore(other)).toEqual([])
   })
 
+  it('shows a hidden rest of voice 1 again once no other voice attacks a note in it (André, 11 Dec.)', () => {
+    // As a MIDI take writes it: the melody's last eighth (G5) in voice 2, over a hidden rest of voice 1.
+    const score = createScore({
+      title: 'Prise',
+      key: { fifths: 0, mode: 'major' },
+      time: { beats: 4, beatType: 4 },
+      measureCount: 1,
+    })
+    const [right] = addInstrument(score, 'piano')
+    writeMeasure(score, right, 1, [
+      note('B4', 'half'),
+      note('A4', 'quarter'),
+      note('F#5', 'eighth'),
+      rest('eighth', 0, { hidden: true }),
+    ])
+    writeMeasure(
+      score,
+      right,
+      1,
+      [note('C4', 'half'), note('E4', 'quarter', { tie: true }), note('E4', 'eighth'), note('G5', 'eighth')],
+      { voice: 2 },
+    )
+    expect(scoreView(score)).toContain('m1: B4h A4q F#5e xe & C4h E4q~ E4e G5e')
+    // Rewriting voice 2 keeps the hidden rest while G5 is there…
+    const g5 = voiceEvents(right.measures[0], 1)!.at(-1)!
+    writeEvents(
+      score,
+      right,
+      0,
+      frac(0),
+      [{ ...structuredClone(voiceEvents(right.measures[0], 1)![0]), id: 'e901' }],
+      1,
+    )
+    expect(scoreView(score)).toContain('F#5e xe & C4h')
+    // …and shows it once G5 is gone.
+    deleteSelection(score, { selection: { notes: ids([g5]) } })
+    expect(scoreView(score)).toContain('m1: B4h A4q F#5e re & C4h E4q~ E4e xe')
+    expect(validateScore(score)).toEqual([])
+  })
+
   it('hides rests: print-object="no" in the file, "x" in the view, shown before a written note, read back', () => {
     const { score, right } = piano()
     // A range takes the rests of voices 2 to 4 only.

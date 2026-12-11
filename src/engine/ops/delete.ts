@@ -1,6 +1,7 @@
+import { measureLength } from '../model/duration'
 import { newId } from '../model/ids'
 import type { Event, Id, Score } from '../model/types'
-import { measureEvents, measureVoices, setVoiceEvents, tidyVoiceRests, trimVoices, voiceEvents } from '../voices'
+import { measureEvents, measureVoices, setVoiceEvents, tidyRests, trimVoices, voiceEvents } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
 import { findStaff } from './staves'
@@ -56,7 +57,7 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
     }
     for (const { staff, measure, voice } of selection.events) {
       const staffMeasure = staff.measures[measure]
-      tidyVoiceRests(staffMeasure, voice)
+      tidyRests(staffMeasure, voice, measureLength(score.measures[measure].time))
       measureVoices(staffMeasure).forEach((events, voice) =>
         setVoiceEvents(staffMeasure, voice, collapseRests(score, events)),
       )

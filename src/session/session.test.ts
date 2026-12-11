@@ -120,6 +120,27 @@ describe('session', () => {
     expect(firstPitch(undo(state))).toBe('C5')
   })
 
+  it('tells the model the selection of earlier commands, and gives it back after « annule … » (André, 11 Dec.)', async () => {
+    const start = session()
+    const staffId = start.score.staves[0].id
+    let state = await runSessionCommand(start, 'Flûte : do5', { provider: writes('C5') })
+    state = await runSessionCommand(state, "Fais durer l'accord final", {
+      provider: writes('D5'),
+      selection: { kind: 'range', staffId, from: 1, to: 1 },
+    })
+    expect(agentHistory(state).map((h) => h.command)).toEqual([
+      'Flûte : do5',
+      'Fais durer l\'accord final [selection: staff p1 "Flûte", measure 1 (notes: n5 C5)]',
+    ])
+    // « Annule, je parlais de… » without a selection: the undone command's selection is sent again.
+    const provider = writes('E5')()
+    state = await runSessionCommand(state, 'annule je parlais de la mesure sélectionnée', { provider: () => provider })
+    const sent = provider.requests[0].messages.at(-1)
+    expect(sent?.role === 'user' && sent.text).toContain(
+      'Current selection: staff p1 "Flûte", measure 1 (notes: n5 C5)',
+    )
+  })
+
   it('does not record an undo step for a command that only asks or reads', async () => {
     const asking = await runSessionCommand(session(), 'Fais quelque chose de joli', {
       provider: () =>

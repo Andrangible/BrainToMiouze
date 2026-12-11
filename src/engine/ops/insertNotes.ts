@@ -7,8 +7,9 @@ import { EngineError, type OpResult } from './errors'
 import { centerMidi, rangeWarnings, resolveAscending, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
-import { writeEvents } from './timeline'
-import { voiceChain } from '../voices'
+import { writeEvents, type WriteResult } from './timeline'
+import { onsets } from '../measure'
+import { measureVoices, voiceChain } from '../voices'
 
 export interface NoteInput {
   /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the previous note (the first: to the instrument's center). */
@@ -168,6 +169,46 @@ function isTiedFrom(previous: Event, event: Event): boolean {
   )
 }
 
+/**
+ * The notes a rewrite replaced whose pitches are not written again in their measure: told to the model,
+ * which overwrote a melody note sitting in the lower voice when it lengthened the chords there (André,
+ * 11 Dec.). Rewriting the same notes in another rhythm, or a note already moved to another voice at its
+ * place, says nothing.
+ */
+function lostNotesText(score: Score, staff: Staff, placed: Event[], overwritten: WriteResult['overwritten']): string {
+  const written = new Set(
+    placed.flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => midiNumber(head.pitch)) : [])),
+  )
+  const elsewhere = (midi: number, measure: number, offset: Fraction) =>
+    measureVoices(staff.measures[measure]).some((events) => {
+      const starts = onsets(events)
+      return events.some(
+        (event, i) =>
+          event.kind === 'note' &&
+          equals(starts[i], offset) &&
+          event.heads.some((head) => midiNumber(head.pitch) === midi),
+      )
+    })
+  const lost = overwritten.filter(({ event, measure, offset }) =>
+    event.heads.some((head) => {
+      const midi = midiNumber(head.pitch)
+      return !written.has(midi) && !elsewhere(midi, measure, offset)
+    }),
+  )
+  if (lost.length === 0) return ''
+  const names = lost.map(({ event, measure }) => {
+    const fifths = score.measures[measure].key.fifths
+    const heads = event.heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')
+    return `${heads} (m. ${measure + 1})`
+  })
+  const shown = names.length > 8 ? `${names.slice(0, 8).join(', ')} …` : names.join(', ')
+  return (
+    `. Notes of this voice replaced and not written again: ${shown}. ` +
+    'Fine when the command replaces them; but a note of another line (a melody note in a lower voice) ' +
+    'moves to its voice, and a note the command did not mean to remove stays'
+  )
+}
+
 /** Writes notes on a staff from a measure and beat, overwriting what was there. */
 export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const staff = findStaff(score, params.staff)
@@ -176,7 +217,7 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const offset = beatOffset(score, index, params.beat ?? 1)
   const where = `measure ${params.measure} of ${staff.name}${voiceText(voice)}`
   const events = buildEvents(score, staff, params.notes, where)
-  const { placed, lastMeasure } = writeEvents(score, staff, index, offset, events, voice)
+  const { placed, lastMeasure, overwritten } = writeEvents(score, staff, index, offset, events, voice)
   extendTrillLines(staff, placed, voice)
   const notes = placed.filter((event): event is NoteEvent => event.kind === 'note')
   // The pitches as written, accidentals explicit: the model's summary names the notes actually written
@@ -191,6 +232,7 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
     warnings: rangeWarnings(staff, placed),
     summary:
       `Wrote ${notes.length} note(s) on ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${index + 1}–${lastMeasure + 1}` +
-      (shown ? `: ${shown}` : ''),
+      (shown ? `: ${shown}` : '') +
+      lostNotesText(score, staff, placed, overwritten),
   }
 }

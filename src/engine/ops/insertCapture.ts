@@ -7,6 +7,7 @@ import type { Voice } from '../capture/chords'
 import { fromTicks, toTicks, Timeline } from '../capture/meter'
 import type { Grid } from '../capture/quantize'
 import { type Hand, type Keep, renderCapture, type Rendered } from '../capture/render'
+import { measureLength } from '../model/duration'
 import { formatPitch, midiNumber, transposeOctaves } from '../model/pitch'
 import type { Score, Staff } from '../model/types'
 import { findCapture } from './captures'
@@ -15,7 +16,7 @@ import { buildEvents, changedIdsOf, extendTrillLines } from './insertNotes'
 import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
-import { voiceEvents } from '../voices'
+import { showBareRests, voiceEvents } from '../voices'
 import { writeEvents } from './timeline'
 
 /** Measures a capture may fill: a long MIDI take (ten minutes at quarter = 120 in 4/4 is 300 measures). */
@@ -165,6 +166,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
     if (layers.length > 1) {
       const held = layers[rendered.heldLayer === 1 ? 0 : 1].voice
       hideHeldRests(
+        score,
         target.staff,
         Math.min(...measures),
         Math.max(...measures),
@@ -187,10 +189,12 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
 /**
  * A hand written in two voices: the held voice shows only its notes (its rests after its last note of
  * a measure are hidden, as in printed piano music; a rest before a note shows where the note starts),
- * and a measure where the other voice only rests shows the held note alone.
+ * and a measure where the other voice only rests shows the held note alone. A rest of voice 1 stays
+ * printed where no other voice attacks a note inside it (`showBareRests`).
  */
-function hideHeldRests(staff: Staff, from: number, to: number, held: number, other: number): void {
-  for (const measure of staff.measures.slice(from, to + 1)) {
+function hideHeldRests(score: Score, staff: Staff, from: number, to: number, held: number, other: number): void {
+  for (let index = from; index <= to; index++) {
+    const measure = staff.measures[index]
     const heldEvents = voiceEvents(measure, held)
     if (!heldEvents) continue
     const last = heldEvents.findLastIndex((event) => event.kind === 'note')
@@ -201,6 +205,7 @@ function hideHeldRests(staff: Staff, from: number, to: number, held: number, oth
     if (otherEvents?.every((event) => event.kind === 'rest') && heldEvents.some((event) => event.kind === 'note')) {
       for (const event of otherEvents) if (event.kind === 'rest') event.hidden = true
     }
+    showBareRests(measure, measureLength(score.measures[index].time))
   }
 }
 
