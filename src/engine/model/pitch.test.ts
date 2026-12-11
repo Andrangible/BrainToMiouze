@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   diatonicStepAbove,
+  enharmonicPitch,
   formatPitch,
   formatPitchInKey,
   keyAlter,
@@ -96,5 +97,31 @@ describe('pitches as the user says them', () => {
     expect(view('B4', 0)).toBe('B4')
     for (const name of ['B4', 'Bb4', 'E2', 'Ab5', 'F#4', 'C4'])
       expect(pitchInKey(formatPitchInKey(parsePitch(name), -3), -3)).toBe(name)
+  })
+
+  it('gives the other name of a note, for the enharmonic toggle', () => {
+    const toggle = (name: string) => formatPitch(enharmonicPitch(parsePitch(name)))
+    // A black key: sharp and flat, both ways.
+    expect(toggle('F#4')).toBe('Gb4')
+    expect(toggle('Gb4')).toBe('F#4')
+    // White keys with a one-accidental name, across the octave number when needed.
+    expect(toggle('B3')).toBe('Cb4')
+    expect(toggle('Cb4')).toBe('B3')
+    expect(toggle('C4')).toBe('B#3')
+    expect(toggle('B#3')).toBe('C4')
+    expect(toggle('E4')).toBe('Fb4')
+    expect(toggle('F4')).toBe('E#4')
+    // D, G and A go round their double accidentals.
+    expect(toggle('D4')).toBe('Ebb4')
+    expect(toggle('Ebb4')).toBe('C##4')
+    expect(toggle('C##4')).toBe('D4')
+    expect(toggle('Bbb3')).toBe('G##3')
+    expect(toggle('G##3')).toBe('A3')
+    // Any other double accidental comes back to a plainer name, on its side.
+    expect(toggle('Cbb4')).toBe('Bb3')
+    expect(toggle('E##4')).toBe('F#4')
+    for (const name of ['F#4', 'B3', 'C4', 'D4', 'Bbb3', 'Ebb4']) {
+      expect(midiNumber(enharmonicPitch(parsePitch(name)))).toBe(midiNumber(parsePitch(name)))
+    }
   })
 })

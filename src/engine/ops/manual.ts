@@ -7,7 +7,7 @@ import { dottedLength, eventLength, measureLength, NOTE_VALUES } from '../model/
 import { restValuesToFill } from '../measure'
 import { add, compare, div, equals, type Fraction, frac, isZero, mul, sub, sum, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
-import { chromaticNeighbor, midiNumber, samePitch, spellMidi, transposeOctaves } from '../model/pitch'
+import { chromaticNeighbor, enharmonicPitch, midiNumber, samePitch, spellMidi, transposeOctaves } from '../model/pitch'
 import type { Event, NoteHead, NoteValue, Pitch, RestEvent, Score, Staff, TupletRef } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
@@ -106,15 +106,38 @@ export interface MovePitchesResult extends OpResult {
 
 /** Moves the selected notes (and the notes tied to them) by a semitone or an octave. */
 export function movePitches(score: Score, params: MovePitchesParams): MovePitchesResult {
-  const selection = resolveSelection(score, params.selection)
+  const result = rewritePitches(score, params.selection, (pitch, measure) =>
+    params.by === 'octave'
+      ? transposeOctaves(pitch, params.direction)
+      : chromaticNeighbor(pitch, params.direction, score.measures[measure].key),
+  )
+  return {
+    ...result,
+    summary: `Moved ${result.changedIds.length} note head(s) ${params.direction > 0 ? 'up' : 'down'} by a ${params.by}`,
+  }
+}
+
+/** Writes each selected note (and the notes tied to it) under its other name: F♯ ↔ G♭ (`enharmonicPitch`). */
+export function respellEnharmonic(score: Score, params: { selection: SelectionInput }): MovePitchesResult {
+  const result = rewritePitches(score, params.selection, (pitch) => enharmonicPitch(pitch), false)
+  return { ...result, summary: `Respelled ${result.changedIds.length} note head(s) enharmonically` }
+}
+
+/**
+ * Gives each selected note head a new pitch, the same along its chain of ties; the written auxiliary of a
+ * trill moves with its note (`trill`), unless only the name changes.
+ */
+function rewritePitches(
+  score: Score,
+  input: SelectionInput,
+  move: (pitch: Pitch, measure: number) => Pitch,
+  trill = true,
+): Omit<MovePitchesResult, 'summary'> {
+  const selection = resolveSelection(score, input)
   const moved = new Set<NoteHead>()
   const pitches: Pitch[] = []
   const touched = new Map<Staff, Set<Event>>()
   const flats = new Map(lanesOf(selection).map((lane) => [`${lane.staff.id}/${lane.voice}`, placedEvents(score, lane)]))
-  const move = (pitch: Pitch, measure: number): Pitch =>
-    params.by === 'octave'
-      ? transposeOctaves(pitch, params.direction)
-      : chromaticNeighbor(pitch, params.direction, score.measures[measure].key)
 
   for (const { staff, event, head, voice } of selection.events) {
     if (event.kind !== 'note') continue
@@ -134,19 +157,13 @@ export function movePitches(score: Score, params: MovePitchesParams): MovePitche
         touched.set(staff, events)
       }
     }
-    // The written auxiliary of a trill follows its note.
-    if (event.ornament?.type === 'trill' && event.ornament.auxiliary) {
+    if (trill && event.ornament?.type === 'trill' && event.ornament.auxiliary) {
       event.ornament.auxiliary = move(event.ornament.auxiliary, flat[index].measure)
     }
   }
   if (moved.size === 0) throw new EngineError('La sélection ne contient aucune note (seulement des silences).')
   const warnings = [...touched].flatMap(([staff, events]) => rangeWarnings(staff, [...events]))
-  return {
-    pitches,
-    changedIds: [...moved].map((head) => head.id),
-    warnings,
-    summary: `Moved ${moved.size} note head(s) ${params.direction > 0 ? 'up' : 'down'} by a ${params.by}`,
-  }
+  return { pitches, changedIds: [...moved].map((head) => head.id), warnings }
 }
 
 /**

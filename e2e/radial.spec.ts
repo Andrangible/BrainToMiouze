@@ -279,6 +279,19 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await page.keyboard.press('Control+z')
     await expect(chip(page)).toContainText('G5, ronde')
 
+    // J, as in MuseScore, or the ♯/♭ button of the pitch sub-menu: the other name of the note (G has
+    // none with one accidental: round its double accidentals, back to G).
+    await page.keyboard.press('j')
+    await expect(items(page).last()).toContainText('Enharmonie → la♭♭5 (Flûte, mesures 1–2)')
+    await click(page, firstHead(page))
+    await item(page, 'pitch').click()
+    await item(page, 'enharmonic').click()
+    await expect(items(page).last()).toContainText('Enharmonie → fa♯♯5')
+    await item(page, 'enharmonic').click()
+    await expect(items(page).last()).toContainText('Enharmonie → sol5')
+    await expect(chip(page)).toContainText('G5, ronde')
+    await page.keyboard.press('Escape')
+
     await click(page, firstHead(page), 'right')
     await expect(menu(page).locator('button').first()).toBeVisible()
     await page.keyboard.press('Escape')
@@ -463,6 +476,26 @@ test.describe('history on a phone', () => {
     expect(box.y + box.height).toBeGreaterThan(bar.y - 20)
     expect((await page.locator('header.toolbar').boundingBox())!.y).toBe(0)
   })
+
+  test('keeps the chord form above it, dragged down', async ({ page }) => {
+    await showTestScore(page)
+    await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
+    await item(page, 'chords').tap()
+    await item(page, 'chords-form').tap()
+    const form = page.getByTestId('chords-form')
+    await expect(form).toHaveAttribute('data-side', /below|above|center/)
+    await settled(page)
+    const grip = (await form.getByTestId('chords-form-handle').boundingBox())!
+    await page.mouse.move(grip.x + 20, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + 20, grip.y + 3000, { steps: 5 })
+    await page.mouse.up()
+    const moved = (await form.boundingBox())!
+    const history = (await page.getByRole('complementary', { name: 'Historique des commandes' }).boundingBox())!
+    expect(moved.y + moved.height).toBeLessThanOrEqual(history.y)
+    expect(moved.y).toBeGreaterThanOrEqual((await page.locator('header.toolbar').boundingBox())!.height)
+  })
 })
 
 test.describe('chord symbols from the radial menu', () => {
@@ -492,6 +525,36 @@ test.describe('chord symbols from the radial menu', () => {
     const formBox = (await form.boundingBox())!
     const selected = (await page.getByTestId('score').locator('g.selected-range').first().boundingBox())!
     expect(formBox.y >= selected.y + selected.height || formBox.y + formBox.height <= selected.y).toBe(true)
+    // It floats on the screen: the score scrolls under it.
+    await settled(page)
+    const still = (await form.boundingBox())!
+    const scrolled = await page.evaluate(() => scrollY)
+    await page.evaluate(() => scrollBy(0, scrollY > 100 ? -100 : 100))
+    await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(scrolled)
+    expect((await form.boundingBox())!.y).toBeCloseTo(still.y, 0)
+    // Moved by its title, it stays in the zone of the score: under the toolbar, above the command bar,
+    // beside the history.
+    const handle = form.getByTestId('chords-form-handle')
+    const grip = (await handle.boundingBox())!
+    await page.mouse.move(grip.x + 20, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + 2000, grip.y + 2000, { steps: 5 })
+    await page.mouse.up()
+    const moved = (await form.boundingBox())!
+    const bottomBar = (await page.locator('.bottom').boundingBox())!
+    const history = (await page.locator('aside.history').boundingBox())!
+    expect(moved.y + moved.height).toBeLessThanOrEqual(bottomBar.y)
+    expect(moved.x + moved.width).toBeLessThanOrEqual(history.x)
+    expect(moved.y).toBeGreaterThan(still.y)
+    await page.mouse.move(moved.x + 20, moved.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(moved.x - 2000, moved.y - 2000, { steps: 5 })
+    await page.mouse.up()
+    const topBar = (await page.locator('.top').boundingBox())!
+    const back = (await form.boundingBox())!
+    expect(back.y).toBeGreaterThanOrEqual(topBar.y + topBar.height)
+    expect(back.x).toBeGreaterThanOrEqual(0)
+    await expect(menu(page)).toHaveAttribute('data-level', 'chords')
     // The chords the notes of the first beat make are offered; a tap writes one in the field.
     const suggestions = form.getByTestId('chord-suggestions')
     await expect(suggestions).toContainText('m. 1, temps 1')

@@ -264,6 +264,12 @@ export function radialItems(
         pitchItem('up-octave', 'octave-up', 'Monter d’une octave (Ctrl+↑)', 'octave', 1),
         pitchItem('down-semitone', 'down', 'Descendre d’un demi-ton (↓)', 'semitone', -1),
         pitchItem('down-octave', 'octave-down', 'Descendre d’une octave (Ctrl+↓)', 'octave', -1),
+        {
+          key: 'enharmonic',
+          glyph: 'enharmonic',
+          title: 'Enharmonie : fa♯ ↔ sol♭ (J)',
+          action: { kind: 'enharmonic' },
+        },
       ]
     case 'nudge': {
       const value = nudgeValue
@@ -392,6 +398,49 @@ export function chordFormSide(
 /** Space between the chord form and the selection. */
 export const FORM_GAP = 10
 
+/** A rectangle on the screen, in client coordinates. */
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** A box of this size moved inside the zone (to its top left corner when it is bigger). */
+export function clampBox(
+  at: { left: number; top: number },
+  size: { width: number; height: number },
+  zone: Box,
+): { left: number; top: number } {
+  const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high))
+  return {
+    left: clamp(at.left, zone.left, zone.right - size.width),
+    top: clamp(at.top, zone.top, zone.bottom - size.height),
+  }
+}
+
+/**
+ * Where the chord form opens on the screen: beside the selection (`chordFormSide`), centred on it across,
+ * inside the zone of the score (between the bars, off the history); in the middle of the zone without a
+ * selection on the screen.
+ */
+export function placeChordForm(
+  selection: Box | undefined,
+  size: { width: number; height: number },
+  zone: Box,
+  gap = FORM_GAP,
+): { left: number; top: number; side: 'below' | 'above' | 'center' } {
+  const side = chordFormSide(selection, size.height, zone, gap)
+  const top =
+    side === 'below' && selection
+      ? selection.bottom + gap
+      : side === 'above' && selection
+        ? selection.top - gap - size.height
+        : (zone.top + zone.bottom - size.height) / 2
+  const middle = side !== 'center' && selection ? (selection.left + selection.right) / 2 : (zone.left + zone.right) / 2
+  return { ...clampBox({ left: middle - size.width / 2, top }, size, zone), side }
+}
+
 export interface RadialPrefs {
   where: InsertWhere
   /** The value inserted last, highlighted next time. */
@@ -479,5 +528,7 @@ export function shortcutAction(
   if (!octave && (event.key === 'Delete' || event.key === 'Backspace')) return { kind: 'delete' }
   // V, as in MuseScore: hides the rests of the selection, or shows them.
   if (!octave && (event.key === 'v' || event.key === 'V')) return { kind: 'hide' }
+  // J, as in MuseScore: the other name of each note (F♯ ↔ G♭).
+  if (!octave && (event.key === 'j' || event.key === 'J')) return { kind: 'enharmonic' }
   return undefined
 }

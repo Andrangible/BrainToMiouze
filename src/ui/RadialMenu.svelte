@@ -7,9 +7,10 @@
   import { glyph, type GlyphName } from './glyphs'
   import {
     BUTTON_SIZE,
-    chordFormSide,
+    type Box,
+    clampBox,
+    placeChordForm,
     clampCenter,
-    FORM_GAP,
     initialNudgeValue,
     radialItems,
     ringPositions,
@@ -82,29 +83,104 @@
   /** « Trouver » kept chords already written in some fields. */
   let chordKept = $state(false)
   /**
-   * The selection on the screen when the chord form opened, in page coordinates, and the side of it the
-   * form takes once its height is known (it then grows away from the selection).
+   * The chord form floats on the screen (the score scrolls under it), inside the zone of the score: the
+   * selection on the screen when it opened, the side of it the form takes once its size is known, and
+   * where it is. `y` is its top edge, or its bottom edge above the selection (it then grows away from it);
+   * dragged by its title, it keeps its top edge.
    */
-  let chordAnchor = $state<{ top: number; bottom: number; area: { top: number; bottom: number } }>()
+  let chordAnchor = $state<Box>()
   let chordSide = $state<'below' | 'above' | 'center'>()
   let chordHeight = $state(0)
+  let chordWidth = $state(0)
+  let chordPos = $state<{ left: number; y: number; up: boolean }>()
+  let chordZone = $state<Box>()
 
   /** The box of the selected notes or measures drawn by the score, in client coordinates. */
-  function selectionBox(): { top: number; bottom: number } | undefined {
+  function selectionBox(): Box | undefined {
     const boxes = [...document.querySelectorAll('g.selected, g.selected-range')]
       .map((element) => element.getBoundingClientRect())
       .filter((box) => box.height > 0)
     if (boxes.length === 0) return undefined
-    return { top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) }
+    return {
+      left: Math.min(...boxes.map((box) => box.left)),
+      top: Math.min(...boxes.map((box) => box.top)),
+      right: Math.max(...boxes.map((box) => box.right)),
+      bottom: Math.max(...boxes.map((box) => box.bottom)),
+    }
   }
 
-  $effect(() => {
-    if (form === 'chords' && chordAnchor && !chordSide && chordHeight > 0) {
-      const { top, bottom, area } = chordAnchor
-      const view = { top: area.top - scrollY, bottom: area.bottom - scrollY }
-      chordSide = chordFormSide({ top: top - scrollY, bottom: bottom - scrollY }, chordHeight, view)
+  /**
+   * The zone of the score on the screen, in client coordinates: between the bars, across the score's column
+   * (beside the history on a computer), above the history kept over the command bar on a phone.
+   */
+  function scoreZone(): Box {
+    const margin = 4
+    const score = document.querySelector('.score-area')?.getBoundingClientRect()
+    const zone = {
+      left: Math.max(0, score?.left ?? 0),
+      top: bars.top,
+      right: Math.min(innerWidth, score && score.width > 0 ? score.right : innerWidth),
+      bottom: innerHeight - bars.bottom,
     }
+    const history = document.querySelector('.history')?.getBoundingClientRect()
+    if (
+      history &&
+      history.width > 0 &&
+      history.left < zone.right &&
+      history.right > zone.left &&
+      history.top < zone.bottom &&
+      history.bottom > zone.top
+    ) {
+      if (history.top > (zone.top + zone.bottom) / 2) zone.bottom = history.top
+      else if (history.left > (zone.left + zone.right) / 2) zone.right = history.left
+    }
+    return {
+      left: zone.left + margin,
+      top: zone.top + margin,
+      right: zone.right - margin,
+      bottom: zone.bottom - margin,
+    }
+  }
+
+  // Placed once its size is known, then kept in the zone as it grows or shrinks.
+  $effect(() => {
+    if (form !== 'chords' || chordHeight === 0 || chordWidth === 0) return
+    const size = { width: chordWidth, height: chordHeight }
+    untrack(() => {
+      const zone = (chordZone ??= scoreZone())
+      if (!chordSide) {
+        const placed = placeChordForm(chordAnchor, size, zone)
+        chordSide = placed.side
+        const up = placed.side === 'above'
+        chordPos = { left: placed.left, y: up ? placed.top + size.height : placed.top, up }
+      } else if (chordPos) {
+        const top = chordPos.up ? chordPos.y - size.height : chordPos.y
+        const kept = clampBox({ left: chordPos.left, top }, size, zone)
+        const y = chordPos.up ? kept.top + size.height : kept.top
+        if (kept.left !== chordPos.left || y !== chordPos.y) chordPos = { ...chordPos, left: kept.left, y }
+      }
+    })
   })
+
+  /** Dragging the form by its title: it follows the finger or the mouse, inside the zone of the score. */
+  let drag: { id: number; dx: number; dy: number } | undefined
+  function dragStart(event: PointerEvent): void {
+    if (!chordPos || (event.pointerType === 'mouse' && event.button !== 0)) return
+    const top = chordPos.up ? chordPos.y - chordHeight : chordPos.y
+    drag = { id: event.pointerId, dx: event.clientX - chordPos.left, dy: event.clientY - top }
+    chordZone = scoreZone()
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+  function dragMove(event: PointerEvent): void {
+    if (drag?.id !== event.pointerId || !chordZone) return
+    const at = { left: event.clientX - drag.dx, top: event.clientY - drag.dy }
+    const kept = clampBox(at, { width: chordWidth, height: chordHeight }, chordZone)
+    chordPos = { left: kept.left, y: kept.top, up: false }
+  }
+  function dragEnd(event: PointerEvent): void {
+    if (drag?.id === event.pointerId) drag = undefined
+  }
   /** The field the suggestions are for: the last one focused. */
   let chordFocus = $state<{ row: number; field: number }>({ row: 0, field: 0 })
   const focusedField = $derived(chordFields[chordFocus.row]?.[chordFocus.field])
@@ -278,16 +354,11 @@
         row: rowIndex,
         field: Math.max(0, chordFields[rowIndex]?.findIndex((field) => field.text !== '') ?? 0),
       }
-      // The form goes beside the selection, not over it.
-      const box = selectionBox()
-      chordAnchor = box
-        ? {
-            top: box.top + scrollY,
-            bottom: box.bottom + scrollY,
-            area: { top: area().top + scrollY, bottom: area().bottom + scrollY },
-          }
-        : undefined
-      chordSide = box ? undefined : 'center'
+      // The form goes beside the selection, not over it, once its size is known.
+      chordAnchor = selectionBox()
+      chordZone = scoreZone()
+      chordSide = undefined
+      chordPos = undefined
       form = 'chords'
     } else if (item.form) {
       actual = prefs.ratio?.actual ?? 5
@@ -436,24 +507,32 @@
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
   {#if level !== 'root' && parent && form === 'chords'}
-    <!-- Wider than a ring: centred in the screen, so that it never leaves it on a phone. -->
+    <!-- Wider than a ring: it floats on the screen, inside the zone of the score, and moves by its title. -->
     <form
       class="ratio chords"
-      class:below={chordSide === 'below'}
-      class:above={chordSide === 'above'}
-      style:visibility={chordSide ? undefined : 'hidden'}
-      style:left="{inPage({ x: innerWidth / 2, y: 0 }).x}px"
-      style:top="{chordSide === 'below' && chordAnchor
-        ? chordAnchor.bottom + FORM_GAP
-        : chordSide === 'above' && chordAnchor
-          ? chordAnchor.top - FORM_GAP
-          : inPage(subCenter).y}px"
+      class:up={chordPos?.up}
+      style:visibility={chordPos ? undefined : 'hidden'}
+      style:left="{chordPos?.left ?? 0}px"
+      style:top="{chordPos?.y ?? 0}px"
+      style:width={chordZone ? `${Math.min(26 * 16, chordZone.right - chordZone.left)}px` : undefined}
+      style:max-height={chordZone ? `${chordZone.bottom - chordZone.top}px` : undefined}
       bind:offsetHeight={chordHeight}
+      bind:offsetWidth={chordWidth}
       data-side={chordSide}
       data-testid="chords-form"
       onsubmit={submitChords}
     >
-      <p class="title">Accords au-dessus de {durations?.chords?.staff ?? 'la portée'}</p>
+      <p
+        class="title drag"
+        title="Glisser pour déplacer la fiche"
+        data-testid="chords-form-handle"
+        onpointerdown={dragStart}
+        onpointermove={dragMove}
+        onpointerup={dragEnd}
+        onpointercancel={dragEnd}
+      >
+        <span class="grip" aria-hidden="true">⠿</span>Accords au-dessus de {durations?.chords?.staff ?? 'la portée'}
+      </p>
       <div class="rows">
         {#each chordFields as row, r (row[0]?.measure ?? r)}
           <div class="row">
@@ -756,17 +835,30 @@
 
   /* The chord symbols, a row per measure and a field per beat. */
   /* Beside the selection: it grows away from it. */
-  .chords.below {
-    transform: translateX(-50%);
-  }
-
-  .chords.above {
-    transform: translate(-50%, -100%);
-  }
-
   .chords {
+    position: fixed;
+    transform: none;
     box-sizing: border-box;
     width: min(26em, calc(100vw - 16px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .chords.up {
+    transform: translateY(-100%);
+  }
+
+  .drag {
+    align-self: stretch;
+    text-align: center;
+    cursor: move;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .grip {
+    margin-right: 6px;
+    opacity: 0.6;
   }
 
   .title {

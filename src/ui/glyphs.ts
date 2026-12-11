@@ -14,6 +14,7 @@ export type GlyphName =
   | 'down'
   | 'octave-up'
   | 'octave-down'
+  | 'enharmonic'
   | 'erase'
   | 'back'
   | 'before'
@@ -142,6 +143,11 @@ function tuplet(text: string): string {
 }
 
 Object.assign(OTHERS, {
+  // A sharp and a flat, both ways: the other name of the note.
+  enharmonic:
+    `<text x="6.5" y="13" font-size="12" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">♯</text>` +
+    `<text x="17.5" y="15" font-size="12" font-weight="700" text-anchor="middle" fill="currentColor" font-family="system-ui, sans-serif">♭</text>` +
+    `<path d="M5 19.5h14M16.8 17.6l2.2 1.9-2.2 1.9M7.2 17.6 5 19.5l2.2 1.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   tuplet: tuplet('3'),
   'tuplet-other': tuplet('x:y'),
   // The bracket crossed out.

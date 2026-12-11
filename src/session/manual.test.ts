@@ -75,6 +75,22 @@ describe('manual commands', () => {
     expect(state.score).toEqual(before.score)
   })
 
+  it('writes the selected notes under their other name', () => {
+    const state = start()
+    const range = { kind: 'range' as const, staffId: state.score.staves[0].id, from: 1, to: 1 }
+    const { state: next } = runManualCommand(state, { kind: 'enharmonic' }, range)
+    expect(next.entries.at(-1)).toMatchObject({ command: 'Enharmonie', status: 'done' })
+    expect(next.entries.at(-1)?.summary).toBe('Enharmonie → la♭♭5 mi♯5 ré♯5 mi♭♭5 (Flûte, mesure 1)')
+    // A sharp or a flat, twice: back to the score as it was.
+    const [, f, eb] = headIds(state.score, 0)
+    const pair = { kind: 'notes' as const, ids: [f, eb] }
+    const once = runManualCommand(state, { kind: 'enharmonic' }, pair).state
+    expect(once.entries.at(-1)?.summary).toBe('Enharmonie → mi♯5 ré♯5 (Flûte, mesure 1)')
+    const twice = runManualCommand(once, { kind: 'enharmonic' }, pair).state
+    expect(twice.score.staves[0].measures[0]).toEqual(state.score.staves[0].measures[0])
+    expect(manualLabel({ kind: 'enharmonic' })).toBe('Enharmonie')
+  })
+
   it('works on a range of several staves', () => {
     const state = start()
     const { state: next } = runManualCommand(

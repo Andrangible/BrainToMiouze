@@ -13,6 +13,7 @@ import {
   makeTuplet,
   mergeStems,
   movePitches,
+  respellEnharmonic,
   nudge,
   removeTuplet,
   selectionDurations,
@@ -44,6 +45,8 @@ export type { WriteMode }
  */
 export type ManualAction =
   | { kind: 'pitch'; by: 'semitone' | 'octave'; direction: 1 | -1 }
+  /** The other name of each note: F♯ ↔ G♭. */
+  | { kind: 'enharmonic' }
   | { kind: 'delete' }
   | { kind: 'insert'; rest: boolean; value: NoteValue; where: InsertWhere; mode?: WriteMode }
   | { kind: 'duration'; value: NoteValue; mode?: WriteMode }
@@ -196,6 +199,8 @@ export function manualLabel(action: ManualAction, rests = false): string {
       const { semitones, octaves } = stepOf(action)
       return pitchMoveText(semitones, octaves, 'command')
     }
+    case 'enharmonic':
+      return 'Enharmonie'
     case 'delete':
       return 'Effacer la sélection'
     case 'insert':
@@ -348,6 +353,14 @@ function apply(
       const pitches =
         moved.length <= 6 ? ` → ${moved.map(frenchPitch).join(' ')}` : ` : ${plural(moved.length, 'note')}`
       return { results, selection, summary: `${pitches} (${whereText(score, ids)})` }
+    }
+    case 'enharmonic': {
+      const results = inputs.map((selection) => respellEnharmonic(score, { selection }))
+      const ids = results.flatMap((result) => result.changedIds)
+      const written = results.flatMap((result) => result.pitches)
+      const pitches =
+        written.length <= 6 ? ` → ${written.map(frenchPitch).join(' ')}` : ` : ${plural(written.length, 'note')}`
+      return { results, selection, summary: `Enharmonie${pitches} (${whereText(score, ids)})` }
     }
     case 'delete': {
       const where = selection.kind === 'notes' ? whereText(score, selection.ids) : selectionLabel(score, selection)

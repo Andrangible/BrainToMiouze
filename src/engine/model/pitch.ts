@@ -141,3 +141,31 @@ export function chromaticNeighbor(pitch: Pitch, direction: 1 | -1, key: KeySigna
     keyNames(key).find((candidate) => pcOf(candidate) === pc) ?? (direction > 0 ? SHARP_NAMES : FLAT_NAMES)[pc]
   return pitchOfName(name, midi)
 }
+
+/**
+ * The other spelling of a note, for a toggle: a sharp becomes a flat and back (F♯ ↔ G♭), a white key its
+ * spelling with one accidental (E ↔ F♭, B ↔ C♭, C ↔ B♯, F ↔ E♯); D, G and A, which have none, go round
+ * their double accidentals (D → E𝄫 → C𝄪 → D). Any other double accidental comes back to a plainer name
+ * (C𝄫 → B♭).
+ */
+export function enharmonicPitch(pitch: Pitch): Pitch {
+  const midi = midiNumber(pitch)
+  const pc = ((midi % 12) + 12) % 12
+  const spellings = STEPS.flatMap((step) => {
+    const alter = ((pc - STEP_SEMITONES[step] + 18) % 12) - 6
+    return Math.abs(alter) <= 2 ? [{ step, alter }] : []
+  })
+  const single = spellings.filter((spelling) => Math.abs(spelling.alter) <= 1)
+  const cycle = (single.length >= 2 ? single : spellings).sort((a, b) => b.alter - a.alter)
+  const index = cycle.findIndex((spelling) => spelling.step === pitch.step && spelling.alter === pitch.alter)
+  const next =
+    index >= 0
+      ? cycle[(index + 1) % cycle.length]
+      : // Plainer, on the same side: C𝄫 is B♭, not A♯.
+        [...cycle].sort(
+          (a, b) =>
+            Math.abs(a.alter) - Math.abs(b.alter) ||
+            Math.sign(b.alter) * Math.sign(pitch.alter) - Math.sign(a.alter) * Math.sign(pitch.alter),
+        )[0]
+  return { step: next.step, alter: next.alter, octave: (midi - STEP_SEMITONES[next.step] - next.alter) / 12 - 1 }
+}

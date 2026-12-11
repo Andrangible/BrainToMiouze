@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   chordFormSide,
+  clampBox,
+  placeChordForm,
   DEFAULT_PREFS,
   initialNudgeValue,
   loadRadialPrefs,
@@ -156,6 +158,7 @@ describe('radial menu', () => {
     expect(show).toMatchObject({ current: true })
     expect(show?.title).toContain('Montrer')
     expect(shortcutAction({ key: 'v', ctrlKey: false, metaKey: false, altKey: false })).toEqual({ kind: 'hide' })
+    expect(shortcutAction({ key: 'j', ctrlKey: false, metaKey: false, altKey: false })).toEqual({ kind: 'enharmonic' })
     expect(shortcutAction({ key: 'v', ctrlKey: true, metaKey: false, altKey: false })).toBeUndefined()
   })
 })
@@ -202,5 +205,26 @@ describe('radial menu: chord form placement', () => {
     expect(chordFormSide(undefined, 300, area)).toBe('center')
     // A selection scrolled out of sight: the form stays by the ring.
     expect(chordFormSide({ top: -400, bottom: -300 }, 300, area)).toBe('center')
+  })
+
+  it('places the chord form beside the selection, inside the zone of the score, and keeps it there', () => {
+    const zone = { left: 0, top: 60, right: 600, bottom: 800 }
+    const size = { width: 400, height: 300 }
+    // Below the selection, centred on it, then moved back inside the zone.
+    expect(placeChordForm({ left: 100, top: 100, right: 200, bottom: 200 }, size, zone)).toEqual({
+      left: 0,
+      top: 210,
+      side: 'below',
+    })
+    expect(placeChordForm({ left: 300, top: 600, right: 500, bottom: 700 }, size, zone)).toEqual({
+      left: 200,
+      top: 290,
+      side: 'above',
+    })
+    expect(placeChordForm(undefined, size, zone)).toEqual({ left: 100, top: 280, side: 'center' })
+    // Dragged past an edge: stopped by it; bigger than the zone: at its top left corner.
+    expect(clampBox({ left: 500, top: 0 }, size, zone)).toEqual({ left: 200, top: 60 })
+    expect(clampBox({ left: -50, top: 900 }, size, zone)).toEqual({ left: 0, top: 500 })
+    expect(clampBox({ left: 50, top: 50 }, { width: 700, height: 900 }, zone)).toEqual({ left: 0, top: 60 })
   })
 })
