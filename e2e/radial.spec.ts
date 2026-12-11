@@ -464,6 +464,34 @@ test('the toolbar and the history stay on screen while the score scrolls', async
   expect(history.y).toBeLessThan(toolbar.height + 40)
 })
 
+test('an open menu scrolls with the score but stays visible in its zone', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await showTestScore(page)
+  await click(page, firstHead(page))
+  await click(page, firstHead(page))
+  await item(page, 'pitch').click()
+  await settled(page)
+  const ring = () => menu(page).locator('button:not(.behind)')
+  const boxes = async () => Promise.all((await ring().all()).map(async (button) => (await button.boundingBox())!))
+  const before = await boxes()
+  // Scrolled far down: the note leaves the screen, the ring waits at the top of the score's zone.
+  await page.evaluate(() => scrollBy(0, 2000))
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100)
+  const toolbar = (await page.locator('.top').boundingBox())!
+  const bottom = (await page.locator('.bottom').boundingBox())!
+  const history = (await page.locator('aside.history').boundingBox())!
+  for (const box of await boxes()) {
+    expect(box.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height)
+    expect(box.y + box.height).toBeLessThanOrEqual(bottom.y)
+    expect(box.x + box.width).toBeLessThanOrEqual(history.x)
+  }
+  // It still works there; scrolled back, it is around the note again.
+  await item(page, 'up-semitone').click()
+  await expect(chip(page)).toContainText('Ab5, ronde')
+  await page.evaluate(() => scrollTo(0, 0))
+  await expect.poll(async () => (await boxes())[0].y).toBeCloseTo(before[0].y, 0)
+})
+
 test.describe('history on a phone', () => {
   test.use(pixel)
 

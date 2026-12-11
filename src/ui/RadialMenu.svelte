@@ -110,17 +110,18 @@
   }
 
   /**
-   * The zone of the score on the screen, in client coordinates: between the bars, across the score's column
-   * (beside the history on a computer), above the history kept over the command bar on a phone.
+   * The zone of the score on the screen, in client coordinates: between the bars (as they are now, or as
+   * given), across the score's column (beside the history on a computer), above the history kept over the
+   * command bar on a phone.
    */
-  function scoreZone(): Box {
+  function scoreZone(edges: { top: number; bottom: number } = margins): Box {
     const margin = 4
     const score = document.querySelector('.score-area')?.getBoundingClientRect()
     const zone = {
       left: Math.max(0, score?.left ?? 0),
-      top: bars.top,
+      top: edges.top,
       right: Math.min(innerWidth, score && score.width > 0 ? score.right : innerWidth),
-      bottom: innerHeight - bars.bottom,
+      bottom: innerHeight - edges.bottom,
     }
     const history = document.querySelector('.history')?.getBoundingClientRect()
     if (
@@ -209,18 +210,22 @@
   const rootPositions = $derived(ringPositions(rootItems.length))
   const items = $derived(level === 'root' ? [] : radialItems(level, prefs, durations, nudgeValue))
   const positions = $derived(ringPositions(items.length))
-  // The ring stays where it opened in the page, so that it scrolls with the score.
-  const origin = { x: scrollX, y: scrollY }
   // The bars as they were at the opening: a message that grows or shrinks a bar does not move the ring.
   const bars = untrack(() => ({ ...margins }))
-  const area = () => ({ left: 0, top: bars.top, right: innerWidth, bottom: innerHeight - bars.bottom })
-  const rootCenter = $derived(clampCenter({ x, y }, area(), rootItems.length))
+  /**
+   * The ring goes with the place where it opened in the page, so that it scrolls with the score, but stays
+   * in the zone of the score on the screen (between the bars, off the history): scrolled away from its
+   * place, it waits at the edge of the zone, still visible.
+   */
+  const anchor = untrack(() => ({ x: x + scrollX, y: y + scrollY }))
+  let scroll = $state({ x: scrollX, y: scrollY })
+  const zone = scoreZone(bars)
+  const rootCenter = $derived(clampCenter({ x: anchor.x - scroll.x, y: anchor.y - scroll.y }, zone, rootItems.length))
   const subCenter = $derived.by(() => {
     if (!parent) return rootCenter
     const offset = rootPositions[parent.index]
-    return clampCenter({ x: rootCenter.x + offset.x, y: rootCenter.y + offset.y }, area(), items.length)
+    return clampCenter({ x: rootCenter.x + offset.x, y: rootCenter.y + offset.y }, zone, items.length)
   })
-  const inPage = (point: { x: number; y: number }) => ({ x: point.x + origin.x, y: point.y + origin.y })
 
   /** A finger or a pen held this long on a button shows its name, without its action (no hover on a touch screen). */
   const LONG_PRESS_MS = 500
@@ -278,8 +283,8 @@
     const below = box.top - 48 < bars.top
     tip = {
       text: button.title,
-      x: box.left + box.width / 2 + scrollX,
-      y: (below ? box.bottom + 8 : box.top - 8) + scrollY,
+      x: box.left + box.width / 2,
+      y: below ? box.bottom + 8 : box.top - 8,
       below,
     }
   }
@@ -288,7 +293,7 @@
   $effect(() => {
     if (!tip || tip.left !== undefined || !tipElement) return
     const width = tipElement.offsetWidth
-    const left = Math.min(Math.max(tip.x - width / 2, scrollX + 8), scrollX + innerWidth - 8 - width)
+    const left = Math.min(Math.max(tip.x - width / 2, 8), innerWidth - 8 - width)
     tip = { ...tip, left }
   })
 
@@ -460,11 +465,14 @@
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
+    const scrolled = () => (scroll = { x: scrollX, y: scrollY })
     window.addEventListener('pointerdown', outside, true)
     window.addEventListener('keydown', escape)
+    window.addEventListener('scroll', scrolled, { passive: true })
     return () => {
       window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', scrolled)
       cancelPress()
       clearTimeout(tipTimer)
     }
@@ -503,7 +511,7 @@
   style:--size="{BUTTON_SIZE}px"
 >
   <!-- The root ring stays, faded, behind a sub-menu: it shows where one is; a tap on it closes the sub-menu. -->
-  <div class="ring" style:left="{inPage(rootCenter).x}px" style:top="{inPage(rootCenter).y}px">
+  <div class="ring" style:left="{rootCenter.x}px" style:top="{rootCenter.y}px">
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
   {#if level !== 'root' && parent && form === 'chords'}
@@ -607,8 +615,8 @@
   {:else if level !== 'root' && parent && form}
     <form
       class="ratio"
-      style:left="{inPage(subCenter).x}px"
-      style:top="{inPage(subCenter).y}px"
+      style:left="{subCenter.x}px"
+      style:top="{subCenter.y}px"
       data-testid="tuplet-form"
       onsubmit={submitRatio}
     >
@@ -643,7 +651,7 @@
       </div>
     </form>
   {:else if level !== 'root' && parent}
-    <div class="ring" style:left="{inPage(subCenter).x}px" style:top="{inPage(subCenter).y}px">
+    <div class="ring" style:left="{subCenter.x}px" style:top="{subCenter.y}px">
       {@render ring(items, positions, false)}
       <!-- The center of a sub-menu: the button that opened it, which leads back. -->
       <button
@@ -681,7 +689,7 @@
   }
 
   .ring {
-    position: absolute;
+    position: fixed;
     z-index: 20;
     width: 0;
     height: 0;
@@ -778,7 +786,7 @@
 
   /* The name of a button, shown by a long press: above it, or below it near the top bar. */
   .tip {
-    position: absolute;
+    position: fixed;
     z-index: 22;
     max-width: min(18em, calc(100vw - 16px));
     transform: translateY(-100%);
@@ -800,7 +808,7 @@
 
   /* The other tuplet ratio: a small dark card where the ring was. */
   .ratio {
-    position: absolute;
+    position: fixed;
     z-index: 21;
     transform: translate(-50%, -50%);
     background: rgb(38 38 42 / 0.94);
