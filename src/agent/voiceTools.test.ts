@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addInstrument, createScore, note, writeMeasure } from '../engine/build'
+import { addInstrument, createScore, note, rest, writeMeasure } from '../engine/build'
 import { performance } from '../engine/capture/performance'
 import { formatPitch } from '../engine/model/pitch'
 import type { Event, Score, Staff } from '../engine/model/types'
@@ -52,9 +52,55 @@ describe('agent tools and voices', () => {
 
   it('write voice 1 when the call omits the voice', () => {
     const { score, right } = piano()
-    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ pitch: 'G5', duration: 'whole' }] })
-    expect(voice(right, 1)).toEqual(['G5/whole', 'C5/whole'])
+    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ pitch: 'G5', duration: 'half' }] })
+    expect(voice(right, 1)).toEqual(['G5/half D5/half', 'C5/whole'])
     expect(voice(right, 2)).toEqual([undefined, undefined])
+  })
+
+  it('refuse to erase notes it does not write again, until they are deleted or moved', () => {
+    const { score, right } = piano()
+    const before = structuredClone(score)
+    // A whole note over E5 D5: E5 gives way to G5 at its place, D5 would vanish.
+    expect(() =>
+      call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ pitch: 'G5', duration: 'whole' }] }),
+    ).toThrow(
+      /Nothing written: this would erase notes of Piano main droite that are not written again: D5 n\d+ \(m\. 1, beat 3\)/,
+    )
+    expect(score.staves).toEqual(before.staves)
+    // The same pitch rewritten, or the note deleted first: written.
+    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ chord: ['G5', 'D5'], duration: 'whole' }] })
+    expect(voice(right, 1)).toEqual(['G5+D5/whole', 'C5/whole'])
+    const ids = right.measures[1].events.flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => h.id) : []))
+    call(score, 'delete', { selection: { notes: ids } })
+    call(score, 'insert_notes', { staff: right.id, measure: 2, beat: 3, notes: [{ pitch: 'A4', duration: 'half' }] })
+    expect(voice(right, 1)[1]).toBe('r/half A4/half')
+  })
+
+  it('hold a chord of the lower voice over a melody note once the note has moved to the upper voice', () => {
+    // Measure 11 of André's ballad: a melody note left in the lower voice under a hidden rest of the upper one.
+    const { score, right } = piano()
+    writeMeasure(score, right, 1, [note('E5', 'half'), note('D5', 'quarter'), note('F5', 'eighth'), rest('eighth')])
+    writeMeasure(
+      score,
+      right,
+      1,
+      [note('C4', 'half'), note('A3', 'quarter'), note('B3', 'eighth'), note('G5', 'eighth')],
+      {
+        voice: 2,
+      },
+    )
+    const hold = { staff: right.id, measure: 1, beat: 4, voice: 2, notes: [{ pitch: 'B3', duration: 'quarter' }] }
+    expect(() => call(score, 'insert_notes', hold)).toThrow(/G5 n\d+ \(m\. 1, beat 4\.5\)/)
+    call(score, 'insert_notes', {
+      staff: right.id,
+      measure: 1,
+      beat: 4.5,
+      voice: 1,
+      notes: [{ pitch: 'G5', duration: 'eighth' }],
+    })
+    call(score, 'insert_notes', hold)
+    expect(voice(right, 1)[0]).toBe('E5/half D5/quarter F5/eighth G5/eighth')
+    expect(voice(right, 2)[0]).toBe('C4/half A3/quarter B3/quarter')
   })
 
   it('write a second voice under the melody, leaving the melody as it is', () => {
@@ -179,8 +225,8 @@ describe('agent tools and voices', () => {
     writeMeasure(score, right, 1, [note('C4', 'whole')], { voice: 2 })
     // Voice 1 empty in measure 2, voice 2 there: write voice 2 notes only.
     writeMeasure(score, right, 2, [note('B3', 'whole')], { voice: 2 })
-    call(score, 'insert_notes', { staff: right.id, measure: 1, notes: [{ rest: true, duration: 'whole' }] })
-    call(score, 'insert_notes', { staff: right.id, measure: 2, notes: [{ rest: true, duration: 'whole' }] })
+    writeMeasure(score, right, 1, [rest('whole')])
+    writeMeasure(score, right, 2, [rest('whole')])
     addCapture(score, performance('xq xq', { taps: true }))
     expect(() =>
       call(score, 'apply_rhythm', {

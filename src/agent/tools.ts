@@ -436,12 +436,15 @@ export const TOOLS: ToolDefinition[] = [
     name: 'insert_notes',
     description:
       'Write a list of notes, chords and rests on a staff from a measure and beat, overwriting what was there. ' +
-      'Use it for melodies, held notes, chords, and notes with a trill. Long notes are split and tied across barlines.',
+      'Use it for melodies, held notes, chords, and notes with a trill. Long notes are split and tied across barlines. ' +
+      'It refuses to erase notes it does not write again, unless a note starts at their place: delete them first ' +
+      'when the command removes them.',
     schema: insertNotesInput,
     run: (score, input) => {
       const fifths = fifthsAt(score, input.measure)
       return insertNotes(score, {
         ...input,
+        keepNotes: true,
         notes: input.notes.map((note) => ({
           ...note,
           pitch: note.pitch === undefined ? undefined : pitchInKey(note.pitch, fifths),

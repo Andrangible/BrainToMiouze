@@ -6,6 +6,7 @@ import type { Event, NoteEvent, NoteValue, Score, Staff, TupletRef } from '../mo
 import { EngineError, type OpResult } from './errors'
 import { centerMidi, rangeWarnings, resolveAscending, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
+import { beatText } from './chordSymbols'
 import { findStaff } from './staves'
 import { writeEvents, type WriteResult } from './timeline'
 import { onsets } from '../measure'
@@ -40,6 +41,11 @@ export interface InsertNotesParams {
   notes: NoteInput[]
   /** 1-based voice of the staff (default 1); the other voices stay. */
   voice?: number
+  /**
+   * Refuse to erase notes that are not written again (the agent's tool): an erased note must be moved to its voice,
+   * confirmed by the user or deleted first with delete. Without it, overwritten notes simply give way.
+   */
+  keepNotes?: boolean
 }
 
 /** Assigns tuplet groups: consecutive notes with the same ratio, closed once they fill `actual` units. */
@@ -209,6 +215,46 @@ function lostNotesText(score: Score, staff: Staff, placed: Event[], overwritten:
   )
 }
 
+/**
+ * Notes the write would erase: overwritten, their pitch not written again, and no note of any voice starting where
+ * they started (a note replaced by another one at its place is a correction, not an erasure). The model must keep
+ * them (move them to their voice) or ask; only the command itself can remove them, with delete first.
+ */
+function erasedNotesError(
+  score: Score,
+  staff: Staff,
+  placed: Event[],
+  overwritten: WriteResult['overwritten'],
+  voice: number,
+): EngineError | undefined {
+  const written = new Set(
+    placed.flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => midiNumber(head.pitch)) : [])),
+  )
+  const attacked = (measure: number, offset: Fraction) =>
+    measureVoices(staff.measures[measure]).some((events) => {
+      const starts = onsets(events)
+      return events.some((event, i) => event.kind === 'note' && equals(starts[i], offset))
+    })
+  const erased = overwritten.filter(
+    ({ event, measure, offset }) =>
+      !attacked(measure, offset) && event.heads.some((head) => !written.has(midiNumber(head.pitch))),
+  )
+  if (erased.length === 0) return undefined
+  const names = erased.map(({ event, measure, offset }) => {
+    const fifths = score.measures[measure].key.fifths
+    const heads = event.heads.map((head) => `${formatPitchInKey(head.pitch, fifths)} ${head.id}`).join('+')
+    return `${heads} (m. ${measure + 1}, beat ${beatText(score, measure, offset)})`
+  })
+  const shown = names.length > 8 ? `${names.slice(0, 8).join(', ')} …` : names.join(', ')
+  return new EngineError(
+    `Nothing written: this would erase notes of ${staff.name}${voiceText(voice)} that are not written again: ` +
+      `${shown}. Keep them: a note of another line (a melody note in the lower voice, where the upper voice has a ` +
+      'rest "r" or "x" at its beat) moves first to that voice at its beat with insert_notes, then write this. If no ' +
+      'voice fits, ask the user with ask_user before removing them. Only when the command itself asks to remove or ' +
+      'replace them, delete them first with delete (their ids), then write.',
+  )
+}
+
 /** Writes notes on a staff from a measure and beat, overwriting what was there. */
 export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const staff = findStaff(score, params.staff)
@@ -217,6 +263,14 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const offset = beatOffset(score, index, params.beat ?? 1)
   const where = `measure ${params.measure} of ${staff.name}${voiceText(voice)}`
   const events = buildEvents(score, staff, params.notes, where)
+  if (params.keepNotes) {
+    // Tried on a copy first: a refused write leaves the score as it was.
+    const trial = structuredClone(score)
+    const trialStaff = findStaff(trial, params.staff)
+    const attempt = writeEvents(trial, trialStaff, index, offset, structuredClone(events), voice)
+    const erased = erasedNotesError(trial, trialStaff, attempt.placed, attempt.overwritten, voice)
+    if (erased) throw erased
+  }
   const { placed, lastMeasure, overwritten } = writeEvents(score, staff, index, offset, events, voice)
   extendTrillLines(staff, placed, voice)
   const notes = placed.filter((event): event is NoteEvent => event.kind === 'note')
