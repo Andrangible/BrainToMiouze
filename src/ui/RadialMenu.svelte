@@ -44,7 +44,12 @@
     /** Escape, or the selection erased. */
     onClose: () => void
     /** A press outside the buttons: the menu closes, and the press does not select (see App). */
-    onOutside: (event: PointerEvent) => void
+    /**
+     * A press outside the buttons: `press` when it starts (the press does not select, see App), `release`
+     * when the menu closes. With a mouse or a pen both come at once; a finger closes it only when lifted
+     * without moving or scrolling the page, so that the score can be scrolled with the menu open.
+     */
+    onOutside: (event: PointerEvent, phase: 'press' | 'release') => void
   }
 
   let {
@@ -459,18 +464,49 @@
 
   // A press outside the buttons (the hole and the gaps between them included) closes the ring.
   $effect(() => {
+    let held: { event: PointerEvent; x: number; y: number; scroll: { x: number; y: number }; moved: boolean }[] = []
     const outside = (event: PointerEvent) => {
-      if (menu && !menu.contains(event.target as Node)) onOutside(event)
+      if (!menu || menu.contains(event.target as Node)) return
+      onOutside(event, 'press')
+      if (event.pointerType === 'touch') {
+        held.push({ event, x: event.clientX, y: event.clientY, scroll: { x: scrollX, y: scrollY }, moved: false })
+      } else onOutside(event, 'release')
+    }
+    const moving = (event: PointerEvent) => {
+      for (const press of held) {
+        if (
+          press.event.pointerId === event.pointerId &&
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) > PRESS_SLOP
+        )
+          press.moved = true
+      }
+    }
+    const lifted = (event: PointerEvent) => {
+      const press = held.find((candidate) => candidate.event.pointerId === event.pointerId)
+      held = held.filter((candidate) => candidate !== press)
+      // A tap closes the menu; a finger that scrolled the score leaves it open.
+      if (press && !press.moved && press.scroll.x === scrollX && press.scroll.y === scrollY && held.length === 0)
+        onOutside(press.event, 'release')
+    }
+    // The browser took the finger to scroll or zoom: the menu stays.
+    const cancelled = (event: PointerEvent) => {
+      held = held.filter((candidate) => candidate.event.pointerId !== event.pointerId)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
     const scrolled = () => (scroll = { x: scrollX, y: scrollY })
     window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('pointermove', moving, true)
+    window.addEventListener('pointerup', lifted, true)
+    window.addEventListener('pointercancel', cancelled, true)
     window.addEventListener('keydown', escape)
     window.addEventListener('scroll', scrolled, { passive: true })
     return () => {
       window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('pointermove', moving, true)
+      window.removeEventListener('pointerup', lifted, true)
+      window.removeEventListener('pointercancel', cancelled, true)
       window.removeEventListener('keydown', escape)
       window.removeEventListener('scroll', scrolled)
       cancelPress()

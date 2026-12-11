@@ -232,6 +232,48 @@ test.describe('radial menu on a touch screen', () => {
     await expect(menu(page)).toHaveCount(0)
   })
 
+  test('a finger that scrolls the score leaves the menu open; a tap closes it', async ({ page }) => {
+    await showTestScore(page)
+    await tap(page, firstHead(page))
+    await tap(page, firstHead(page))
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    // A finger put down on the score, then dragged up: the page scrolls, the menu stays open while the
+    // finger is down and after it is lifted.
+    const score = (await page.getByTestId('score').boundingBox())!
+    const x = score.x + score.width / 2
+    const y = Math.min(score.y + score.height - 20, 600)
+    const before = await page.evaluate(() => scrollY)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await expect(menu(page)).toHaveCount(1)
+    for (let step = 1; step <= 10; step++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 30 }] })
+    }
+    await expect(menu(page)).toHaveCount(1)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    // The swipe goes on (fling) for a while: a tap during it would only stop it.
+    let last = before
+    await expect
+      .poll(async () => {
+        const now = await page.evaluate(() => scrollY)
+        const still = now === last
+        last = now
+        return still && now > before
+      })
+      .toBe(true)
+    await expect(menu(page)).toHaveCount(1)
+    await expect(chip(page)).toContainText('G5, ronde')
+    // It still works; a tap elsewhere on the score then closes it, when the finger is lifted.
+    await item(page, 'pitch').tap()
+    await item(page, 'up-semitone').tap()
+    await expect(chip(page)).toContainText('Ab5, ronde')
+    const rest = page.getByTestId('score').locator('g.mRest, g.rest').first()
+    await tap(page, rest)
+    await expect(menu(page)).toHaveCount(0)
+    await expect(chip(page)).toHaveCount(0)
+  })
+
   test('a long press on a button shows its name, without its action', async ({ page }) => {
     await showTestScore(page)
     await tap(page, firstHead(page))

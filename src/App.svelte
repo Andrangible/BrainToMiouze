@@ -640,11 +640,15 @@
   }
 
   /**
-   * A press outside the buttons of the radial menu closes it. On the score, it does not select: its
-   * tap clears the selection (or keeps it, when on it). On the bars and the history, it does what it does.
+   * A press outside the buttons of the radial menu closes it (at once with a mouse or a pen, when the finger
+   * is lifted without scrolling on a touch screen). On the score, it does not select: its tap clears the
+   * selection (or keeps it, when on it). On the bars and the history, it does what it does.
    */
-  function radialOutside(event: PointerEvent): void {
-    radial = undefined
+  function radialOutside(event: PointerEvent, phase: 'press' | 'release'): void {
+    if (phase === 'release') {
+      radial = undefined
+      return
+    }
     const target = event.target instanceof Element ? event.target : undefined
     if (event.button === 0 && target?.closest('.score-area') && !target.closest('button')) {
       scoreView?.closeMenuWith(event)
