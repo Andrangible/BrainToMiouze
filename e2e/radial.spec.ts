@@ -512,22 +512,72 @@ test.describe('chord symbols from the radial menu', () => {
       .poll(async () => (await harms(page).allTextContents()).slice(0, 2).map((text) => text.replace(/\s+/g, '')))
       .toEqual(['A7', 'C-Δ7'])
 
+    // Opened again, the form shows the chords written; « Trouver » keeps them too, its proposals under them.
+    await item(page, 'chords-form').click()
+    await expect(form.getByLabel('Mesure 1, temps 1')).toHaveValue('A7')
+    await expect(form.getByLabel('Mesure 1, temps 3')).toHaveValue('C-Δ7')
+    await form.getByRole('button', { name: 'Annuler' }).click()
+    await item(page, 'chords-detect').click()
+    await expect(form.getByLabel('Mesure 1, temps 1')).toHaveValue('A7')
+    await expect(form).toContainText('Les accords déjà écrits restent')
+    await form.getByRole('button', { name: 'Annuler' }).click()
+    await item(page, 'chords-clear').click()
+    await expect(items(page).last()).toContainText('Accords effacés (Flûte, mesure 1)')
+
     // Found from the notes of the whole score: the form opens with the recommended chord, C minor (the
     // strings' arpeggios, the piano's chords), the others offered under it; nothing is written before OK.
-    await expect(item(page, 'chords-clear')).toBeVisible()
+    const entries = await items(page).count()
+    // The test score has chord symbols further on (once the score is drawn again without those of m. 1).
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).not.toBe('A7')
+    const others = await harms(page).count()
     await item(page, 'chords-detect').click()
     await expect(form).toContainText('Accords proposés, ★ recommandé')
     await expect(form.getByLabel('Mesure 1, temps 1')).toHaveValue('Cm')
     await expect(form.getByLabel('Mesure 1, temps 3')).toHaveValue('')
     await expect(suggestions.locator('.recommended')).toHaveText(/Cm$/)
-    await expect(items(page).last()).toContainText('Écrire les accords')
-    // The notes can be rewritten as the chords spell them; the choice is kept.
+    await expect(harms(page)).toHaveCount(others)
+    // Checked, the notes are rewritten as the chords spell them at once, as a preview: under B7 the E♭ of
+    // every staff become D♯ (the changed notes highlighted); nothing goes in the history.
+    await form.getByLabel('Mesure 1, temps 1').fill('B7')
     await form.getByLabel(/Réécrire les notes selon les accords/).check()
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('B7')
+    const changed = page.getByTestId('score').locator('g.note.changed')
+    await expect(changed).not.toHaveCount(0)
+    await expect(changed.first().locator('g.accid')).toHaveCount(1)
+    await expect(items(page)).toHaveCount(entries)
+    // The preview follows the fields; unchecked or cancelled, the score is back as it was.
+    await form.getByLabel('Mesure 1, temps 1').fill('Cm')
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
+    await expect(changed).toHaveCount(0)
+    await form.getByLabel(/Réécrire les notes selon les accords/).uncheck()
+    await expect(harms(page)).toHaveCount(others)
+    await form.getByLabel(/Réécrire les notes selon les accords/).check()
+    await form.getByLabel('Mesure 1, temps 1').fill('B7')
+    await expect(changed).not.toHaveCount(0)
+    await form.getByRole('button', { name: 'Annuler' }).click()
+    await expect(harms(page)).toHaveCount(others)
+    await expect(changed).toHaveCount(0)
+    await expect(items(page)).toHaveCount(entries)
+    // The choice is kept: the next form shows its preview at once; OK writes it, in one undo step.
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('btm.radial') ?? '{}').chordRespell)).toBe(true)
+    await item(page, 'chords-detect').click()
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
     await form.getByRole('button', { name: 'OK' }).click()
     await expect(items(page).last()).toContainText('Écrire les accords et réécrire les notes')
     await expect(items(page).last()).toContainText('Accords : Cm (m. 1)')
     await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('btm.radial') ?? '{}').chordRespell)).toBe(true)
+    // Escape closes the menu: a preview open then is dropped.
+    await item(page, 'chords-form').click()
+    await form.getByLabel('Mesure 1, temps 1').fill('B7')
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('B7')
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await expect.poll(async () => (await harms(page).first().textContent())?.replace(/\s+/g, '')).toBe('Cm')
+    await expect(items(page)).toHaveCount(entries + 1)
+    // The selection stays: a click on it opens the menu again.
+    await page.mouse.click(point.x, point.y)
+    await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    await item(page, 'chords').click()
 
     await item(page, 'chords-clear').click()
     await expect(items(page).last()).toContainText('Accords effacés (Flûte, mesure 1)')

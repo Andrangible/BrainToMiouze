@@ -5,7 +5,7 @@ import { insertNotes } from '../engine/ops/insertNotes'
 import { setKeyTime } from '../engine/ops/setKeyTime'
 import type { Score } from '../engine/model/types'
 import { parseProject, serializeProject } from '../project/format'
-import { manualLabel, runManualCommand, selectionDurationInfo } from './manual'
+import { manualLabel, previewChords, runManualCommand, selectionDurationInfo } from './manual'
 import { agentHistory, canUndo, newSession, redo, undo, type UISelection } from './session'
 
 function start() {
@@ -448,6 +448,19 @@ describe('chord symbols from the menu', () => {
     ).state
     expect(respelled.entries.at(-1)).toMatchObject({ command: 'Écrire les accords et réécrire les notes' })
     expect(respelled.entries.at(-1)!.summary).toBe('Accords : B7 (m. 1) (Flûte) ; 1 note réécrite selon les accords')
+    // The chord form's preview: the same change on a copy, the score left as it was.
+    const before = JSON.stringify(state.score)
+    const preview = previewChords(
+      state.score,
+      { kind: 'chords-set', chords: [{ measure: 1, symbol: 'B7' }], respell: true },
+      range,
+    )
+    expect(JSON.stringify(preview!.score)).toBe(JSON.stringify(respelled.score))
+    expect(preview!.changedIds).toEqual(respelled.lastChangedIds)
+    expect(JSON.stringify(state.score)).toBe(before)
+    expect(
+      previewChords(state.score, { kind: 'chords-set', chords: [{ measure: 1, symbol: 'Hm' }] }, range),
+    ).toBeUndefined()
     // A symbol's suggestions cover the notes up to the next symbol.
     const slots = selectionDurationInfo(state.score, range).chords!.rows[0].slots
     expect(slots[0].suggestions.standard).toEqual(['Csus4'])

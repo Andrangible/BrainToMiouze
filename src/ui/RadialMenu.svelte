@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte'
   import { parseChordSymbol } from '../engine/model/chord'
   import type { NoteValue } from '../engine/model/types'
+  import type { ChordAction } from '../session/chords'
   import type { ManualAction } from '../session/manual'
   import { glyph, type GlyphName } from './glyphs'
   import {
@@ -34,6 +35,11 @@
     margins?: { top: number; bottom: number }
     onPrefs: (prefs: RadialPrefs) => void
     onAction: (action: ManualAction) => void
+    /**
+     * While the chord form is open with « Réécrire les notes » checked: what its OK would do, shown on the
+     * score as a preview; undefined ends the preview (unchecked, Annuler, closed).
+     */
+    onPreview?: (action: ChordAction | undefined) => void
     /** Escape, or the selection erased. */
     onClose: () => void
     /** A press outside the buttons: the menu closes, and the press does not select (see App). */
@@ -49,6 +55,7 @@
     margins = { top: 0, bottom: 0 },
     onPrefs,
     onAction,
+    onPreview,
     onClose,
     onOutside,
   }: Props = $props()
@@ -72,6 +79,8 @@
   /** The form was filled by « Trouver »: the places where the notes make no clear chord. */
   let chordUnclear = $state<string[]>([])
   let chordDetected = $state(false)
+  /** « Trouver » kept chords already written in some fields. */
+  let chordKept = $state(false)
   /**
    * The selection on the screen when the chord form opened, in page coordinates, and the side of it the
    * form takes once its height is known (it then grows away from the selection).
@@ -243,12 +252,15 @@
       // « Trouver » fills each stretch of the grid with the recommended chord (once while it goes on).
       let previous: string | undefined
       chordUnclear = []
+      chordKept = false
       chordFields = (durations?.chords?.rows ?? []).map((row) =>
         row.slots.map((slot) => {
           const found = grid ? slot.found?.[grid]?.[style] : undefined
+          // The chords already written stay: the proposals go where there is none.
           let text = slot.text
           if (grid) {
-            text = found?.[0] && found[0] !== previous ? found[0] : ''
+            if (text) chordKept = true
+            else text = found?.[0] && found[0] !== previous ? found[0] : ''
             if (found) previous = found[0]
             if (found && found.length === 0)
               chordUnclear.push(`m. ${row.measure}${slot.beat === '1' ? '' : ` temps ${slot.beat}`}`)
@@ -308,16 +320,50 @@
   }
 
   /** The symbols of the form replace those of the measures: an empty field has none. */
-  function submitChords(event: SubmitEvent): void {
-    event.preventDefault()
-    if (!chordsOk || busy) return
+  function chordsAction(): ChordAction {
     const chords = chordFields
       .flat()
       .filter((field) => field.text.trim() !== '')
       .map((field) => ({ measure: field.measure, beat: Number(field.beat), symbol: field.text.trim() }))
-    onAction({ kind: 'chords-set', chords, ...(prefs.chordRespell ? { respell: true } : {}) })
+    return { kind: 'chords-set', chords, ...(prefs.chordRespell ? { respell: true } : {}) }
+  }
+
+  function submitChords(event: SubmitEvent): void {
+    event.preventDefault()
+    if (!chordsOk || busy) return
+    const action = chordsAction()
+    clearTimeout(previewTimer)
+    previewKey = ''
+    onPreview?.(undefined)
+    onAction(action)
     form = false
   }
+
+  /** The preview on the score: shown at once when checked, then following the fields as they are typed. */
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  let previewKey = ''
+  /** How long typing waits before the preview follows it: each preview renders the score again. */
+  const PREVIEW_DELAY_MS = 300
+  $effect(() => {
+    const on = form === 'chords' && !!prefs.chordRespell && !busy
+    // A field being typed that cannot be read yet: the last preview stays.
+    if (on && !chordsOk) return
+    const action = on ? chordsAction() : undefined
+    const key = action ? JSON.stringify(action) : ''
+    clearTimeout(previewTimer)
+    if (key === previewKey) return
+    const run = () => {
+      previewKey = key
+      onPreview?.(action)
+    }
+    if (action && previewKey) previewTimer = setTimeout(run, PREVIEW_DELAY_MS)
+    else run()
+  })
+  // The preview ends with the menu.
+  $effect(() => () => {
+    clearTimeout(previewTimer)
+    if (previewKey) onPreview?.(undefined)
+  })
 
   $effect(() => {
     // The chord form is hidden until it knows its side: nothing can take the focus before.
@@ -468,12 +514,14 @@
         {chordError ??
           (chordDetected
             ? `Accords proposés, ★ recommandé : touchez une case pour voir les autres lectures, puis OK.${
-                chordUnclear.length > 0 ? ` Pas d’accord clair : ${chordUnclear.join(', ')}.` : ''
-              }`
+                chordKept ? ' Les accords déjà écrits restent : touchez ★ pour le recommandé.' : ''
+              }${chordUnclear.length > 0 ? ` Pas d’accord clair : ${chordUnclear.join(', ')}.` : ''}`
             : 'Un accord par temps, ou rien : A7, C-, Cm, B♭^7, F♯h7, Co7, G7alt, C69, A7/E, sib7…')}
       </p>
       <div class="actions">
-        <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
+        <button type="button" class="plain" title="Fermer sans rien écrire" onclick={() => (form = false)}>
+          Annuler
+        </button>
         <button type="submit" class="plain ok" disabled={!chordsOk || busy}>OK</button>
       </div>
     </form>
@@ -511,7 +559,7 @@
           : 'Deux nombres entiers différents, de 2 à 64 notes'}
       </p>
       <div class="actions">
-        <button type="button" class="plain" onclick={() => (form = false)}>Retour</button>
+        <button type="button" class="plain" onclick={() => (form = false)}>Annuler</button>
         <button type="submit" class="plain ok" disabled={!ratioOk || busy}>OK</button>
       </div>
     </form>

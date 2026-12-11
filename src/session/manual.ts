@@ -558,6 +558,25 @@ export interface ManualOutcome {
  * Runs a manual command on the selection, as one undoable step. A failure leaves the score as it was
  * and adds a failed entry with the reason, in French.
  */
+/**
+ * What a chord command would make of the score, without committing it: a copy of the score and the notes it
+ * changed (the respelled ones), shown while the chord form is open. Undefined when it cannot be written.
+ */
+export function previewChords(
+  score: Score,
+  action: ChordAction,
+  selection: UISelection,
+): { score: Score; changedIds: string[] } | undefined {
+  const copy = structuredClone(score)
+  try {
+    const { result } = applyChords(copy, action, selection)
+    if (validateScore(copy).length > 0) return undefined
+    return { score: copy, changedIds: result.changedIds }
+  } catch {
+    return undefined
+  }
+}
+
 export function runManualCommand(state: SessionState, action: ManualAction, selection: UISelection): ManualOutcome {
   const inputs = selectionInputs(state.score, selection)
   const rests = onlyRests(state.score, inputs)

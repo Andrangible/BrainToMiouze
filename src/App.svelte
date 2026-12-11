@@ -65,7 +65,8 @@
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
   import RadialMenu from './ui/RadialMenu.svelte'
   import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
-  import { type ManualAction, runManualCommand, selectionDurationInfo } from './session/manual'
+  import { type ManualAction, previewChords, runManualCommand, selectionDurationInfo } from './session/manual'
+  import type { ChordAction } from './session/chords'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
@@ -206,6 +207,27 @@
   // On screen, hidden rests are drawn (pale, see hiddenIds) so that they can be picked and shown again;
   // the exported file hides them.
   const musicXml = $derived(score.staves.length > 0 ? toMusicXml(score, { showHidden: true, noDegrees: true }) : '')
+  /**
+   * The chord form shows what its OK would write (the notes respelled under the chords) while it is open:
+   * a copy of the score, for the score on the screen only. It goes with the score it was made from.
+   */
+  let chordPreview = $state.raw<{ base: Score; score: Score; changedIds: string[] }>()
+  const previewed = $derived(chordPreview?.base === score ? chordPreview : undefined)
+  const shownXml = $derived(previewed ? toMusicXml(previewed.score, { showHidden: true, noDegrees: true }) : musicXml)
+
+  function previewChordAction(action: ChordAction | undefined): void {
+    if (!action || !selection) {
+      chordPreview = undefined
+      return
+    }
+    const preview = previewChords(score, action, $state.snapshot(selection))
+    chordPreview = preview && { base: score, ...preview }
+  }
+
+  // The preview ends with the menu.
+  $effect(() => {
+    if (!radial && untrack(() => chordPreview)) chordPreview = undefined
+  })
   const hiddenIds = $derived(
     score.staves.flatMap((staff) =>
       staff.measures.flatMap((measure) =>
@@ -607,6 +629,7 @@
    */
   function manualCommand(action: ManualAction): void {
     if (!selection || pending) return
+    chordPreview = undefined
     const before = $state.snapshot(selection)
     const outcome = runManualCommand(session, action, before)
     const entry = outcome.state.entries.at(-1)
@@ -1047,9 +1070,9 @@
       {#if musicXml}
         <ScoreView
           bind:this={scoreView}
-          {musicXml}
+          musicXml={shownXml}
           bind:selection
-          highlightIds={session.lastChangedIds}
+          highlightIds={previewed?.changedIds ?? session.lastChangedIds}
           {hiddenIds}
           {measureIds}
           {staffIds}
@@ -1144,6 +1167,7 @@
       margins={{ top: topHeight, bottom: bottomHeight }}
       onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
       onAction={manualCommand}
+      onPreview={previewChordAction}
       onClose={() => (radial = undefined)}
       onOutside={radialOutside}
     />
