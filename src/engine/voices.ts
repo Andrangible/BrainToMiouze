@@ -7,6 +7,7 @@
 import { onsets } from './measure'
 import { eventLength } from './model/duration'
 import { add, compare, equals, type Fraction, ZERO } from './model/fraction'
+import { samePitch } from './model/pitch'
 import type { Event, StaffMeasure, Staff } from './model/types'
 
 /** Voices per staff, as in MuseScore (and MusicXML voices 1–4 per staff). */
@@ -130,4 +131,20 @@ export function voiceChain(staff: Staff, voice: number): ({ event: Event; measur
     else if (chain.at(-1) !== undefined) chain.push(undefined)
   })
   return chain
+}
+
+/**
+ * Removes the ties of a voice that no longer lead to the same pitch (what followed was deleted, moved or
+ * overwritten), except those of the events in `keep` (just written: the next call may write their continuation).
+ */
+export function untieDangling(staff: Staff, voice: number, keep: ReadonlySet<string> = new Set()): void {
+  const events = voiceChain(staff, voice).map((entry) => entry?.event)
+  events.forEach((event, index) => {
+    if (event?.kind !== 'note' || keep.has(event.id)) return
+    const next = events[index + 1]
+    for (const head of event.heads) {
+      if (head.tieToNext && !(next?.kind === 'note' && next.heads.some((other) => samePitch(other.pitch, head.pitch))))
+        head.tieToNext = false
+    }
+  })
 }

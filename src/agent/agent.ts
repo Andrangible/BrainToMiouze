@@ -20,7 +20,7 @@ import {
   type ToolCall,
   type ToolResult,
 } from './provider'
-import { ASK_USER_TOOL, findTool, RECORD_AUDIO_TOOL, toolSpecs } from './tools'
+import { ASK_USER_TOOL, findTool, RECORD_AUDIO_TOOL, type ToolContext, toolSpecs } from './tools'
 
 export interface HistoryEntry {
   command: string
@@ -218,6 +218,7 @@ function formatResult(summary: string, warnings: string[], extra: string[] = [])
 function execute(
   draft: Score,
   call: ToolCall,
+  context?: ToolContext,
 ): { score: Score; result: ToolResult; changedIds: string[]; warnings: string[] } {
   const tool = findTool(call.name)
   const fail = (message: string) => ({
@@ -234,7 +235,7 @@ function execute(
   }
   const attempt = structuredClone(draft)
   try {
-    const outcome = tool.run(attempt, parsed.data)
+    const outcome = tool.run(attempt, parsed.data, context)
     if (!tool.readOnly) {
       const problems = validateScore(attempt)
       if (problems.length > 0)
@@ -445,7 +446,10 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         options.onToolCall?.(log)
         continue
       }
-      const outcome = execute(draft, call)
+      const outcome = execute(draft, call, {
+        origin: options.score,
+        confirmed: questions.some((question) => question.answer !== undefined),
+      })
       draft = outcome.score
       results.push(outcome.result)
       const log = { name: call.name, input: call.input, ok: !outcome.result.isError, result: outcome.result.content }

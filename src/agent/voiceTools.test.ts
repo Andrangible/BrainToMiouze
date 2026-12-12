@@ -76,6 +76,46 @@ describe('agent tools and voices', () => {
     expect(voice(right, 1)[1]).toBe('r/half A4/half')
   })
 
+  it('refuse a write that changes the order of the notes, even after deleting them, until the user confirms', () => {
+    // M. 12 of André's ballad: E♭5 tied into beat 4 is the same sound, the notes starting there are B4 then E♭5.
+    const { score, right } = piano()
+    writeMeasure(score, right, 1, [
+      note('E5', 'half'),
+      note('Eb5', 'quarter', { tie: true }),
+      note('Eb5', '16th'),
+      note('B4', '16th'),
+      note('Eb5', 'eighth'),
+    ])
+    const origin = structuredClone(score)
+    const context = { origin, confirmed: false }
+    const run = (input: unknown, ctx = context) => {
+      const tool = findTool('insert_notes')!
+      return tool.run(score, tool.schema.parse(input), ctx)
+    }
+    const beat4 = (pitches: string[]) => ({
+      staff: right.id,
+      measure: 1,
+      beat: 4,
+      notes: pitches.map((pitch) => ({ pitch, duration: 'eighth', tuplet: { actual: 3, normal: 2 } })),
+    })
+    expect(() => run(beat4(['F4', 'Eb5', 'B4']))).toThrow(
+      /the notes would no longer come in the same order .*before B4 \(m\. 1, beat 4\.25\), Eb5 \(m\. 1, beat 4\.5\); after Eb5 \(m\. 1, beat 4\.33\), B4/,
+    )
+    // Deleting them first does not get round it: the order is the one before the command.
+    const ids = right.measures[0].events
+      .slice(2)
+      .flatMap((event) => (event.kind === 'note' ? event.heads.map((h) => h.id) : []))
+    call(score, 'delete', { selection: { notes: ids } })
+    expect(() => run(beat4(['F4', 'Eb5', 'B4']))).toThrow(/same order/)
+    // Kept in order: written. A corrected pitch is not a change of order either.
+    run(beat4(['F4', 'B4', 'Eb5']))
+    run(beat4(['F4', 'C5', 'Eb5']))
+    expect(voice(right, 1)[0]).toBe('E5/half Eb5/quarter F4/eighth C5/eighth Eb5/eighth')
+    // After a question answered by the user, a reorder goes through.
+    run(beat4(['F4', 'Eb5', 'C5']), { origin, confirmed: true })
+    expect(voice(right, 1)[0]).toBe('E5/half Eb5/quarter F4/eighth Eb5/eighth C5/eighth')
+  })
+
   it('hold a chord of the lower voice over a melody note once the note has moved to the upper voice', () => {
     // Measure 11 of André's ballad: a melody note left in the lower voice under a hidden rest of the upper one.
     const { score, right } = piano()

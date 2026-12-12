@@ -14,7 +14,16 @@ import { changedIdsOf } from './insertNotes'
 import { centerMidi, rangeWarnings } from './pitches'
 import { type ResolvedSelection, resolveSelection, type SelectedEvent, type SelectionInput } from './selection'
 import { ensureMeasureCount, lengthIn, writeEvents } from './timeline'
-import { MAX_VOICES, measureVoices, setVoiceEvents, tidyRests, trimVoices, voiceChain, voiceEvents } from '../voices'
+import {
+  MAX_VOICES,
+  measureVoices,
+  setVoiceEvents,
+  tidyRests,
+  trimVoices,
+  untieDangling,
+  voiceChain,
+  voiceEvents,
+} from '../voices'
 import { collapseRests } from './delete'
 
 /** An event of a staff with its measure index and its offset in the measure. */
@@ -268,17 +277,6 @@ function movable(score: Score, placed: Placed): Event[] {
   }))
 }
 
-/** A tie that no longer leads to the same pitch (what followed was moved or overwritten) is removed. */
-function untieDangling(lane: Pick<Lane, 'staff' | 'voice'>): void {
-  const events = voiceChain(lane.staff, lane.voice).map((entry) => entry?.event)
-  events.forEach((event, index) => {
-    if (event?.kind !== 'note') return
-    for (const head of event.heads) {
-      if (head.tieToNext && !headOf(events[index + 1], head.pitch)) head.tieToNext = false
-    }
-  })
-}
-
 /**
  * Writes events from a position, with the errors in French: `verb` names the command ("Insertion",
  * "Durée", "Décalage"). Returns the placed events, each with the written event it comes from.
@@ -309,7 +307,7 @@ function writeAt(
     if (error instanceof EngineError) throw new EngineError(`${where} : ${error.message}`)
     throw error
   }
-  untieDangling(lane)
+  untieDangling(lane.staff, lane.voice)
   // A note split at a barline: its first part keeps the id, the next parts follow it.
   const byId = new Map(events.map((event) => [event.id, event]))
   const source = new Map<Event, Event>()
@@ -1275,8 +1273,8 @@ function moveHeads(
     }
   }
 
-  untieDangling(lane)
-  untieDangling(to)
+  untieDangling(lane.staff, lane.voice)
+  untieDangling(to.staff, to.voice)
   for (const index of touched) {
     const length = measureLength(score.measures[index].time)
     tidyRests(staff.measures[index], voice, length)

@@ -402,7 +402,15 @@ export interface ToolDefinition<S extends z.ZodType = z.ZodType> {
    * compiled grammar (see `strictTools`). A flat schema the model rarely gets wrong gives way first.
    */
   notStrict?: boolean
-  run(score: Score, input: z.infer<S>): ToolOutput
+  run(score: Score, input: z.infer<S>, context?: ToolContext): ToolOutput
+}
+
+/** What the agent loop knows about the command around a tool call. */
+export interface ToolContext {
+  /** The score when the command started (before any call of it). */
+  origin: Score
+  /** The user answered a question (ask_user) during this command. */
+  confirmed: boolean
 }
 
 function defineTool<S extends z.ZodType>(tool: ToolDefinition<S>): ToolDefinition {
@@ -440,11 +448,14 @@ export const TOOLS: ToolDefinition[] = [
       'It refuses to erase notes it does not write again, unless a note starts at their place: delete them first ' +
       'when the command removes them.',
     schema: insertNotesInput,
-    run: (score, input) => {
+    run: (score, input, context) => {
       const fifths = fifthsAt(score, input.measure)
       return insertNotes(score, {
         ...input,
         keepNotes: true,
+        // The order of the notes is checked against the score before the command: deleting the notes first
+        // does not get round it. A question answered by the user lifts it (a reorder the command asks for).
+        orderFrom: context?.confirmed ? 'none' : context?.origin,
         notes: input.notes.map((note) => ({
           ...note,
           pitch: note.pitch === undefined ? undefined : pitchInKey(note.pitch, fifths),

@@ -17,6 +17,7 @@ import {
   setVoiceEvents,
   showBareRests,
   trimVoices,
+  untieDangling,
   voiceEvents,
 } from '../voices'
 
@@ -275,6 +276,8 @@ export function writeEvents(
   }
   dropReferences(score, staff, removed)
   reanchorDirections(score, staff, startIndex, index)
+  // A note before the write tied to a note it overwrote: the tie goes (the notes just written keep theirs).
+  if (overwritten.length > 0) untieDangling(staff, voice, kept)
   return { placed, lastMeasure: index, overwritten }
 }
 

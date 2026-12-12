@@ -1,7 +1,16 @@
 import { measureLength } from '../model/duration'
 import { newId } from '../model/ids'
 import type { Event, Id, Score } from '../model/types'
-import { measureEvents, measureVoices, setVoiceEvents, tidyRests, trimVoices, voiceEvents } from '../voices'
+import {
+  MAX_VOICES,
+  measureEvents,
+  measureVoices,
+  setVoiceEvents,
+  tidyRests,
+  trimVoices,
+  untieDangling,
+  voiceEvents,
+} from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
 import { findStaff } from './staves'
@@ -64,6 +73,8 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
       trimVoices(staffMeasure)
     }
     for (const staff of selection.staves) dropReferences(score, staff, removed)
+    // A note tied to a deleted note keeps no tie (one head of a chord too).
+    for (const { staff, voice } of selection.events) untieDangling(staff, voice)
   } else {
     for (const staff of selection.staves) {
       for (let index = selection.from; index <= selection.to; index++) {
@@ -75,6 +86,7 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
         changed.push(measure.events[0].id)
       }
       dropReferences(score, staff, removed)
+      for (let voice = 0; voice < MAX_VOICES; voice++) untieDangling(staff, voice)
       score.spanners = score.spanners.filter(
         (spanner) =>
           spanner.kind !== 'hairpin' ||

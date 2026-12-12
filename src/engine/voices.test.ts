@@ -80,8 +80,8 @@ describe('several voices per staff', () => {
     const events: Event[] = [{ kind: 'rest', id: 'e900', value: 'whole', dots: 0 }]
     writeEvents(score, right, 1, frac(0), events, 1)
     expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'R'])
-    // The tie of measure 1 now leads nowhere: the export leaves it out (as for one voice).
-    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4~/half', undefined, undefined])
+    // The tie of measure 1 would lead nowhere: it is removed.
+    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4/half', undefined, undefined])
     expect(validateScore(score)).toEqual([])
   })
 
@@ -89,7 +89,7 @@ describe('several voices per staff', () => {
     const { score, right } = piano()
     const inner = voiceEvents(right.measures[1], 1)!
     deleteSelection(score, { selection: { notes: ids(inner) } })
-    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4~/half', undefined, undefined])
+    expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4/half', undefined, undefined])
     deleteSelection(score, { selection: { staff: right.id, measures: { from: 1, to: 1 } } })
     expect(voice(right, 1)[0]).toBe('R')
     expect(right.measures[0].extraVoices).toBeUndefined()

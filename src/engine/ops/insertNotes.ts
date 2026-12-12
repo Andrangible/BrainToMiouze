@@ -10,7 +10,7 @@ import { beatText } from './chordSymbols'
 import { findStaff } from './staves'
 import { writeEvents, type WriteResult } from './timeline'
 import { onsets } from '../measure'
-import { measureVoices, voiceChain } from '../voices'
+import { measureVoices, voiceChain, voiceEvents } from '../voices'
 
 export interface NoteInput {
   /** A single pitch, e.g. "Eb3". Without octave, the octave closest to the previous note (the first: to the instrument's center). */
@@ -46,6 +46,11 @@ export interface InsertNotesParams {
    * confirmed by the user or deleted first with delete. Without it, overwritten notes simply give way.
    */
   keepNotes?: boolean
+  /**
+   * With keepNotes: the score the order of the notes is checked against (the one before the agent's command), or
+   * 'none' for no check (a reorder the user confirmed). Default: the score as it is before this write.
+   */
+  orderFrom?: Score | 'none'
 }
 
 /** Assigns tuplet groups: consecutive notes with the same ratio, closed once they fill `actual` units. */
@@ -255,6 +260,108 @@ function erasedNotesError(
   )
 }
 
+/** The attacks of all the voices of measures `from`..`to` (indices), in time order: pitches starting together. */
+function attackSequence(
+  staff: Staff,
+  from: number,
+  to: number,
+): { measure: number; offset: Fraction; midis: number[] }[] {
+  const attacks = new Map<string, { measure: number; offset: Fraction; midis: Set<number> }>()
+  for (let voice = 0; voice < 4; voice++) {
+    let tied = new Set<number>()
+    for (let index = 0; index <= Math.min(to, staff.measures.length - 1); index++) {
+      const events = voiceEvents(staff.measures[index], voice)
+      if (!events) {
+        tied = new Set()
+        continue
+      }
+      const starts = onsets(events)
+      events.forEach((event, i) => {
+        if (event.kind !== 'note') {
+          tied = new Set()
+          return
+        }
+        const fresh = event.heads.map((head) => midiNumber(head.pitch)).filter((midi) => !tied.has(midi))
+        tied = new Set(event.heads.filter((head) => head.tieToNext).map((head) => midiNumber(head.pitch)))
+        if (index < from || fresh.length === 0) return
+        const key = `${index}:${starts[i].n}/${starts[i].d}`
+        const attack = attacks.get(key) ?? { measure: index, offset: starts[i], midis: new Set<number>() }
+        for (const midi of fresh) attack.midis.add(midi)
+        attacks.set(key, attack)
+      })
+    }
+  }
+  return [...attacks.values()]
+    .sort((a, b) => a.measure - b.measure || compare(a.offset, b.offset))
+    .map((attack) => ({ ...attack, midis: [...attack.midis].sort((x, y) => x - y) }))
+}
+
+/**
+ * Refuses a write after which the notes, heard in all the voices, come in another order: the model moved notes
+ * around while rewriting a rhythm or merging voices (m. 12 of André's ballad, 11 Dec.: a tied note read as a new
+ * one). The attacks that stay the same at the start and at the end are left out; in what remains, only the pitches
+ * found on both sides count, so a corrected pitch or a note added is not a change of order.
+ */
+function orderChangeError(
+  score: Score,
+  before: Staff,
+  after: Staff,
+  from: number,
+  to: number,
+): EngineError | undefined {
+  type Attack = ReturnType<typeof attackSequence>[number]
+  let old = attackSequence(before, from, to)
+  let now = attackSequence(after, from, to)
+  const same = (x: Attack, y: Attack) =>
+    x.midis.length === y.midis.length && x.midis.every((midi, i) => midi === y.midis[i])
+  while (old.length > 0 && now.length > 0 && same(old[0], now[0])) {
+    old = old.slice(1)
+    now = now.slice(1)
+  }
+  while (old.length > 0 && now.length > 0 && same(old.at(-1)!, now.at(-1)!)) {
+    old = old.slice(0, -1)
+    now = now.slice(0, -1)
+  }
+  const pitches = (sequence: Attack[]) => new Set(sequence.flatMap((attack) => attack.midis))
+  const keep = (sequence: Attack[], other: Set<number>) =>
+    sequence
+      .map((attack) => ({ ...attack, midis: attack.midis.filter((midi) => other.has(midi)) }))
+      .filter((attack) => attack.midis.length > 0)
+  const a = keep(old, pitches(now))
+  const b = keep(now, pitches(old))
+  const sorted = (sequence: Attack[]) =>
+    sequence
+      .flatMap((attack) => attack.midis)
+      .sort((x, y) => x - y)
+      .join()
+  if (sorted(a) !== sorted(b) || (a.length === b.length && a.every((attack, i) => same(attack, b[i])))) return undefined
+  const name = (staff: Staff, attack: Attack) => {
+    const fifths = score.measures[Math.min(attack.measure, score.measures.length - 1)].key.fifths
+    const names = attack.midis.map((midi) => {
+      for (const events of measureVoices(staff.measures[attack.measure]))
+        for (const event of events)
+          if (event.kind === 'note')
+            for (const head of event.heads)
+              if (midiNumber(head.pitch) === midi) return formatPitchInKey(head.pitch, fifths)
+      return `${midi}`
+    })
+    const pitch = names.length > 1 ? `<${names.join(' ')}>` : names[0]
+    return `${pitch} (m. ${attack.measure + 1}, beat ${beatText(score, attack.measure, attack.offset)})`
+  }
+  const list = (staff: Staff, sequence: Attack[]) =>
+    sequence
+      .slice(0, 8)
+      .map((attack) => name(staff, attack))
+      .join(', ')
+  return new EngineError(
+    `Nothing written: the notes would no longer come in the same order (all voices together): before ` +
+      `${list(before, a)}; after ${list(after, b)}. Keep the order the notes are heard in: a note tied from the ` +
+      'note before it ("~" in the view) is the same sound held, not a new note, and a note moved from another voice ' +
+      'takes its place in time among them. Deleting them first does not change this. Only when the command ' +
+      'explicitly asks to change their order, ask the user to confirm with ask_user, then write them.',
+  )
+}
+
 /** Writes notes on a staff from a measure and beat, overwriting what was there. */
 export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
   const staff = findStaff(score, params.staff)
@@ -270,6 +377,11 @@ export function insertNotes(score: Score, params: InsertNotesParams): OpResult {
     const attempt = writeEvents(trial, trialStaff, index, offset, structuredClone(events), voice)
     const erased = erasedNotesError(trial, trialStaff, attempt.placed, attempt.overwritten, voice)
     if (erased) throw erased
+    if (params.orderFrom !== 'none') {
+      const from = params.orderFrom?.staves.find((other) => other.id === staff.id) ?? staff
+      const reordered = orderChangeError(trial, from, trialStaff, index, attempt.lastMeasure)
+      if (reordered) throw reordered
+    }
   }
   const { placed, lastMeasure, overwritten } = writeEvents(score, staff, index, offset, events, voice)
   extendTrillLines(staff, placed, voice)
