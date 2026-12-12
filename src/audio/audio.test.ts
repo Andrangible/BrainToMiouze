@@ -137,6 +137,20 @@ describe('cleanNotes', () => {
     ).toHaveLength(2)
   })
 
+  it('keeps a repeated note struck under the pedal, which spectral flux does not hear', () => {
+    // André's Chopin prelude (12 Dec. 2026): the right hand's B4 struck every eighth among ringing
+    // strings, a peak of 0.93 to 0.97 of the model's onsets; joined, it became one note of 4.8 s.
+    const struck = (start: number, onset: number) => ({ ...note(71, start, 0.72), onset })
+    const bell = [struck(4.61, 0.95), struck(5.33, 0.96), struck(5.96, 0.96), struck(6.62, 0.93)]
+    const onsets = [{ time: 4.61, strength: 1 }]
+    expect(cleanNotes(bell, { onsets, monophonic: false }).map((n) => n.start)).toEqual([4.61, 5.33, 5.96, 6.62])
+    // A sustain re-detected by the model, without a clear onset of its own, stays joined.
+    const held = [struck(4.61, 0.95), struck(5.33, 0.51)]
+    expect(cleanNotes(held, { onsets, monophonic: false })).toEqual([
+      { midi: 71, start: 4.61, duration: 1.44, confidence: 1 },
+    ])
+  })
+
   it('keeps one note at a time in a melody', () => {
     const melody = [note(67, 0, 0.6), note(69, 0.5, 0.5), note(70, 1, 0.5), note(58, 1.01, 0.2, 0.3)]
     const clean = cleanNotes(melody, { onsets: [] })

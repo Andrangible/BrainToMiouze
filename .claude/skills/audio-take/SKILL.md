@@ -21,7 +21,9 @@ Ask André, if not said: what was played or sung (notes, rhythm, instrument), wi
 npx tsx .claude/skills/audio-take/analyze-take.ts <take.wav>
 ```
 
-Options: `--kind rhythm` for taps (no Basic Pitch), `--kind auto` like an unannounced take, `--mono true|false` to force one note at a time or not, `--count-in 90` for a take recorded after the app's count-in. Basic Pitch runs on the CPU: about 6 s of computation for 4.5 s of sound.
+Options: `--kind rhythm` for taps (no Basic Pitch), `--kind auto` like an unannounced take, `--mono true|false` to force one note at a time or not, `--count-in 90` for a take recorded after the app's count-in, `--outputs <scratchpad>/take.json` to keep the model's outputs (read back if the file exists: tune the cleaning in seconds instead of rerunning Basic Pitch). Basic Pitch runs on the CPU: about 6 s of computation for 4.5 s of sound, more than a minute for a 40 s piano take.
+
+Each note Basic Pitch heard comes with its amplitude and its onset activation (the model's own attack detector, 0..1): a struck note peaks at 0.6 and above, even a repeated note under the pedal that spectral flux misses.
 
 It prints the noise floor, every note Basic Pitch heard (with amplitude), the capture kept (pitch, start, duration, confidence, other reading) with the number of sounds dropped as noise, and the notes not kept as such.
 
@@ -33,7 +35,7 @@ Compare with what was played, note by note:
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Notes in the silence at the end, low notes nobody played          | Noise filter of `postprocess.ts` (`withoutNoise`: attack required, amplitude < 0.5 or > 18 dB under the music without attack, > 24 dB with one; silence vs the noise floor) and `HIGH_PASS_HZ` |
 | A played note missing                                             | Was it in Basic Pitch's list? If yes, it was dropped: which rule? If no, below 0.13 s (Basic Pitch limit) or masked: nothing to tune in the cleaning                                           |
-| Repeated note merged, or held note split                          | `joinFragments` and the onsets (`onsets.ts`: threshold, vibrato filter)                                                                                                                        |
+| Repeated note merged, or held note split                          | `joinFragments` (`MODEL_ONSET`) and the onsets (`onsets.ts`: threshold, vibrato filter)                                                                                                        |
 | Octave or neighbour note wrong                                    | Harmonics (`HARMONICS`), confidence and `alt` from the middle of the note                                                                                                                      |
 | Chords lost on a melody instrument or a melody turned into chords | `isMonophonic` / `monophonic` (try `--mono`)                                                                                                                                                   |
 | Taps: too many or too few                                         | `onsets.ts` (peak picking, minimum gap); `--kind rhythm`                                                                                                                                       |

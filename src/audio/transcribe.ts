@@ -20,6 +20,11 @@ export interface PitchNote {
   duration: number
   /** 0..1, from the model's note activations. */
   amplitude: number
+  /**
+   * 0..1, the model's onset activation at the start of the note: high when it heard the note struck
+   * (a repeated piano note under the pedal), low for a note found by its sustain alone.
+   */
+  onset?: number
   bends?: number[]
 }
 
@@ -76,10 +81,7 @@ export function loadModel(source: ModelSource): Promise<GraphModel> {
 }
 
 /** Runs the model over the audio in overlapping 2-second windows and returns its three outputs. */
-async function evaluate(
-  model: GraphModel,
-  audio: Float32Array,
-): Promise<{ frames: number[][]; onsets: number[][]; contours: number[][] }> {
+export async function evaluate(model: GraphModel, audio: Float32Array): Promise<ModelOutputs> {
   const framed = tf.tidy(() => {
     const padded = tf.concat1d([tf.zeros([Math.floor(OVERLAP_LENGTH_FRAMES / 2)], 'float32'), tf.tensor1d(audio)])
     return tf.expandDims(tf.signal.frame(padded, AUDIO_N_SAMPLES, HOP_SIZE, true, 0), -1) as tf.Tensor3D
@@ -117,22 +119,49 @@ async function evaluate(
   return result
 }
 
-/** Notes of a 22 050 Hz mono signal. */
-export async function transcribePitches(audio: Float32Array, source: ModelSource): Promise<PitchNote[]> {
-  const model = await loadModel(source)
-  const { frames, onsets, contours } = await evaluate(model, audio)
+/** The three outputs of the model, frame by frame (86 frames per second, 88 piano keys). */
+export interface ModelOutputs {
+  frames: number[][]
+  onsets: number[][]
+  contours: number[][]
+}
+
+/** Lowest MIDI note of the model's outputs (Basic Pitch's MIDI_OFFSET). */
+const MIDI_OFFSET = 21
+/** Frames around a note's start where its onset activation is read (before, after). */
+const ONSET_FRAMES: [number, number] = [2, 3]
+
+/** Notes from the model's outputs: Basic Pitch's note extraction with its default thresholds. */
+export function notesFromOutputs({ frames, onsets, contours }: ModelOutputs): PitchNote[] {
   if (frames.length === 0) return []
+  const onsetAt = (startFrame: number, midi: number) => {
+    let peak = 0
+    for (let i = Math.max(0, startFrame - ONSET_FRAMES[0]); i <= startFrame + ONSET_FRAMES[1] && i < onsets.length; i++)
+      peak = Math.max(peak, onsets[i][midi - MIDI_OFFSET] ?? 0)
+    return Math.round(peak * 100) / 100
+  }
   // Thresholds of Basic Pitch's defaults; notes shorter than 11 frames (128 ms) are dropped.
-  const events = outputToNotesPoly(frames, onsets, 0.5, 0.3, 11, true, null, null, true, 11)
-  return noteFramesToTime(addPitchBendsToNoteEvents(contours, events))
-    .map((note) => ({
+  const events = addPitchBendsToNoteEvents(
+    contours,
+    outputToNotesPoly(frames, onsets, 0.5, 0.3, 11, true, null, null, true, 11),
+  )
+  const timed = noteFramesToTime(events)
+  return timed
+    .map((note, i) => ({
       midi: note.pitchMidi,
       start: note.startTimeSeconds,
       duration: note.durationSeconds,
       amplitude: note.amplitude,
+      onset: onsetAt(events[i].startFrame, note.pitchMidi),
       ...(note.pitchBends ? { bends: note.pitchBends } : {}),
     }))
     .sort((a, b) => a.start - b.start || a.midi - b.midi)
+}
+
+/** Notes of a 22 050 Hz mono signal. */
+export async function transcribePitches(audio: Float32Array, source: ModelSource): Promise<PitchNote[]> {
+  const model = await loadModel(source)
+  return notesFromOutputs(await evaluate(model, audio))
 }
 
 /** The backend in use, for diagnostics. */

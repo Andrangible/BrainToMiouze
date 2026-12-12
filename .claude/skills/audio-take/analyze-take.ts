@@ -4,14 +4,16 @@
  *
  *   npx tsx .claude/skills/audio-take/analyze-take.ts <file.wav> [--kind notes|rhythm|auto] [--mono true|false|auto]
  *     [--count-in <qpm>]   (the take was recorded after the app's count-in: downbeat at PRE_ROLL)
+ *     [--outputs <file.json>]   (the model's outputs: read from the file if it exists, else written to it;
+ *                                Basic Pitch takes over a minute for a 40 s take, the cleaning a second)
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { analyzeRecording, type CaptureKind, noiseFloor, prepare, type Recording } from '../../../src/audio/analyze'
 import { PRE_ROLL } from '../../../src/audio/input'
 import { nodeModel } from '../../../src/audio/nodeModel'
 import { ANALYSIS_RATE } from '../../../src/audio/resample'
-import { type PitchNote, transcribePitches } from '../../../src/audio/transcribe'
+import { evaluate, loadModel, type ModelOutputs, notesFromOutputs, type PitchNote } from '../../../src/audio/transcribe'
 import { decodeWav } from '../../../src/audio/wav'
 
 const { values, positionals } = parseArgs({
@@ -20,12 +22,13 @@ const { values, positionals } = parseArgs({
     kind: { type: 'string', default: 'notes' },
     mono: { type: 'string', default: 'auto' },
     'count-in': { type: 'string', default: '' },
+    outputs: { type: 'string', default: '' },
   },
 })
 const file = positionals[0]
 if (!file) {
   console.error(
-    'Usage: analyze-take.ts <file.wav> [--kind notes|rhythm|auto] [--mono true|false|auto] [--count-in qpm]',
+    'Usage: analyze-take.ts <file.wav> [--kind notes|rhythm|auto] [--mono true|false|auto] [--count-in qpm] [--outputs file.json]',
   )
   process.exit(2)
 }
@@ -47,18 +50,27 @@ console.log(
     `noise floor ${noiseFloor(audio, ANALYSIS_RATE).toFixed(1)} dBFS after normalization`,
 )
 
-const model = nodeModel()
+const cache = values.outputs
+async function modelOutputs(prepared: Float32Array): Promise<ModelOutputs> {
+  if (cache && existsSync(cache)) return JSON.parse(readFileSync(cache, 'utf8')) as ModelOutputs
+  const outputs = await evaluate(await loadModel(nodeModel()), prepared)
+  if (cache) writeFileSync(cache, JSON.stringify(outputs))
+  return outputs
+}
 let raw: PitchNote[] = []
 const capture = await analyzeRecording(recording, {
   kind: values.kind as CaptureKind,
   monophonic: values.mono === 'auto' ? 'auto' : values.mono === 'true',
-  transcriber: async (prepared) => (raw = await transcribePitches(prepared, model)),
+  transcriber: async (prepared) => (raw = notesFromOutputs(await modelOutputs(prepared))),
 })
 
 if (raw.length > 0) {
-  console.log(`\nBasic Pitch heard ${raw.length} notes (start s, duration s, amplitude):`)
+  console.log(`\nBasic Pitch heard ${raw.length} notes (start s, duration s, amplitude, model's onset activation):`)
   for (const note of raw)
-    console.log(`  ${name(note.midi).padEnd(4)} ${s(note.start)} ${s(note.duration)}  ${note.amplitude.toFixed(2)}`)
+    console.log(
+      `  ${name(note.midi).padEnd(4)} ${s(note.start)} ${s(note.duration)}  ${note.amplitude.toFixed(2)}` +
+        `  onset ${(note.onset ?? 0).toFixed(2)}`,
+    )
 }
 
 console.log(
@@ -78,5 +90,8 @@ const dropped = raw.filter((note) => !kept(note))
 if (dropped.length > 0) {
   console.log(`\nNot kept as such (noise, harmonics, joined fragments or a second voice):`)
   for (const note of dropped)
-    console.log(`  ${name(note.midi).padEnd(4)} ${s(note.start)} ${s(note.duration)}  ${note.amplitude.toFixed(2)}`)
+    console.log(
+      `  ${name(note.midi).padEnd(4)} ${s(note.start)} ${s(note.duration)}  ${note.amplitude.toFixed(2)}` +
+        `  onset ${(note.onset ?? 0).toFixed(2)}`,
+    )
 }

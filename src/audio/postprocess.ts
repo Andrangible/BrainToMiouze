@@ -103,12 +103,25 @@ function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: 
   return { kept, ignored: notes.length - kept.length }
 }
 
+/**
+ * The model's onset activation that marks a struck note: a repeated piano note under the pedal, which
+ * spectral flux does not hear among the other strings ringing (0.93 to 0.97 on André's B4s, 12 Dec.;
+ * struck notes from 0.6 up). A sustain the model finds again around another attack peaks lower (0.50 to
+ * 0.59: three D3s in half a second).
+ */
+const MODEL_ONSET = 0.6
+
+/**
+ * Joins a held note split in pieces (a sung note that wavers), unless the next piece was attacked:
+ * an onset heard by spectral flux, or by the model on that very pitch.
+ */
 function joinFragments(notes: PitchNote[], onsets: Pick<DetectedOnset, 'time'>[]): PitchNote[] {
   const sorted = [...notes].sort((a, b) => a.midi - b.midi || a.start - b.start)
   const joined: PitchNote[] = []
   for (const note of sorted) {
     const previous = joined.at(-1)
-    const attacked = onsets.some((onset) => Math.abs(onset.time - note.start) <= 0.05)
+    const attacked =
+      (note.onset ?? 0) >= MODEL_ONSET || onsets.some((onset) => Math.abs(onset.time - note.start) <= 0.05)
     if (previous && previous.midi === note.midi && note.start - end(previous) <= 0.08 && !attacked) {
       previous.duration = end(note) - previous.start
       previous.amplitude = Math.max(previous.amplitude, note.amplitude)
