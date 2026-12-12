@@ -168,7 +168,7 @@ describe('renderCapture', () => {
   it('keeps the pitches on one grid value ("en croches")', () => {
     const played = 'G4q A4e Bb4e. C5s D5h'
     expect(render(played, {}, { keep: 'pitches', grid: 'eighth' }).text).toBe('G4e A4e Bb4e C5e D5e')
-    expect(render(played, {}, { keep: 'pitches', grid: 'eighth_triplet' }).text).toBe('3[G4e A4e Bb4e] 3[C5e D5e re]')
+    expect(render(played, {}, { keep: 'pitches', grid: 'eighth_triplet' }).text).toBe('3[G4e A4e Bb4e] 3[C5e D5e ze]')
     expect(() => render(played, {}, { keep: 'pitches', grid: 'auto' })).toThrow(/grid such as/)
   })
 
@@ -180,8 +180,8 @@ describe('renderCapture', () => {
   })
 
   it('keeps rests after short notes, and fills staccato notes to the next one', () => {
-    expect(render('C4q rq D4q rq E4h').text).toBe('C4q rq D4q rq | E4h')
-    expect(render('C4q rq D4q rq E4h', { legato: 0.5 }).text).toBe('C4e re rq D4e re rq | E4q')
+    expect(render('C4q zq D4q zq E4h').text).toBe('C4q zq D4q zq | E4h')
+    expect(render('C4q zq D4q zq E4h', { legato: 0.5 }).text).toBe('C4e ze zq D4e ze zq | E4q')
     expect(render('C4e D4e E4e F4e G4q', { legato: 0.3 }).text).toBe('C4e D4e E4e F4e G4e')
   })
 
@@ -199,7 +199,7 @@ describe('renderCapture', () => {
     // First note on beat 2 after the count-in.
     const result = render('C4q D4q E4q', { click: true, start: 1 }, {})
     expect(result.text).toBe('C4q D4q E4q')
-    const late = render('rq C4q D4q E4q', { click: true })
+    const late = render('zq C4q D4q E4q', { click: true })
     expect(late.text).toBe('C4q D4q E4q')
     expect(late.rendered.regionStart).toBe(12)
     expect(late.rendered.tempo).toBe('click')

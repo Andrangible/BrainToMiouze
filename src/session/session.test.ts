@@ -179,7 +179,7 @@ describe('session', () => {
     const range = { kind: 'range' as const, staffId: 'p1', from: 1, to: 1 }
     expect(describeSelection(state.score, range)).toBe(`staff p1 "Flûte", measure 1 (notes: ${id} C5)`)
     expect(describeSelection(state.score, { kind: 'notes', ids: [id] })).toBe(
-      `notes ${id} (Flûte, mesure 1 : C5, ronde)`,
+      `notes ${id} (p1 "Flûte", m. 1, beat 1: C5 whole)`,
     )
     expect(selectionFocus(state.score, { kind: 'notes', ids: [id] })).toEqual({ from: 1, to: 1 })
     expect(describeSelection(state.score, { kind: 'notes', ids: ['n999'] })).toBeUndefined()

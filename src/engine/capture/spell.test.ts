@@ -43,8 +43,8 @@ describe('spell, 4/4', () => {
     ['D4[0,3) C4[3,9) E4[9,12)', 'D4s C4e E4s'],
     ['D4[0,3) C4[3,12)', 'D4s C4e.'],
     ['C4[36,60)', 'C4q~ | C4q'],
-    ['C4[0,12) r[12,24) D4[24,36) r[36,48)', 'C4q rq D4q rq'],
-    ['r[0,3) C4[3,12)', 'rs C4e.'],
+    ['C4[0,12) r[12,24) D4[24,36) r[36,48)', 'C4q zq D4q zq'],
+    ['r[0,3) C4[3,12)', 'zs C4e.'],
     ['C4[6,24)', 'C4e~ C4q'],
   ])('%s → %s', (input, expected) => expect(spelled(input)).toBe(expected))
 })
@@ -64,15 +64,15 @@ describe('spell, other meters', () => {
     expect(spelled('C4[0,9) D4[9,12) E4[12,18)', [6, 8])).toBe('C4e. D4s E4e')
     expect(spelled('C4[6,24)', [6, 8])).toBe('C4q~ C4e')
     expect(spelled('C4[0,12) D4[12,18)', [6, 8])).toBe('C4q D4e')
-    expect(spelled('r[0,18) C4[18,36)', [6, 8])).toBe('rq. C4q.')
-    expect(spelled('C4[0,15) r[15,18)', [6, 8])).toBe('C4q~ C4s rs')
+    expect(spelled('r[0,18) C4[18,36)', [6, 8])).toBe('zq. C4q.')
+    expect(spelled('C4[0,15) r[15,18)', [6, 8])).toBe('C4q~ C4s zs')
   })
 })
 
 describe('spell, triplets', () => {
   it('writes ternary windows with a boundary inside as 3:2 groups', () => {
     expect(spelled('C4[12,16) D4[16,24)', [4, 4], [12])).toBe('3[C4e D4q]')
-    expect(spelled('r[12,16) C4[16,24)', [4, 4], [12])).toBe('3[re C4q]')
+    expect(spelled('r[12,16) C4[16,24)', [4, 4], [12])).toBe('3[ze C4q]')
     expect(spelled('C4[0,4) D4[4,8) E4[8,12) F4[12,24)', [4, 4], [0, 12])).toBe('3[C4e D4e E4e] F4q')
     expect(spelled('C4[0,8) D4[8,16) E4[16,24)', [4, 4], [0], 8, 24)).toBe('3[C4q D4q E4q]')
     expect(spelled('C4[0,16) D4[16,24)', [4, 4], [0], 8, 24)).toBe('3[C4h D4q]')
@@ -84,7 +84,7 @@ describe('spell, triplets', () => {
   })
 
   it('ties a note across a triplet window', () => {
-    expect(spelled('r[0,8) C4[8,24)', [4, 4], [0, 12])).toBe('3[rq C4e~] C4q')
+    expect(spelled('r[0,8) C4[8,24)', [4, 4], [0, 12])).toBe('3[zq C4e~] C4q')
   })
 })
 

@@ -257,7 +257,7 @@ export function inputsText(notes: NoteInput[], timeline: Timeline, start: number
   for (const input of notes) {
     if (tick > start && timeline.locate(tick).local === 0 && !group) parts.push('|')
     const written = WRITTEN[input.duration] * (input.dots ? 1.5 : 1)
-    const body = input.rest ? 'r' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
+    const body = input.rest ? 'z' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
     const ornament = input.ornament
     const mark = !ornament
       ? ''

@@ -405,7 +405,7 @@ describe('two voices in a hand', () => {
     expect(result.summary).toContain('voice 2 (left hand, lower voice)')
     expect(staffLine(sc, 0)).toBe('m1: <Ab4 C5 Eb5>w~ | m2: <Ab4 C5 Eb5>w~ | m3: <Ab4 C5 Eb5>w |')
     const left = staffLine(sc, 1)
-    expect(left).toMatch(/^m1: rh F2h~ \| m2: F2q re <Ab2 C3>e~ .* & rq F2h\.~ \| m3: .* & F2w \|$/)
+    expect(left).toMatch(/^m1: zh F2h~ \| m2: F2q ze <Ab2 C3>e~ .* & zq F2h\.~ \| m3: .* & F2w \|$/)
     // The dyads stay in voice 1; F2 struck again is only in voice 2.
     expect(
       left
@@ -550,7 +550,7 @@ describe('MIDI files', () => {
     expect(captureView(sc)).toContain('written at quarter = 100 in 3/4')
     insertCapture(sc, { capture: 'c1', staff: sc.staves[0].id, measure: 1, grid: 'auto', keep: 'both' })
     expect(validateScore(sc)).toEqual([])
-    expect(rightHand(sc)).toMatch(/^m1: C4e D4e E4e F4e G4e A4e \| m2: B4e C5e r[^|]*\|/)
+    expect(rightHand(sc)).toMatch(/^m1: C4e D4e E4e F4e G4e A4e \| m2: B4e C5e z[^|]*\|/)
   })
 
   it('reads a performance from its first note, the tempo left to the engine', () => {

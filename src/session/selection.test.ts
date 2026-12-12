@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addStaff, createScore, note, rest, writeMeasure } from '../engine/build'
+import { addStaff, createScore, note, rest, tuplet, writeMeasure } from '../engine/build'
 import type { Event, Staff } from '../engine/model/types'
 import { describeSelection, selectionFocus, selectionFromIds, selectionLabel } from './selection'
 
@@ -92,12 +92,14 @@ describe('selection', () => {
     const { score, flute, cellos, ids } = setup()
     const many = [...ids(cellos, 1), ...ids(cellos, 2)]
     const text = describeSelection(score, { kind: 'notes', ids: many })!
-    expect(text).toMatch(/^10 notes or rests on staff p\d+ "Violoncelles", measures 1–2 \(p\d+ m1: n\d+ C3, n\d+ Eb3/)
+    expect(text).toMatch(
+      /^10 notes or rests on staff p\d+ "Violoncelles", measures 1–2 \(p\d+ m1: n\d+ C3 \(beat 1\), n\d+ Eb3 \(beat 1.5\)/,
+    )
     for (const id of many) expect(text).toContain(id)
-    expect(text).toContain(`${ids(cellos, 2)[1]} rest`)
-    // A few notes stay described one by one.
+    expect(text).toContain(`${ids(cellos, 2)[1]} rest (beat 3)`)
+    // A few notes stay described one by one, in English, with their beat.
     expect(describeSelection(score, { kind: 'notes', ids: ids(flute, 1) })).toMatch(
-      /^notes n\d+ \(Flûte, mesure 1 : G5, ronde\)$/,
+      /^notes n\d+ \(p\d+ "Flûte", m\. 1, beat 1: G5 whole\)$/,
     )
     // A range over several staves.
     const range = describeSelection(score, {
@@ -111,5 +113,26 @@ describe('selection', () => {
       /^staves p\d+ "Flûte", p\d+ "Altos", p\d+ "Violoncelles", measure 2 \(one tool call per staff; notes: p\d+: rests only \| p\d+: rests only \| p\d+: n\d+ C3\)$/,
     )
     expect(selectionFocus(score, { kind: 'notes', ids: many })).toEqual({ from: 1, to: 2 })
+  })
+
+  it('gives the beat and the voice of each element, so that a note of one voice shows at the rest of another', () => {
+    // 12 Dec.: "Simplifie, garde le triolet" on a triplet starting with a rest, with the D flat of the
+    // lower voice at that beat; Haiku described the rest as an F.
+    const { score, flute } = setup()
+    const [, restId, e4, g4] = writeMeasure(score, flute, 2, [
+      note('C5', 'half', { dots: 1 }),
+      tuplet(3, 2, [rest('eighth'), note('E4', 'eighth'), note('G4', 'eighth')]),
+    ]).flatMap((event) => (event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id]))
+    const [db4] = writeMeasure(score, flute, 2, [rest('half', 1), note('Db4', 'quarter')], { voice: 2 }).flatMap(
+      (event) => (event.kind === 'note' ? event.heads.map((head) => head.id) : []),
+    )
+    expect(describeSelection(score, { kind: 'notes', ids: [restId, e4, g4, db4] })).toBe(
+      `notes ${restId} (${flute.id} "Flûte", m. 2, beat 4, voice 1: eighth rest, in a 3:2 tuplet), ` +
+        `${e4} (${flute.id} "Flûte", m. 2, beat 4.33, voice 1: En4 eighth, in a 3:2 tuplet), ` +
+        `${g4} (${flute.id} "Flûte", m. 2, beat 4.67, voice 1: G4 eighth, in a 3:2 tuplet), ` +
+        `${db4} (${flute.id} "Flûte", m. 2, beat 4, voice 2: Db4 quarter). ` +
+        `Selected together: Db4 ${db4} (voice 2) starts where the rest ${restId} of voice 1 is (m. 2, beat 4). ` +
+        `Unless the command says otherwise, the likely reading of a command on these notes (simplify, one voice, fill the tuplet…) moves such a note into the rest's voice, in the rest's place (insert_notes at that beat): every note is kept.`,
+    )
   })
 })

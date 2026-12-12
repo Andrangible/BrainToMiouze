@@ -27,7 +27,7 @@ export { keyName }
 export const VIEW_LEGEND =
   'Pitches as in the tools: a letter without accidental takes the key signature, "n" is a natural against it ' +
   '("Bn4" in C minor). Notation: pitch + duration (w whole, h half, q quarter, e eighth, s 16th, t 32nd), "." dotted, ' +
-  '"~" tied to the next note (which holds the same sound: not a new note), "<C4 E4>q" chord, "r" rest, "R" whole-measure rest, "3[...]" triplet ' +
+  '"~" tied to the next note (which holds the same sound: not a new note), "<C4 E4>q" chord, "z" rest, "Z" whole-measure rest (as in ABC), "3[...]" triplet ' +
   '(n:m[...] for other tuplets), "tr" trill, "tr(A5)" trill with that upper note, "+staccato" and similar marks, ' +
   '"(" and ")" slur start and end, "!p!" dynamic, "!<(!" … "!<)!" crescendo hairpin, "!>(!" … "!>)!" diminuendo.'
 
@@ -45,7 +45,7 @@ function eventText(event: Event, withIds: boolean, fifths: number): string {
   const formatPitch = (pitch: Pitch) => formatPitchInKey(pitch, fifths)
   const id = withIds ? `#${event.kind === 'note' && event.heads.length === 1 ? event.heads[0].id : event.id}` : ''
   if (event.kind === 'rest') {
-    const [whole, part] = event.hidden ? ['X', 'x'] : ['R', 'r']
+    const [whole, part] = event.hidden ? ['X', 'x'] : ['Z', 'z']
     return event.fullMeasure ? `${whole}${id}` : `${part}${DURATION[event.value]}${'.'.repeat(event.dots)}${id}`
   }
   const pitches = event.heads.map(

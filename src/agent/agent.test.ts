@@ -51,7 +51,7 @@ describe('runCommand', () => {
     ])
     expect(first.messages[0]).toMatchObject({ role: 'user' })
     expect(first.messages[0].role === 'user' && first.messages[0].text).toMatch(
-      /p1 m1: R \|[\s\S]*Command: Flûte : do5 en ronde\n\nWrite your final summary, and any ask_user question, in the language of this command/,
+      /p1 m1: Z \|[\s\S]*Command: Flûte : do5 en ronde\n\nWrite your final summary, and any ask_user question, in the language of this command/,
     )
   })
 
@@ -361,7 +361,7 @@ describe('runCommand', () => {
       },
     }
     const outcome = await runCommand({ score: scoreWithFlute(), command: 'Lis la mesure 1', provider })
-    expect(outcome.calls[0].result).toMatch(/^Score "Sans titre"[\s\S]*p1 m1: R#e\d+ \|$/)
+    expect(outcome.calls[0].result).toMatch(/^Score "Sans titre"[\s\S]*p1 m1: Z#e\d+ \|$/)
     expect(outcome.usage).toEqual({ inputTokens: 200, outputTokens: 20, cacheReadTokens: 100, cacheWriteTokens: 0 })
   })
 

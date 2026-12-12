@@ -83,7 +83,7 @@ describe('insertCapture', () => {
     const score = start()
     addCapture(score, performance('G4q F4e Eb4e. D4s C4h', { jitter: JITTER }))
     const result = insertCapture(score, { capture: 'c1', staff: 'flute', measure: 3, grid: 'eighth', keep: 'pitches' })
-    expect(measureText(score, 'p1', 3)).toBe('G4e F4e Eb4e D4e C4e re rq')
+    expect(measureText(score, 'p1', 3)).toBe('G4e F4e Eb4e D4e C4e ze zq')
     expect(result.summary).toMatch(/c1 \(keep pitches\) on p1 "Flûte", measures 3–3: 5 note/)
     expectValid(score)
   })
@@ -110,19 +110,19 @@ describe('insertCapture', () => {
     addCapture(score, performance('C5q D5q E5q F5q G5w'))
     insertCapture(score, { capture: 'c1', staff: 'flute', measure: 3, beat: 3, grid: 'auto', keep: 'both' })
     expect(score.measures).toHaveLength(5)
-    expect(measureText(score, 'p1', 3)).toBe('rh C5q D5q')
+    expect(measureText(score, 'p1', 3)).toBe('zh C5q D5q')
     expect(measureText(score, 'p1', 4)).toBe('En5q F5q G5h~')
-    expect(measureText(score, 'p1', 5)).toBe('G5h rh')
-    expect(measureText(score, id(score, 'cello'), 5)).toBe('R')
+    expect(measureText(score, 'p1', 5)).toBe('G5h zh')
+    expect(measureText(score, id(score, 'cello'), 5)).toBe('Z')
     expectValid(score)
   })
 
   it('places the notes after a count-in', () => {
     const score = start()
     // Count-in at 90, then the first note on beat 2.
-    addCapture(score, performance('rq Eb4q F4e G4e Ab4q', { click: true }))
+    addCapture(score, performance('zq Eb4q F4e G4e Ab4q', { click: true }))
     insertCapture(score, { capture: 'c1', staff: 'flute', measure: 1, grid: 'auto', keep: 'both' })
-    expect(measureText(score, 'p1', 1)).toBe('rq Eb4q F4e G4e Ab4q')
+    expect(measureText(score, 'p1', 1)).toBe('zq Eb4q F4e G4e Ab4q')
     expectValid(score)
   })
 
@@ -249,13 +249,13 @@ describe('applyRhythm', () => {
     })
     // Three notes played after a count-in, the first a sixteenth before beat 3, with some timing errors:
     // the tempo stays the count-in's (three notes do not show a drift), the D5 stays on its beat.
-    addCapture(score, performance('rq re rs xe xe. xe', { click: true, taps: true, jitter: [20, -25, 15] }))
+    addCapture(score, performance('zq ze zs xe xe. xe', { click: true, taps: true, jitter: [20, -25, 15] }))
     const result = applyRhythm(score, {
       capture: 'c1',
       selection: { staff: 'flute', measures: { from: 1, to: 1 } },
       grid: 'auto',
     })
-    expect(measureText(score, 'p1', 1)).toBe('rq re rs Bn4s~ Bn4s F#4e. G4e. D5s')
+    expect(measureText(score, 'p1', 1)).toBe('zq ze zs Bn4s~ Bn4s F#4e. G4e. D5s')
     expect(result.summary).toMatch(/first 3 of the 4 notes got the rhythm; the notes after them were kept/)
     expect(result.summary).toMatch(/tempo quarter = 90/)
     expectValid(score)

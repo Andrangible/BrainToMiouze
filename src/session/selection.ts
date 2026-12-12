@@ -4,8 +4,10 @@
  */
 import { formatPitchInKey } from '../engine/model/pitch'
 import type { Event, Score, Staff } from '../engine/model/types'
+import { onsets } from '../engine/measure'
+import { beatText } from '../engine/ops/chordSymbols'
 import { describe, locate, type Location } from '../engine/query'
-import { measureEvents } from '../engine/voices'
+import { hasVoices, measureEvents, measureVoices } from '../engine/voices'
 
 /**
  * What the user selected in the app: notes and rests by id, or a measure range (1-based, inclusive)
@@ -38,13 +40,50 @@ function staffNames(staves: Staff[]): string {
   return `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
 }
 
-/** "n12 C3", "e5 rest": an element as the model reads it, in the key of its measure. */
+/** "n12 C3 (beat 1)", "e5 rest (beat 2, voice 2)": an element as the model reads it, in the key of its measure. */
 function elementText(score: Score, location: Location, id: string): string {
   const fifths = score.measures[location.measureIndex].key.fifths
-  const voice = location.voice > 0 ? ` (voice ${location.voice + 1})` : ''
-  if (location.event.kind === 'rest') return `${id} rest${voice}`
+  const where = ` (${[`beat ${elementBeat(score, location)}`, ...(location.voice > 0 ? [`voice ${location.voice + 1}`] : [])].join(', ')})`
+  if (location.event.kind === 'rest') return `${id} rest${where}`
   const heads = location.head ? [location.head] : location.event.heads
-  return `${id} ${heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')}${voice}`
+  return `${id} ${heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')}${where}`
+}
+
+/** "4.33": the beat where an element starts in its measure. */
+function elementBeat(score: Score, location: Location): string {
+  const events = measureVoices(location.staff.measures[location.measureIndex])[location.voice] ?? []
+  const offset = onsets(events)[events.indexOf(location.event)]
+  return offset ? beatText(score, location.measureIndex, offset) : '?'
+}
+
+const VALUE_NAMES: Record<Event['value'], string> = {
+  whole: 'whole',
+  half: 'half',
+  quarter: 'quarter',
+  eighth: 'eighth',
+  '16th': '16th',
+  '32nd': '32nd',
+}
+
+/**
+ * "n231 (p1 "Piano main droite", m. 2, beat 4, voice 2: Db4 quarter)": an element as the model reads
+ * it, with its beat and voice, so that a note of one voice and a rest of another at the same place
+ * show as such (12 Dec.: Haiku took the rest of a triplet for a note of the previous command).
+ */
+function elementDetail(score: Score, location: Location, id: string): string {
+  const { staff, measureIndex, event, voice } = location
+  const measure = staff.measures[measureIndex]
+  const beat = `, beat ${elementBeat(score, location)}`
+  const voiceText = hasVoices(measure) ? `, voice ${voice + 1}` : ''
+  const fifths = score.measures[measureIndex].key.fifths
+  const value = `${event.dots > 0 ? 'dotted ' : ''}${VALUE_NAMES[event.value]}`
+  const tuplet = event.tuplet ? `, in a ${event.tuplet.actual}:${event.tuplet.normal} tuplet` : ''
+  const heads = event.kind === 'note' ? (location.head ? [location.head] : event.heads) : []
+  const what =
+    event.kind === 'rest'
+      ? `${event.hidden ? 'hidden ' : ''}${value} rest`
+      : `${heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')} ${value}${location.head && event.heads.length > 1 ? ' (one head of a chord)' : ''}`
+  return `${id} (${staff.id} "${staff.name}", m. ${measureIndex + 1}${beat}${voiceText}: ${what}${tuplet})`
 }
 
 interface Located {
@@ -66,6 +105,36 @@ function span(score: Score, items: Located[]): { staves: Staff[]; from: number; 
   return { staves, from: Math.min(...measures), to: Math.max(...measures) }
 }
 
+/**
+ * " Selected together: Db4 n231 (voice 2) starts where the rest e35 of voice 1 is (m. 2, beat 4)…": a
+ * selected note of one voice at the beat of a selected rest of another. A melody note left in the voice
+ * of the chords by a take, under a rest of the melody's voice, is what André fixes this way (12 Dec.,
+ * m. 2: the D flat into the triplet that began with a rest).
+ */
+function restPlaces(score: Score, items: Located[]): string {
+  const pairs = items.flatMap((noteItem) => {
+    const { location } = noteItem
+    if (location.event.kind !== 'note') return []
+    const rest = items.find(
+      (other) =>
+        other.location.event.kind === 'rest' &&
+        other.location.staff === location.staff &&
+        other.location.measureIndex === location.measureIndex &&
+        other.location.voice !== location.voice &&
+        elementBeat(score, other.location) === elementBeat(score, location),
+    )
+    if (!rest) return []
+    const fifths = score.measures[location.measureIndex].key.fifths
+    const heads = location.head ? [location.head] : location.event.heads
+    const pitches = heads.map((head) => formatPitchInKey(head.pitch, fifths)).join('+')
+    return [
+      `${pitches} ${noteItem.id} (voice ${location.voice + 1}) starts where the rest ${rest.id} of voice ${rest.location.voice + 1} is (m. ${location.measureIndex + 1}, beat ${elementBeat(score, location)})`,
+    ]
+  })
+  if (pairs.length === 0) return ''
+  return `. Selected together: ${pairs.join('; ')}. Unless the command says otherwise, the likely reading of a command on these notes (simplify, one voice, fill the tuplet…) moves such a note into the rest's voice, in the rest's place (insert_notes at that beat): every note is kept.`
+}
+
 /** Text given to the model and kept in the history; undefined when the selection is gone. */
 export function describeSelection(score: Score, selection: UISelection | undefined): string | undefined {
   if (!selection) return undefined
@@ -73,8 +142,7 @@ export function describeSelection(score: Score, selection: UISelection | undefin
     const items = located(score, selection.ids)
     if (items.length === 0) return undefined
     if (items.length <= DETAILED_NOTES) {
-      const fifths = (item: Located) => score.measures[item.location.measureIndex].key.fifths
-      return `notes ${items.map((item) => `${item.id} (${describe(item.location, fifths(item))})`).join(', ')}`
+      return `notes ${items.map((item) => elementDetail(score, item.location, item.id)).join(', ')}${restPlaces(score, items)}`
     }
     // Many notes (a marker or a lasso): grouped by staff and measure, every id kept for the tools.
     const { staves, from, to } = span(score, items)
@@ -88,7 +156,7 @@ export function describeSelection(score: Score, selection: UISelection | undefin
       return `${staff.id} ${parts.join('; ')}`
     })
     const where = staves.map((staff) => `${staff.id} "${staff.name}"`).join(', ')
-    return `${items.length} notes or rests on ${staves.length > 1 ? 'staves' : 'staff'} ${where}, ${measuresText(from, to)} (${groups.join(' | ')})`
+    return `${items.length} notes or rests on ${staves.length > 1 ? 'staves' : 'staff'} ${where}, ${measuresText(from, to)} (${groups.join(' | ')})${restPlaces(score, items)}`
   }
   const staves = rangeStaves(score, selection)
   if (staves.length === 0 || selection.to > score.measures.length) return undefined

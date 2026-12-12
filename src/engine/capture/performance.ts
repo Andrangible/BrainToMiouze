@@ -1,6 +1,6 @@
 /**
- * Captures written as music, for tests and the scripted corpus: "G4q A4e B4e 3[C5e D5e E5e] rq <C4 E4>h"
- * becomes the notes a player would produce at a tempo, with optional timing jitter and articulation.
+ * Captures written as music, for tests and the scripted corpus: "G4q A4e B4e 3[C5e D5e E5e] zq <C4 E4>h"
+ * ("z" or "r" a rest, "x" a tap without pitch) becomes the notes a player would produce at a tempo, with optional timing jitter and articulation.
  */
 import { midiNumber, parsePitch } from '../model/pitch'
 import type { CaptureData, CaptureNote } from '../model/types'
@@ -43,13 +43,13 @@ export function performance(text: string, options: PerformanceOptions = {}): Cap
     }
     const closes = token.endsWith(']')
     if (closes) token = token.slice(0, -1)
-    const match = /^(r|x|<[^>]+>|[A-G][#b]?\d)([whqes])(\.?)$/.exec(token)
+    const match = /^(r|z|x|<[^>]+>|[A-G][#b]?\d)([whqes])(\.?)$/.exec(token)
     if (!match) throw new Error(`Bad performance token "${raw}"`)
     const [, body, letter, dot] = match
     let quarters = QUARTERS[letter] * (dot ? 1.5 : 1)
     if (triplet) quarters = (quarters * 2) / 3
     const length = quarters * beat
-    if (body !== 'r') {
+    if (body !== 'r' && body !== 'z') {
       const offset = jitter[index % jitter.length] / 1000
       index += 1
       const pitches =

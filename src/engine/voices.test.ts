@@ -34,7 +34,7 @@ import { measureOnsets, voiceEvents } from './voices'
 const text = (events: Event[] | undefined) =>
   events?.map((event) => {
     const value = `${event.value}${'.'.repeat(event.dots)}`
-    if (event.kind === 'rest') return event.fullMeasure ? 'R' : `r/${value}`
+    if (event.kind === 'rest') return event.fullMeasure ? 'Z' : `r/${value}`
     const tie = event.heads.some((head) => head.tieToNext) ? '~' : ''
     return `${event.heads.map((head) => formatPitch(head.pitch)).join('+')}${tie}/${value}`
   })
@@ -79,7 +79,7 @@ describe('several voices per staff', () => {
     const { score, right } = piano()
     const events: Event[] = [{ kind: 'rest', id: 'e900', value: 'whole', dots: 0 }]
     writeEvents(score, right, 1, frac(0), events, 1)
-    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'R'])
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'Z'])
     // The tie of measure 1 would lead nowhere: it is removed.
     expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4/half', undefined, undefined])
     expect(validateScore(score)).toEqual([])
@@ -91,7 +91,7 @@ describe('several voices per staff', () => {
     deleteSelection(score, { selection: { notes: ids(inner) } })
     expect(voice(right, 2)).toEqual(['r/quarter G4/quarter A4/half', undefined, undefined])
     deleteSelection(score, { selection: { staff: right.id, measures: { from: 1, to: 1 } } })
-    expect(voice(right, 1)[0]).toBe('R')
+    expect(voice(right, 1)[0]).toBe('Z')
     expect(right.measures[0].extraVoices).toBeUndefined()
     expect(validateScore(score)).toEqual([])
   })
@@ -122,7 +122,7 @@ describe('several voices per staff', () => {
   it('doubles each voice to the same voice of the target', () => {
     const { score, right, viola } = piano()
     double(score, { selection: { staff: right.id, measures: { from: 1, to: 2 } }, target: viola.id, octaves: -1 })
-    expect(voice(viola, 1)).toEqual(['E4/half D4/half', 'C4/whole', 'R'])
+    expect(voice(viola, 1)).toEqual(['E4/half D4/half', 'C4/whole', 'Z'])
     expect(voice(viola, 2)).toEqual(['r/quarter G3/quarter A3~/half', 'A3/half G3/half', undefined])
     expect(validateScore(score)).toEqual([])
   })
@@ -172,7 +172,7 @@ describe('several voices per staff', () => {
     expect(voice(right, 2)[0]).toBe('r/quarter G4/eighth G4/eighth A#4~/half')
     toggleTie(score, { selection: { notes: [inner()[1].id, inner()[2].id] } })
     expect(voice(right, 2)[0]).toBe('r/quarter G4~/eighth G4/eighth A#4~/half')
-    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'R'])
+    expect(voice(right, 1)).toEqual(['E5/half D5/half', 'C5/whole', 'Z'])
     expect(validateScore(score)).toEqual([])
   })
 
@@ -187,7 +187,7 @@ describe('several voices per staff', () => {
       mode: 'overwrite',
     })
     expect(voice(right, 2)[2]).toBe('G4/half r/half')
-    expect(voice(right, 1)[2]).toBe('R')
+    expect(voice(right, 1)[2]).toBe('Z')
     expect(validateScore(score)).toEqual([])
   })
 
@@ -218,7 +218,7 @@ describe('several voices per staff', () => {
     const again = fromMusicXml(new DOMParser().parseFromString(xml, 'application/xml') as unknown as XmlDocument)
     expect(again.warnings).toEqual([])
     expect(strip(toMusicXml(again.score))).toBe(strip(xml))
-    expect(scoreView(again.score)).toContain('m1: E5h D5h & rq !p!G4q A4h~ | m2: C5w & A4h G4h |')
+    expect(scoreView(again.score)).toContain('m1: E5h D5h & zq !p!G4q A4h~ | m2: C5w & A4h G4h |')
     if (spawnSync('xmllint', ['--version']).status !== 0) context.skip()
     const file = join(mkdtempSync(join(tmpdir(), 'btm-')), 'voices.musicxml')
     writeFileSync(file, xml)
@@ -233,7 +233,7 @@ describe('several voices per staff', () => {
     const melody = ids(voiceEvents(right.measures[1], 0))
     const result = changeVoice(score, { selection: { notes: melody }, voice: 3 })
     // Measure 2: voice 1 left with a whole-measure rest, the C5 in voice 3, voice 2 as it was.
-    expect(voice(right, 1)[1]).toBe('R')
+    expect(voice(right, 1)[1]).toBe('Z')
     expect(voice(right, 2)[1]).toBe('A4/half G4/half')
     expect(voice(right, 3)[1]).toBe('C5/whole')
     expect(result.moved).toEqual(melody)
@@ -312,13 +312,13 @@ describe('several voices per staff', () => {
     // Voice 3 on beat 2: the rest before the note places it, the rests after it are hidden, and so is
     // voice 2, created empty in between.
     writeEvents(score, viola, 0, frac(1, 4), [quarter('e901', 'C')], 2)
-    expect(scoreView(score)).toContain('m1: R & X & rq C4q xh')
+    expect(scoreView(score)).toContain('m1: Z & X & zq C4q xh')
     // A note after the hidden rests: the rest before it is shown again.
     writeEvents(score, viola, 0, frac(3, 4), [quarter('e902', 'E')], 2)
-    expect(scoreView(score)).toContain('m1: R & X & rq C4q rq E4q')
+    expect(scoreView(score)).toContain('m1: Z & X & zq C4q zq E4q')
     // Its last note deleted: the rests left after the first note are hidden.
     deleteSelection(score, { selection: { notes: ['ne902'] } })
-    expect(scoreView(score)).toContain('m1: R & X & rq C4q xq xq')
+    expect(scoreView(score)).toContain('m1: Z & X & zq C4q xq xq')
     expect(validateScore(score)).toEqual([])
 
     // A note moved to voice 3 by the menu: the rest after it there is hidden, the rest it leaves in
@@ -326,7 +326,7 @@ describe('several voices per staff', () => {
     const { score: other, right } = piano()
     const [e5] = voiceEvents(right.measures[0], 0)!
     changeVoice(other, { selection: { notes: ids([e5]) }, voice: 3 })
-    expect(scoreView(other)).toContain('m1: rh D5h & rq G4q A4h~ & E5h xh')
+    expect(scoreView(other)).toContain('m1: zh D5h & zq G4q A4h~ & E5h xh')
     expect(validateScore(other)).toEqual([])
   })
 
@@ -366,7 +366,7 @@ describe('several voices per staff', () => {
     expect(scoreView(score)).toContain('F#5e xe & C4h')
     // …and shows it once G5 is gone.
     deleteSelection(score, { selection: { notes: ids([g5]) } })
-    expect(scoreView(score)).toContain('m1: B4h A4q F#5e re & C4h E4q~ E4e xe')
+    expect(scoreView(score)).toContain('m1: B4h A4q F#5e ze & C4h E4q~ E4e xe')
     expect(validateScore(score)).toEqual([])
   })
 
