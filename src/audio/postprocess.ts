@@ -79,6 +79,26 @@ const median = (values: number[]) => {
 }
 
 /**
+ * The model's onset activation of a note it surely heard struck: an attack, even where spectral flux hears
+ * none among the strings ringing under the pedal (André's FP-7 take of 13 Dec. 2026, checked against
+ * the MIDI of the same performance: 19 played notes from 0.75 up were lost as noise).
+ */
+const STRUCK = 0.75
+/** Below C3 (MIDI), bass strings: they ring longer, and the model's onset head peaks lower on them. */
+const BASS = 48
+/**
+ * Below this onset activation, the model found the note by its sustain alone: a string ringing under the
+ * pedal, or a resonance, counted as played only because it starts with a chord or after a note (13 Dec.:
+ * of the notes kept below 0.35 without a spectral-flux onset of their own, 29 rang and 2 were played,
+ * both bass notes). A note with a spectral-flux onset of its own stays.
+ */
+const SUSTAIN_ONSET = 0.35
+/** A struck bass note can start lower (0.23 on two B♭1s of 13 Dec., under the pedal). */
+const BASS_SUSTAIN_ONSET = 0.2
+const sustainOnly = (note: PitchNote) =>
+  note.onset !== undefined && note.onset < (note.midi < BASS ? BASS_SUSTAIN_ONSET : SUSTAIN_ONSET)
+
+/**
  * Removes noise heard as notes. A played note has an attack (a spectral-flux onset or a rise of the
  * level), or continues a played note legato, or sounds with a played note in a chord. Without one, a
  * weak note or a note far below the music is noise: room noise, mains hum, resonance after the last
@@ -91,7 +111,8 @@ function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: 
   const onset = (note: PitchNote) => options.onsets.some((o) => Math.abs(o.time - note.start) <= ONSET_TOLERANCE)
   const rise = (note: PitchNote) =>
     !!level && level(note.start, note.start + 0.15) - level(Math.max(0, note.start - 0.15), note.start) >= RISE_DB
-  const attacked = new Set(audible.filter((note) => onset(note) || rise(note)))
+  const struck = (note: PitchNote) => (note.onset ?? 0) >= STRUCK
+  const attacked = new Set(audible.filter((note) => onset(note) || rise(note) || struck(note)))
   // The level of the music: played notes the model is sure of.
   const sure = audible.filter((note) => attacked.has(note) && note.amplitude >= WEAK)
   const music = level ? median((sure.length ? sure : audible).map((note) => noteLevel(level, note))) : -Infinity
@@ -108,7 +129,7 @@ function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: 
       kept.some((other) => Math.abs(other.start - note.start) <= 0.06 && attacked.has(other)) ||
       kept.some((other) => other.start < note.start && Math.abs(note.start - end(other)) <= LEGATO_GAP)
     const noise = played
-      ? note.amplitude < WEAK && quiet(note, FAR_BELOW_MUSIC_DB)
+      ? (note.amplitude < WEAK && quiet(note, FAR_BELOW_MUSIC_DB)) || (sustainOnly(note) && !onset(note))
       : note.amplitude < WEAK || quiet(note, BELOW_MUSIC_DB)
     if (!noise) kept.push(note)
   }
@@ -124,6 +145,19 @@ function withoutNoise(notes: PitchNote[], options: PostprocessOptions): { kept: 
 const MODEL_ONSET = 0.6
 
 /**
+ * A note of the same pitch as a note still sounding is struck again only if the model's onset activation
+ * reaches this: under the pedal, the string keeps ringing, and spectral flux hears the other notes
+ * struck meanwhile (13 Dec. 2026: of the repeats found while the previous note sounded, from C3 up, the
+ * played ones were from 0.75 up but for 3, the ringing ones mostly between 0.5 and 0.7).
+ */
+const RESTRUCK = 0.7
+/**
+ * Below C3, where a string rings long and loud under the next attacks, the model's onset head peaks lower
+ * on a bass note struck again (0.5 to 0.7 on 13 Dec.: C2, F2, A2, all played; no ringing bass above 0.5).
+ */
+const BASS_RESTRUCK = 0.5
+
+/**
  * Joins a held note split in pieces (a sung note that wavers), unless the next piece was attacked:
  * an onset heard by spectral flux, or by the model on that very pitch.
  */
@@ -134,8 +168,16 @@ function joinFragments(notes: PitchNote[], onsets: Pick<DetectedOnset, 'time'>[]
     const previous = joined.at(-1)
     const attacked =
       (note.onset ?? 0) >= MODEL_ONSET || onsets.some((onset) => Math.abs(onset.time - note.start) <= 0.05)
-    if (previous && previous.midi === note.midi && note.start - end(previous) <= 0.08 && !attacked) {
-      previous.duration = end(note) - previous.start
+    // Still sounding: a new attack must be the model's own, on this pitch (see RESTRUCK).
+    const sounding =
+      previous?.midi === note.midi && note.start - end(previous) <= 0.1 && note.start - previous.start > 0.08
+    const restruck = note.onset === undefined || note.onset >= (note.midi < BASS ? BASS_RESTRUCK : RESTRUCK)
+    if (
+      previous &&
+      previous.midi === note.midi &&
+      ((note.start - end(previous) <= 0.08 && !attacked) || (sounding && !restruck))
+    ) {
+      previous.duration = Math.max(end(previous), end(note)) - previous.start
       previous.amplitude = Math.max(previous.amplitude, note.amplitude)
       previous.bends = [...(previous.bends ?? []), ...(note.bends ?? [])]
       continue

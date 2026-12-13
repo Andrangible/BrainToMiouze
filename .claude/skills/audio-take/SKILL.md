@@ -27,6 +27,18 @@ Each note Basic Pitch heard comes with its amplitude and its onset activation (t
 
 It prints the noise floor, every note Basic Pitch heard (with amplitude), the capture kept (pitch, start, duration, confidence, other reading) with the number of sounds dropped as noise, and the notes not kept as such.
 
+Other formats than WAV (the MP3 or M4A of a phone) are decoded by `ffmpeg`. `--fixture <file.json>` writes what the cleaning reads (Basic Pitch's notes with amplitude and onset activation, spectral-flux onsets, 10 ms levels, noise floor; `src/audio/takeFixture.ts`): no sound in it, a few dozen kilobytes, so a take can become a Vitest regression test of `postprocess.ts` (`src/audio/takeFixture.test.ts`).
+
+## 2b. A take with its MIDI reference
+
+When André played a MIDI keyboard and recorded the microphone at the same time (the debug setting « Enregistrer aussi le micro pendant une prise MIDI », or a phone next to the piano), the MIDI says exactly what was played. Compare the two:
+
+```bash
+npx tsx scripts/compare-take.ts <take.wav|mp3|fixture.json> --ref <take.mid|projet.btm|capture.json> --outputs <scratchpad>/outputs.json --list
+```
+
+It finds the offset between the recordings, and prints recall and precision of Basic Pitch's notes and of the cleaned capture, with the errors sorted by kind: missed (`wrong octave`, `semitone`, `not heard`, `not heard (bass)`), extra (`harmonic`, `octave below`, `repeat`: a note still ringing heard again, `neighbour`, `other`). Tune the cleaning on the counts, not on single notes. Reference on 13 Dec. 2026 (`src/audio/fixtures/fp7-two-parts-audio.json`): Basic Pitch 89 % / 62 %, capture 85 % / 87 % (84 % / 76 % before tuning).
+
 ## 3. Diagnose
 
 Compare with what was played, note by note:
@@ -35,7 +47,8 @@ Compare with what was played, note by note:
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Notes in the silence at the end, low notes nobody played          | Noise filter of `postprocess.ts` (`withoutNoise`: attack required, amplitude < 0.5 or > 18 dB under the music without attack, > 24 dB with one; silence vs the noise floor) and `HIGH_PASS_HZ` |
 | A played note missing                                             | Was it in Basic Pitch's list? If yes, it was dropped: which rule? If no, below 0.13 s (Basic Pitch limit) or masked: nothing to tune in the cleaning                                           |
-| Repeated note merged, or held note split                          | `joinFragments` (`MODEL_ONSET`) and the onsets (`onsets.ts`: threshold, vibrato filter)                                                                                                        |
+| Repeated note merged, or held note split                          | `joinFragments` (`MODEL_ONSET`, `RESTRUCK` for a note still ringing) and the onsets (`onsets.ts`: threshold, vibrato filter)                                                                   |
+| Notes ringing under the pedal written as played                   | `withoutNoise` (`SUSTAIN_ONSET`: found by the sustain alone; `STRUCK`: an attack heard by the model only)                                                                                      |
 | Octave or neighbour note wrong                                    | Harmonics (`HARMONICS`), confidence and `alt` from the middle of the note                                                                                                                      |
 | Chords lost on a melody instrument or a melody turned into chords | `isMonophonic` / `monophonic` (try `--mono`)                                                                                                                                                   |
 | Taps: too many or too few                                         | `onsets.ts` (peak picking, minimum gap); `--kind rhythm`                                                                                                                                       |
