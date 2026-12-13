@@ -8,7 +8,17 @@ import { EngineError } from '../ops/errors'
 import { trackMeasures } from './beats'
 import type { Onset } from './chords'
 import { estimateTimeOf, type TimeEstimate } from './time'
-import { level, QUARTER, type Timeline } from './meter'
+import {
+  EIGHTH,
+  EIGHTH_TRIPLET,
+  level,
+  QUARTER,
+  SIXTEENTH,
+  SIXTEENTH_TRIPLET,
+  THIRTY_SECOND,
+  TICKS,
+  type Timeline,
+} from './meter'
 
 export const GRIDS = [...RHYTHMS, 'auto'] as const
 export type Grid = Rhythm | 'auto'
@@ -20,14 +30,15 @@ type GridSpec =
   | { kind: 'auto' }
 
 const SPECS: Record<Grid, GridSpec> = {
-  whole: { kind: 'binary', step: 48 },
-  half: { kind: 'binary', step: 24 },
-  quarter: { kind: 'binary', step: 12 },
-  eighth: { kind: 'binary', step: 6 },
-  sixteenth: { kind: 'binary', step: 3 },
-  quarter_triplet: { kind: 'ternary', window: 24, unit: 8 },
-  eighth_triplet: { kind: 'ternary', window: 12, unit: 4 },
-  sixteenth_triplet: { kind: 'ternary', window: 6, unit: 2 },
+  whole: { kind: 'binary', step: TICKS },
+  half: { kind: 'binary', step: TICKS / 2 },
+  quarter: { kind: 'binary', step: QUARTER },
+  eighth: { kind: 'binary', step: EIGHTH },
+  sixteenth: { kind: 'binary', step: SIXTEENTH },
+  thirty_second: { kind: 'binary', step: THIRTY_SECOND },
+  quarter_triplet: { kind: 'ternary', window: TICKS / 2, unit: 2 * EIGHTH_TRIPLET },
+  eighth_triplet: { kind: 'ternary', window: QUARTER, unit: EIGHTH_TRIPLET },
+  sixteenth_triplet: { kind: 'ternary', window: EIGHTH, unit: SIXTEENTH_TRIPLET },
   auto: { kind: 'auto' },
 }
 
@@ -116,7 +127,7 @@ export class GridPlan {
   /** Smallest distance between two grid points, in ticks. */
   get minStep(): number {
     const spec = this.spec
-    return spec.kind === 'binary' ? spec.step : spec.kind === 'ternary' ? spec.unit : 3
+    return spec.kind === 'binary' ? spec.step : spec.kind === 'ternary' ? spec.unit : SIXTEENTH
   }
 
   /** Grid points of a window in a mode (start included, end included). */
@@ -134,7 +145,7 @@ export class GridPlan {
         (point) => point >= window.start - spec.step && point <= window.start + window.length + spec.step,
       )
     }
-    const step = mode === 'ternary' ? window.unit : 3
+    const step = mode === 'ternary' ? window.unit : SIXTEENTH
     const points: number[] = []
     for (let local = 0; local <= window.length; local += step) points.push(window.start + local)
     return points
@@ -143,7 +154,7 @@ export class GridPlan {
   /** Points where a note end may fall in a window: the grid, at most a half beat apart in auto mode. */
   endPoints(window: GridWindow, ternary: boolean): number[] {
     if (this.spec.kind !== 'auto' || ternary) return this.points(window, ternary ? 'ternary' : 'binary')
-    const step = window.length >= QUARTER ? 6 : 3
+    const step = window.length >= QUARTER ? EIGHTH : SIXTEENTH
     const points: number[] = []
     for (let local = 0; local <= window.length; local += step) points.push(window.start + local)
     return points
@@ -224,7 +235,7 @@ function snapAll(times: number[], phase: number, secondsPerTick: number, context
         if (fixed(i)) return anchor
         const tick = nearest(points, xs[i])
         total += placementCost(plan, tick, xs[i], secondsPerTick)
-        if (tick > window.start && tick < window.start + window.length && (tick - window.start) % 3 !== 0)
+        if (tick > window.start && tick < window.start + window.length && (tick - window.start) % SIXTEENTH !== 0)
           internal = true
         return tick
       })

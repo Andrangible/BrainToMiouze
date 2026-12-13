@@ -7,7 +7,7 @@ import { formatPitchInKey, parsePitch } from '../model/pitch'
 import { restValuesToFill } from '../measure'
 import type { NoteValue } from '../model/types'
 import type { NoteInput } from '../ops/insertNotes'
-import { fromTicks, QUARTER, type Timeline } from './meter'
+import { EIGHTH, fromTicks, QUARTER, SIXTEENTH, THIRTY_SECOND, TICKS, type Timeline } from './meter'
 import type { TupletWindow } from './quantize'
 
 export interface Span {
@@ -20,17 +20,37 @@ export interface Span {
 }
 
 /** Written values by length in ticks (at most one dot). */
-const VALUES = new Map<number, { duration: NoteValue; dots: number }>([
-  [72, { duration: 'whole', dots: 1 }],
-  [48, { duration: 'whole', dots: 0 }],
-  [36, { duration: 'half', dots: 1 }],
-  [24, { duration: 'half', dots: 0 }],
-  [18, { duration: 'quarter', dots: 1 }],
-  [12, { duration: 'quarter', dots: 0 }],
-  [9, { duration: 'eighth', dots: 1 }],
-  [6, { duration: 'eighth', dots: 0 }],
-  [3, { duration: '16th', dots: 0 }],
-])
+const UNDOTTED: [number, NoteValue][] = [
+  [TICKS, 'whole'],
+  [TICKS / 2, 'half'],
+  [QUARTER, 'quarter'],
+  [EIGHTH, 'eighth'],
+  [SIXTEENTH, '16th'],
+  [THIRTY_SECOND, '32nd'],
+]
+const VALUES = new Map<number, { duration: NoteValue; dots: number }>(
+  UNDOTTED.flatMap(([ticks, duration]): [number, { duration: NoteValue; dots: number }][] => [
+    ...(ticks > THIRTY_SECOND
+      ? [[(ticks * 3) / 2, { duration, dots: 1 }] as [number, { duration: NoteValue; dots: number }]]
+      : []),
+    [ticks, { duration, dots: 0 }],
+  ]),
+)
+
+/**
+ * A length that is not one value (with 32nd notes: a sixteenth and a 32nd), cut at the boundary of the
+ * longest of eighths, sixteenths and 32nds that falls inside it. `local`: position in the beat.
+ */
+function splitValues(local: number, length: number): number[] {
+  if (VALUES.has(length)) return [length]
+  for (const unit of [EIGHTH, SIXTEENTH, THIRTY_SECOND]) {
+    const cut = Math.floor(local / unit) * unit + unit
+    if (cut > local && cut < local + length) {
+      return [...splitValues(local, cut - local), ...splitValues(cut, local + length - cut)]
+    }
+  }
+  throw new Error(`Internal: no note value for ${length} ticks`)
+}
 
 interface Piece {
   start: number
@@ -53,11 +73,18 @@ function value(length: number): { duration: NoteValue; dots: number } {
 
 /** Splits a piece inside a compound beat (6/8) into readable values, at eighth boundaries. */
 function compoundValues(local: number, length: number): number[] {
-  if ((length === 18 && local === 0) || (length === 12 && local % 6 === 0) || (length === 9 && local === 0))
+  const beat = 3 * EIGHTH
+  if (
+    (length === beat && local === 0) ||
+    (length === 2 * EIGHTH && local % EIGHTH === 0) ||
+    (length === 3 * SIXTEENTH && local === 0)
+  )
     return [length]
-  if (length === 6 || length === 3) return [length]
-  const cut = local % 6 !== 0 ? local + (6 - (local % 6)) : local + length - ((local + length) % 6 || 6)
-  return [...compoundValues(local, cut - local), ...compoundValues(cut % 18, local + length - cut)]
+  if (length === EIGHTH || length === SIXTEENTH) return [length]
+  if ((local % EIGHTH) + length <= EIGHTH) return splitValues(local % EIGHTH, length)
+  const cut =
+    local % EIGHTH !== 0 ? local + (EIGHTH - (local % EIGHTH)) : local + length - ((local + length) % EIGHTH || EIGHTH)
+  return [...compoundValues(local, cut - local), ...compoundValues(cut % beat, local + length - cut)]
 }
 
 /**
@@ -72,11 +99,17 @@ function spellBinary(pieces: Piece[], measureStart: number, timeline: Timeline, 
   const fourFour = meter.time.beats === 4 && meter.time.beatType === 4
   const simpleQuarter = !meter.compound && window === QUARTER
   // A dotted quarter on a beat (not hiding the middle of 4/4), and the e q e syncopation.
-  if (simpleQuarter && first % window === 0 && last - first === 18 && !(fourFour && first === 12)) {
-    return [value(18)]
+  const dottedQuarter = (3 * QUARTER) / 2
+  if (simpleQuarter && first % window === 0 && last - first === dottedQuarter && !(fourFour && first === QUARTER)) {
+    return [value(dottedQuarter)]
   }
-  if (simpleQuarter && last - first === 12 && first % window === 6 && !(fourFour && first + 6 === 24)) {
-    return [value(12)]
+  if (
+    simpleQuarter &&
+    last - first === QUARTER &&
+    first % window === EIGHTH &&
+    !(fourFour && first + EIGHTH === 2 * QUARTER)
+  ) {
+    return [value(QUARTER)]
   }
   const written: Written[] = []
   let i = 0
@@ -96,7 +129,7 @@ function spellBinary(pieces: Piece[], measureStart: number, timeline: Timeline, 
       i = j + 1
       continue
     }
-    const parts = meter.compound ? compoundValues(local % window, length) : [length]
+    const parts = meter.compound ? compoundValues(local % window, length) : splitValues(local % window, length)
     for (const part of parts) written.push(value(part))
     i += 1
   }
@@ -241,7 +274,14 @@ const LETTERS: Record<NoteValue, string> = {
   '16th': 's',
   '32nd': 't',
 }
-const WRITTEN: Record<NoteValue, number> = { whole: 48, half: 24, quarter: 12, eighth: 6, '16th': 3, '32nd': 1.5 }
+const WRITTEN: Record<NoteValue, number> = {
+  whole: TICKS,
+  half: TICKS / 2,
+  quarter: QUARTER,
+  eighth: EIGHTH,
+  '16th': SIXTEENTH,
+  '32nd': THIRTY_SECOND,
+}
 
 /**
  * Note inputs as text, in the notation of the score view ("C4q. D4e | 3[E4e F4q]"), with barlines

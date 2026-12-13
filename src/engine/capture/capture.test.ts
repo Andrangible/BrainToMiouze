@@ -3,7 +3,7 @@ import { createScore } from '../build'
 import { addCapture } from '../ops/captures'
 import type { Score } from '../model/types'
 import { groupOnsets } from './chords'
-import { Timeline } from './meter'
+import { QUARTER, Timeline } from './meter'
 import { performance, type PerformanceOptions } from './performance'
 import { type Grid, GridPlan, quantizeOnsets } from './quantize'
 import { type Keep, renderCapture } from './render'
@@ -154,13 +154,13 @@ describe('tempo estimation', () => {
   it('finds triplets in one beat', () => {
     const result = estimate('C4q 3[D4e E4e F4e] G4q A4q', { qpm: 90, jitter: JITTER })
     expect(Math.abs(result.qpm - 90)).toBeLessThan(2.5)
-    expect([...result.ternary]).toEqual([12])
-    expect(result.ticks).toEqual([0, 12, 16, 20, 24, 36])
+    expect([...result.ternary]).toEqual([QUARTER])
+    expect(result.ticks).toEqual([0, 12, 16, 20, 24, 36].map((tick) => (tick * QUARTER) / 12))
   })
 
   it('handles one or two onsets', () => {
     expect(estimate('C4q').qpm).toBe(90)
-    expect(estimate('C4q D4q', { qpm: 100 }).ticks).toEqual([0, 12])
+    expect(estimate('C4q D4q', { qpm: 100 }).ticks).toEqual([0, QUARTER])
   })
 })
 
@@ -201,7 +201,7 @@ describe('renderCapture', () => {
     expect(result.text).toBe('C4q D4q E4q')
     const late = render('zq C4q D4q E4q', { click: true })
     expect(late.text).toBe('C4q D4q E4q')
-    expect(late.rendered.regionStart).toBe(12)
+    expect(late.rendered.regionStart).toBe(QUARTER)
     expect(late.rendered.tempo).toBe('click')
   })
 

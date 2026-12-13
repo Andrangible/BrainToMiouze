@@ -12,7 +12,7 @@
  * The result maps played time onto the ticks of the score.
  */
 import type { Onset } from './chords'
-import { QUARTER } from './meter'
+import { EIGHTH, QUARTER, SIXTEENTH } from './meter'
 
 /** Frame of the onset strength curve, in seconds; coarser for long takes (memory and time of pass 1). */
 const FRAME = 0.01
@@ -403,14 +403,16 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
   // The pulse in ticks: the one whose quarter note is closest to the tempo wanted. A half note (in 4/4) or a
   // dotted quarter (in a compound meter) only when that tempo is asked for.
   const target = options.qpm ?? PREFERRED_QPM
-  const candidates = options.qpm === undefined ? [12, 6, 3] : [24, 18, 12, 6, 3]
+  const dottedQuarter = 3 * EIGHTH
+  const candidates =
+    options.qpm === undefined ? [QUARTER, EIGHTH, SIXTEENTH] : [2 * QUARTER, dottedQuarter, QUARTER, EIGHTH, SIXTEENTH]
   const fits = options.free
     ? candidates.filter((ticks) => ticks <= options.beat && options.beat % ticks === 0)
     : candidates.filter(
         (ticks) =>
           options.measure % ticks === 0 &&
-          (ticks !== 18 || options.beat === 18) &&
-          (ticks !== 24 || options.beat !== 18),
+          (ticks !== dottedQuarter || options.beat === dottedQuarter) &&
+          (ticks !== 2 * QUARTER || options.beat !== dottedQuarter),
       )
   if (fits.length === 0 || (!options.free && options.measure % options.beat !== 0)) return undefined
   const qpmAt = (ticks: number) => (60 * ticks) / (QUARTER * median)

@@ -11,7 +11,7 @@ import type { NoteInput } from '../ops/insertNotes'
 import { groupOnsets, type Onset, type Voice } from './chords'
 import { estimateTime, estimateTimeOf } from './time'
 import { spellingKey } from './key'
-import type { Timeline } from './meter'
+import { SIXTEENTH, SIXTEENTH_TRIPLET, type Timeline } from './meter'
 import { type Grid, GridPlan, type PlacedOnsets, placeOnsets, type TimedOnset, type TupletWindow } from './quantize'
 import { type Span, spell } from './spell'
 
@@ -174,7 +174,7 @@ function handNotes(
 }
 
 /** A note held at least this long (ticks: a sixteenth) past the next attack of its hand is held under or over it. */
-const SUSTAIN_TICKS = 3
+const SUSTAIN_TICKS = SIXTEENTH
 
 /**
  * The notes of a hand that make a second voice: held by the finger (not the pedal) past the next attack
@@ -314,7 +314,7 @@ export function captureSection(capture: Capture, from?: number, to?: number) {
 }
 
 /** A note still held less than this after another's attack is being released (legato), in ticks. */
-const OUTER_RELEASE = 2
+const OUTER_RELEASE = SIXTEENTH_TRIPLET
 
 /** The ornament of a single-note onset, with the trill's upper note when it is not the key's. */
 function writtenOrnament(onset: Onset, pitches: string[], key: KeySignature, octave: number): Span['ornament'] {

@@ -8,6 +8,7 @@ import { addCapture, soundingNotes } from '../ops/captures'
 import { insertCapture } from '../ops/insertCapture'
 import { setKeyTime } from '../ops/setKeyTime'
 import { validateScore } from '../validate'
+import { QUARTER } from './meter'
 import { groupOnsets } from './chords'
 import { performance } from './performance'
 import { trackMeasures } from './beats'
@@ -155,7 +156,13 @@ describe('time of a written capture', () => {
     // on the downbeat: the left hand's dotted rhythms and arpeggios once made seven pulses to a measure.
     const truth = [7.38, 11.9, 15.8, 19.67, 23.5, 27.3, 31.25, 36.14]
     const onsets = groupOnsets(soundingNotes({ id: 'c1', ...data }))
-    const track = trackMeasures(onsets, { start: onsets[0].time, toBarline: 36, measure: 36, beat: 12, qpm: slow.qpm })!
+    const track = trackMeasures(onsets, {
+      start: onsets[0].time,
+      toBarline: 3 * QUARTER,
+      measure: 3 * QUARTER,
+      beat: QUARTER,
+      qpm: slow.qpm,
+    })!
     expect(track.downbeats).toHaveLength(truth.length)
     track.downbeats.forEach((time, i) => expect(Math.abs(time - truth[i])).toBeLessThan(0.1))
 

@@ -4,7 +4,7 @@
  * selection are used in turn.
  */
 import { groupOnsets } from '../capture/chords'
-import { fromTicks, Timeline, toTicks } from '../capture/meter'
+import { fromTicks, QUARTER, Timeline, toTicks } from '../capture/meter'
 import { type Grid, GridPlan, placeOnsets, type TupletWindow } from '../capture/quantize'
 import { onsetLabel } from '../capture/render'
 import { type Span, spell } from '../capture/spell'
@@ -272,7 +272,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
     changedIds: changedIdsOf(written),
     warnings,
     summary:
-      `Applied the rhythm of ${capture.id} (${placed.notes.length} attack(s), repeated every ${cycle / 12} quarter(s)) ` +
+      `Applied the rhythm of ${capture.id} (${placed.notes.length} attack(s), repeated every ${cycle / QUARTER} quarter(s)) ` +
       `to ${staff.id} "${staff.name}"${voiceText(voice)}, measures ${from + 1}–${to + 1}; ${use}; ` +
       renderedText(
         { qpm: placed.qpm, tempo: placed.tempo, tripletBeats: placed.ternary.size, range: placed.range },

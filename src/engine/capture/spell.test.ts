@@ -4,7 +4,7 @@ import type { TimeSignature } from '../model/types'
 import { buildEvents } from '../ops/insertNotes'
 import { writeEvents } from '../ops/timeline'
 import { validateScore } from '../validate'
-import { fromTicks, Timeline } from './meter'
+import { EIGHTH_TRIPLET, fromTicks, QUARTER, SIXTEENTH, THIRTY_SECOND, Timeline, TICKS } from './meter'
 import type { TupletWindow } from './quantize'
 import { inputsText, type Span, spell } from './spell'
 
@@ -13,19 +13,23 @@ function timeline(beats: number, beatType: number): Timeline {
   return new Timeline(createScore({ title: 't', key: { fifths: 0, mode: 'major' }, time, measureCount: 1 }))
 }
 
-/** "C[0,18) D[18,24) r[24,48)" → spans. */
+/** The examples are written in 48ths of a whole note (a sixteenth is 3), and a "t" suffix counts 32nds. */
+const S = TICKS / 48
+
+/** "C[0,18) D[18,24) r[24,48)" → spans, in 48ths ("C[0,3t)": 3 32nds). */
 function spans(text: string): Span[] {
+  const tick = (value: string) => (value.endsWith('t') ? Number(value.slice(0, -1)) * THIRTY_SECOND : Number(value) * S)
   return text.split(' ').map((part) => {
-    const match = /^([A-G][#b]?\d|r)\[(\d+),(\d+)\)$/.exec(part)!
+    const match = /^([A-G][#b]?\d|r)\[(\d+t?),(\d+t?)\)$/.exec(part)!
     const [, name, start, end] = match
-    return { start: Number(start), end: Number(end), ...(name === 'r' ? {} : { pitches: [name] }) }
+    return { start: tick(start), end: tick(end), ...(name === 'r' ? {} : { pitches: [name] }) }
   })
 }
 
 function spelled(text: string, time: [number, number] = [4, 4], windows: number[] = [], unit = 4, length = 12): string {
   const line = timeline(...time)
   const list = spans(text)
-  const tuplets = windows.map((start) => ({ start, length, unit }))
+  const tuplets = windows.map((start) => ({ start: start * S, length: length * S, unit: unit * S }))
   return inputsText(spell(list, line, tuplets), line, list[0].start)
 }
 
@@ -46,6 +50,11 @@ describe('spell, 4/4', () => {
     ['C4[0,12) r[12,24) D4[24,36) r[36,48)', 'C4q zq D4q zq'],
     ['r[0,3) C4[3,12)', 'zs C4e.'],
     ['C4[6,24)', 'C4e~ C4q'],
+    // 32nd notes (a "t" counts 32nds).
+    ['D4[0t,1t) C4[1t,2t) E4[2t,4t) F4[4t,8t)', 'D4t C4t E4s F4e'],
+    ['D4[0t,1t) C4[1t,4t)', 'D4t C4s.'],
+    ['C4[0t,5t) D4[5t,8t)', 'C4e~ C4t D4s.'],
+    ['C4[0t,3t) D4[3t,8t)', 'C4s. D4t~ D4e'],
   ])('%s → %s', (input, expected) => expect(spelled(input)).toBe(expected))
 })
 
@@ -122,9 +131,10 @@ describe('spell, random spans', () => {
       const cuts = new Set<number>([0, total])
       const tuplets: TupletWindow[] = []
       for (let start = 0; start < total; start += meter.window) {
-        const ternary = !meter.compound && meter.window === 12 && rand() < 0.3
-        if (ternary) tuplets.push({ start, length: 12, unit: 4 })
-        const step = ternary ? 4 : 3
+        const ternary = !meter.compound && meter.window === QUARTER && rand() < 0.3
+        if (ternary) tuplets.push({ start, length: QUARTER, unit: EIGHTH_TRIPLET })
+        // Sixteenths, and 32nds in some windows.
+        const step = ternary ? EIGHTH_TRIPLET : rand() < 0.2 ? THIRTY_SECOND : SIXTEENTH
         for (let tick = start; tick < start + meter.window; tick += step) if (rand() < 0.45) cuts.add(tick)
       }
       const points = [...cuts].sort((a, b) => a - b)

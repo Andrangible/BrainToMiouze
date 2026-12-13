@@ -1,6 +1,6 @@
 /**
- * Integer time for quantization: 48 ticks per whole note, so that sixteenths (3), eighth-note
- * triplets (4) and sixteenth-note triplets (2) are whole numbers. Converted to exact fractions at the
+ * Integer time for quantization: 96 ticks per whole note, so that 32nd notes (3), eighth-note
+ * triplets (8) and sixteenth-note triplets (4) are whole numbers. Converted to exact fractions at the
  * edges only.
  */
 import { beatLength, measureLength } from '../model/duration'
@@ -8,9 +8,16 @@ import { type Fraction, frac } from '../model/fraction'
 import type { KeySignature, MeasureInfo, Score, TimeSignature } from '../model/types'
 import { EngineError } from '../ops/errors'
 
-export const TICKS = 48
+export const TICKS = 96
 /** Ticks in a quarter note: tempos are in quarter notes per minute. */
-export const QUARTER = 12
+export const QUARTER = TICKS / 4
+export const EIGHTH = TICKS / 8
+export const SIXTEENTH = TICKS / 16
+export const THIRTY_SECOND = TICKS / 32
+/** A note of an eighth-note triplet: a third of a quarter. */
+export const EIGHTH_TRIPLET = QUARTER / 3
+/** A note of a sixteenth-note triplet: a third of an eighth. */
+export const SIXTEENTH_TRIPLET = EIGHTH / 3
 
 export function toTicks(value: Fraction): number | undefined {
   const ticks = (value.n * TICKS) / value.d
@@ -102,13 +109,14 @@ export class Timeline {
 
 /**
  * Metric weight of a position, used to prefer simple readings: 0 on a beat, then eighth, eighth-note
- * triplet, and sixteenth or sixteenth-note triplet positions.
+ * triplet, sixteenth or sixteenth-note triplet, and 32nd positions.
  */
 export function level(local: number, meter: Meter): number {
   if (local % meter.window === 0) return 0
-  if (local % 6 === 0) return 0.5
-  if (local % 4 === 0) return 0.8
-  if (local % 3 === 0) return 2
-  if (local % 2 === 0) return 2
-  return 3
+  if (local % EIGHTH === 0) return 0.5
+  if (local % EIGHTH_TRIPLET === 0) return 0.8
+  if (local % SIXTEENTH === 0) return 2
+  if (local % SIXTEENTH_TRIPLET === 0) return 2
+  if (local % THIRTY_SECOND === 0) return 3
+  return 4
 }
