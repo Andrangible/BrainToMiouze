@@ -9,6 +9,10 @@ const score = buildTestScore()
 const headIds = score.staves.flatMap((staff) =>
   staff.measures.flatMap((m) => measureEvents(m).flatMap((e) => (e.kind === 'note' ? e.heads.map((h) => h.id) : []))),
 )
+/** Grace notes are notes in the SVG too, with ids of Verovio's own. */
+const graceCount = score.staves.flatMap((staff) =>
+  staff.measures.flatMap((m) => measureEvents(m).flatMap((e) => (e.kind === 'note' ? (e.graces ?? []) : []))),
+).length
 
 async function startWithTestScore(page: Page): Promise<void> {
   await page.goto('/')
@@ -18,7 +22,9 @@ async function startWithTestScore(page: Page): Promise<void> {
 
 test('renders the test score with Verovio', async ({ page }) => {
   await startWithTestScore(page)
-  await expect(page.getByTestId('score').locator('g.note')).toHaveCount(headIds.length, { timeout: 30_000 })
+  await expect(page.getByTestId('score').locator('g.note')).toHaveCount(headIds.length + graceCount, {
+    timeout: 30_000,
+  })
   await expect(page.getByText('Violoncelles').first()).toBeVisible()
 })
 

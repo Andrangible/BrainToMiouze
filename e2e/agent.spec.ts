@@ -76,16 +76,20 @@ test('runs the whole corpus in the app: selection, undo and a question', async (
   await expect(items(page).nth(11)).toContainText('Sélection : staff')
   await expect(items(page).nth(12)).not.toContainText('Sélection')
 
-  // Undo the last change with the toolbar, then redo it.
+  // Undo the last two changes with the toolbar, then redo them.
   const before = await notes(page).count()
-  await page.getByRole('button', { name: 'Annuler', exact: true }).click()
-  await expect(
-    items(page)
-      .nth(CORPUS.length - 1)
-      .locator('.badge'),
-  ).toHaveText('annulée')
-  // The last command erases the lower voice of the right hand: undoing it brings its notes back.
+  for (const back of [1, 2]) {
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(
+      items(page)
+        .nth(CORPUS.length - back)
+        .locator('.badge'),
+    ).toHaveText('annulée')
+  }
+  // The last command sets a double barline; the one before erases the lower voice of the right hand:
+  // undoing it brings its notes back.
   await expect.poll(() => notes(page).count()).toBeGreaterThan(before)
+  await page.getByRole('button', { name: 'Rétablir' }).click()
   await page.getByRole('button', { name: 'Rétablir' }).click()
   await expect.poll(() => notes(page).count()).toBe(before)
 })

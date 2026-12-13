@@ -33,6 +33,8 @@ async function headCentres(page: Page, measure: number, staff: number): Promise<
   const heads = await staffGroup(page, measure, staff).locator('g.note .notehead').all()
   const centres: Point[] = []
   for (const head of heads) {
+    // Grace notes (Verovio's own ids) cannot be selected: only the model's notes, n1, n2…
+    if (!/^n\d+$/.test(await head.evaluate((element) => element.closest('g.note')?.id ?? ''))) continue
     const box = (await head.boundingBox())!
     centres.push({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
   }
