@@ -161,6 +161,17 @@
       </note>
     </measure>
     <measure number="4" id="m8">
+      <note>
+        <grace slash="yes"/>
+        <pitch>
+          <step>D</step>
+          <alter>-1</alter>
+          <octave>5</octave>
+        </pitch>
+        <voice>1</voice>
+        <type>eighth</type>
+        <accidental>flat</accidental>
+      </note>
       <note id="n39">
         <pitch>
           <step>C</step>
@@ -184,6 +195,7 @@
         <duration>6</duration>
         <voice>1</voice>
         <type>eighth</type>
+        <accidental>natural</accidental>
         <beam number="1">end</beam>
         <notations>
           <articulations>
@@ -446,6 +458,31 @@
         <offset>24</offset>
         <staff>1</staff>
       </harmony>
+      <note>
+        <grace/>
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>4</octave>
+        </pitch>
+        <voice>1</voice>
+        <type>16th</type>
+        <staff>1</staff>
+        <beam number="1">begin</beam>
+        <beam number="2">begin</beam>
+      </note>
+      <note>
+        <grace/>
+        <pitch>
+          <step>D</step>
+          <octave>4</octave>
+        </pitch>
+        <voice>1</voice>
+        <type>16th</type>
+        <staff>1</staff>
+        <beam number="1">end</beam>
+        <beam number="2">end</beam>
+      </note>
       <note id="n245">
         <pitch>
           <step>C</step>

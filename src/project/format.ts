@@ -59,6 +59,7 @@ const event = z.discriminatedUnion('kind', [
     articulations: z.array(z.enum(['staccato', 'staccatissimo', 'accent', 'marcato', 'tenuto'])),
     ornament: ornament.optional(),
     tremolo: z.number().int().optional(),
+    graces: z.array(z.looseObject({ pitch })).optional(),
   }),
   z.looseObject({
     ...eventBase,

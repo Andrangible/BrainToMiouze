@@ -9,6 +9,9 @@ import { add, type Fraction, ZERO } from '../engine/model/fraction'
 import { midiNumber } from '../engine/model/pitch'
 import type { DynamicMark, Score } from '../engine/model/types'
 
+/** Length of a grace note when played, in seconds. */
+const GRACE_SECONDS = 0.06
+
 export interface PlaybackNote {
   /** Key of the instrument table (flute, piano…). */
   instrument: string
@@ -84,6 +87,19 @@ export function playbackNotes(
           const length = seconds(eventLength(event), wholeNote)
           const next = new Map<number, PlaybackNote>()
           if (event.kind === 'note') {
+            // Grace notes: short, just before the beat of their note.
+            const graces = event.graces ?? []
+            const start = seconds(add(starts[index], onset), wholeNote)
+            graces.forEach((grace, g) => {
+              const time = Math.max(0, start - (graces.length - g) * GRACE_SECONDS)
+              notes.push({
+                instrument: staff.instrument,
+                midi: midiNumber(grace.pitch),
+                time,
+                duration: GRACE_SECONDS,
+                velocity,
+              })
+            })
             const staccato = event.articulations.includes('staccato') || event.articulations.includes('staccatissimo')
             const accent = event.articulations.includes('accent') || event.articulations.includes('marcato')
             for (const head of event.heads) {

@@ -467,6 +467,30 @@ function writeHead(w: NoteWriteContext, event: NoteEvent, head: NoteHead, isFirs
   xml.close()
 }
 
+/** The grace notes of an event: a slashed eighth for one, beamed sixteenths for several. */
+function writeGraces(w: NoteWriteContext, event: NoteEvent): void {
+  const graces = event.graces ?? []
+  const { xml, ctx } = w
+  const accidentals = w.accidentals.graces.get(event.id) ?? []
+  graces.forEach((grace, i) => {
+    const written = transposeOctaves(grace.pitch, ctx.writtenShift)
+    xml.open('note')
+    xml.leaf('grace', undefined, graces.length === 1 ? { slash: 'yes' } : {})
+    xml.open('pitch').leaf('step', written.step)
+    if (written.alter !== 0) xml.leaf('alter', written.alter)
+    xml.leaf('octave', written.octave).close()
+    xml.leaf('voice', w.voice)
+    xml.leaf('type', graces.length === 1 ? 'eighth' : '16th')
+    if (accidentals[i]) xml.leaf('accidental', accidentals[i])
+    if (ctx.staffNumber) xml.leaf('staff', ctx.staffNumber)
+    if (graces.length > 1) {
+      const beam = i === 0 ? 'begin' : i === graces.length - 1 ? 'end' : 'continue'
+      xml.leaf('beam', beam, { number: 1 }).leaf('beam', beam, { number: 2 })
+    }
+    xml.close()
+  })
+}
+
 function writeTimeModification(xml: XmlWriter, event: Event): void {
   if (!event.tuplet) return
   xml
@@ -516,6 +540,8 @@ interface AccidentalPlan {
   heads: Map<Id, string | undefined>
   /** Accidental shown above a trill whose upper note leaves the key. */
   trillMarks: Map<Id, string>
+  /** Accidentals of the grace notes of an event, in order. */
+  graces: Map<Id, (string | undefined)[]>
 }
 
 /**
@@ -524,7 +550,7 @@ interface AccidentalPlan {
  */
 function planAccidentals(ctx: StaffContext, measure: StaffMeasure, fifths: number): AccidentalPlan {
   const state = new AccidentalState(fifths)
-  const plan: AccidentalPlan = { heads: new Map(), trillMarks: new Map() }
+  const plan: AccidentalPlan = { heads: new Map(), trillMarks: new Map(), graces: new Map() }
   const entries = measureVoices(measure).flatMap((events) => {
     const starts = onsets(events)
     return events.map((event, i) => ({ event, onset: starts[i] }))
@@ -532,6 +558,13 @@ function planAccidentals(ctx: StaffContext, measure: StaffMeasure, fifths: numbe
   entries.sort((a, b) => compare(a.onset, b.onset))
   for (const { event } of entries) {
     if (event.kind !== 'note') continue
+    // Grace notes come before their note, and change the accidentals in force like any note.
+    if (event.graces?.length) {
+      plan.graces.set(
+        event.id,
+        event.graces.map((grace) => state.apply(transposeOctaves(grace.pitch, ctx.writtenShift))),
+      )
+    }
     event.heads.forEach((head, h) => {
       const written = transposeOctaves(head.pitch, ctx.writtenShift)
       // A tied continuation never shows an accidental and does not change the accidentals in force.
@@ -659,6 +692,7 @@ function writeStaffMeasure(
         writeRest(w, event, toDivisions(event.fullMeasure ? length : eventLength(event)))
       } else {
         const duration = toDivisions(eventLength(event))
+        writeGraces(w, event)
         event.heads.forEach((head, h) => writeHead(w, event, head, h === 0, duration))
       }
     })

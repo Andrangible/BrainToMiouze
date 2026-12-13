@@ -30,6 +30,8 @@ export interface NoteInput {
   tuplet?: { actual: number; normal: number }
   /** Trill (the tools); mordents come from captures only. */
   ornament?: { type: 'trill'; auxiliary?: string } | { type: 'mordent' | 'inverted-mordent' }
+  /** Grace notes before the note, pitch names with octave (captures only). */
+  graces?: string[]
 }
 
 export interface InsertNotesParams {
@@ -139,6 +141,7 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
     } else if (input.ornament) {
       event.ornament = { type: input.ornament.type }
     }
+    if (input.graces?.length) event.graces = input.graces.map((name) => ({ pitch: resolvePitch(name, reference) }))
     return event
   })
 }

@@ -23,7 +23,8 @@ import {
 import { frac, ZERO } from '../model/fraction'
 import { setBarline } from '../ops/setBarline'
 import { setChordSymbols } from '../ops/chordSymbols'
-import type { Score, Staff } from '../model/types'
+import type { Event, Score, Staff } from '../model/types'
+import { parsePitch } from '../model/pitch'
 
 /** Four triplets of eighths on the given arpeggio, one slur per triplet. */
 function arpeggioMeasure(score: Score, staff: Staff, measureNumber: number, pitches: [string, string, string]) {
@@ -150,6 +151,14 @@ export function buildTestScore(): Score {
       { measure: 4, beat: 3, symbol: 'C-' },
     ],
   })
+
+  // Grace notes (written from a take, 13 Dec. 2026): an acciaccatura with an accidental before the flute's
+  // staccato run, and two beamed ones before the right hand's dotted half note.
+  const withGraces = (event: Event, names: string[]) => {
+    if (event.kind === 'note') event.graces = names.map((name) => ({ pitch: parsePitch(name) }))
+  }
+  withGraces(flute.measures[3].events[0], ['Db5'])
+  withGraces(right.measures[1].events[0], ['Eb4', 'D4'])
 
   // A double barline between the two halves (two sections of a take, 13 Dec. 2026).
   setBarline(score, { measure: 2, style: 'double' })

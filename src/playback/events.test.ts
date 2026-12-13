@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addDynamic, addInstrument, addStaff, createScore, note, rest, triplet, writeMeasure } from '../engine/build'
 import { buildTestScore } from '../engine/fixtures/testScore'
 import { frac, ZERO } from '../engine/model/fraction'
+import { parsePitch } from '../engine/model/pitch'
 import { playbackNotes } from './events'
 
 function score() {
@@ -26,6 +27,20 @@ describe('playback notes', () => {
       [77, 1, 1],
     ])
     expect(duration).toBe(8)
+  })
+
+  it('plays grace notes short, just before their note', () => {
+    const { s, flute } = score()
+    writeMeasure(s, flute, 1, [note('C5', 'half'), note('E5', 'half')])
+    const second = flute.measures[0].events[1]
+    if (second.kind === 'note') second.graces = [{ pitch: parsePitch('F5') }, { pitch: parsePitch('D5') }]
+    const { notes } = playbackNotes(s, { tempo: 60 })
+    expect(notes.map((n) => [n.midi, +n.time.toFixed(3), +n.duration.toFixed(3)])).toEqual([
+      [72, 0, 2],
+      [77, 1.88, 0.06],
+      [74, 1.94, 0.06],
+      [76, 2, 2],
+    ])
   })
 
   it('merges tied notes across the barline and starts from a measure', () => {

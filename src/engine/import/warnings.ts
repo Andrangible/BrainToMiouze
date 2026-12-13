@@ -52,7 +52,8 @@ export const W = {
       `${plural(n, 'note', 'notes')} d’une voix au-delà de la ${max}e ignorée${n > 1 ? 's' : ''}${inStaff(staff)}${where} : ${max} voix au plus par portée.`,
   }),
   grace: (staff: string): WarningKind => ({
-    message: (n, where) => `${plural(n, 'appoggiature ignorée', 'appoggiatures ignorées')}${inStaff(staff)}${where}.`,
+    message: (n, where) =>
+      `${plural(n, 'petite note ignorée', 'petites notes ignorées')} (sans note qui la suit dans sa voix)${inStaff(staff)}${where}.`,
   }),
   cue: (staff: string): WarningKind => ({
     message: (n, where) => `${plural(n, 'petite note ignorée', 'petites notes ignorées')}${inStaff(staff)}${where}.`,

@@ -75,6 +75,16 @@ export interface NoteEvent extends EventBase {
   ornament?: Ornament
   /** Single-note tremolo strokes (1 to 3). */
   tremolo?: number
+  /**
+   * Grace notes played just before the note, without a duration of their own: one is written as a
+   * slashed eighth (acciaccatura), several as beamed sixteenths. Absent before 13 Dec. 2026.
+   */
+  graces?: GraceNote[]
+}
+
+/** A grace note: a real pitch, like a head. */
+export interface GraceNote {
+  pitch: Pitch
 }
 
 export interface RestEvent extends EventBase {

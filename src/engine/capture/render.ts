@@ -268,6 +268,7 @@ export function mergeLayers(upper: Span[], lower: Span[]): [Span[], Span[]] {
     if (same) {
       const pitches = new Set([...(same.pitches ?? []), ...(span.pitches ?? [])])
       same.pitches = [...pitches].sort((a, b) => midiNumber(parsePitch(a)) - midiNumber(parsePitch(b)))
+      if (span.graces?.length && !same.graces?.length) same.graces = span.graces
       continue
     }
     if (merged.some((other) => other.start < span.end && span.start < other.end)) left.push(span)
@@ -348,8 +349,8 @@ function ornamentNotes(capture: Capture, onsets: Onset[], key: KeySignature): st
     }
     for (const grace of onset.graces ?? []) {
       notes.push(
-        `${capture.id} note ${grace.number} (${name(grace.note.midi)} at ${seconds(grace.note.start)}) is a grace note ` +
-          `before ${name(onset.midis.at(-1))}: left out (the score has no grace notes yet)`,
+        `${capture.id} note ${grace.number} (${name(grace.note.midi)} at ${seconds(grace.note.start)}) written as a ` +
+          `grace note before ${name(onset.midis.at(-1))}`,
       )
     }
   }
@@ -482,8 +483,32 @@ export function renderCapture(options: RenderOptions): Rendered {
       return list.map((note, index) => {
         const pitches = names(note.onset, index, note.start)
         const ornament = keep === 'rhythm' ? undefined : writtenOrnament(note.onset, pitches, keyAt(note.start), octave)
-        return { start: note.start, end: note.end, pitches, ...(ornament ? { ornament } : {}) }
+        const graces = keep === 'rhythm' ? [] : gracesOf(note.onset, midisOf, note.start)
+        return {
+          start: note.start,
+          end: note.end,
+          pitches,
+          ...(ornament ? { ornament } : {}),
+          ...(graces.length ? { graces } : {}),
+        }
       })
+    }
+    // Grace notes go with the top note of the hand nearest to them (on its layer), before it.
+    const gracesOf = (onset: Onset, midisOf: (onset: Onset) => number[], tick: number): string[] => {
+      const own = midisOf(onset)
+      const hand = handMidis(onset)
+      if (!onset.graces?.length || own.length === 0 || !own.includes(Math.max(...hand))) return []
+      const nearest = (midi: number) => {
+        if (!hands) return true
+        const split = hands.get(onset.notes)!
+        const distance = (list: number[]) => Math.min(...list.map((other) => Math.abs(other - midi)), Infinity)
+        const mine = distance(split[options.hand!])
+        const other = distance(split[options.hand === 'right' ? 'left' : 'right'])
+        return mine < other || (mine === other && options.hand === 'right') || other === Infinity
+      }
+      return onset.graces
+        .filter(({ note }) => note.midi !== undefined && nearest(note.midi))
+        .map(({ note }) => formatPitch(spellMidi(note.midi! + 12 * octave, keyAt(tick))))
     }
     const held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
     let written: Span[]

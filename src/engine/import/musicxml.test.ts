@@ -293,7 +293,7 @@ describe('MusicXML import: other files', () => {
     ])
   })
 
-  it('reports what the model cannot hold: grace notes, lyrics, repeats, clef changes, fermatas', () => {
+  it('keeps grace notes, and reports what the model cannot hold: lyrics, repeats, clef changes, fermatas', () => {
     const m1 =
       attributes('<clef><sign>G</sign><line>2</line></clef>') +
       '<note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type></note>' +
@@ -307,9 +307,11 @@ describe('MusicXML import: other files', () => {
       n('C3', 8, 'whole').replace('</type>', '</type><notations><fermata/></notations>')
     const { score, warnings } = importXml(musicXml([{ name: 'Violin', measures: [m1, m2] }]))
     expect(pitches(score.staves[0].measures[0].events)).toEqual(['C5'])
+    expect((score.staves[0].measures[0].events[0] as NoteEvent).graces?.map((g) => formatPitch(g.pitch))).toEqual([
+      'D5',
+    ])
     expect(score.staves[0].clef).toBe('treble')
     expect(warnings).toEqual([
-      '1 appoggiature ignorée dans « Violin » (mesure 1).',
       'Paroles ignorées (1 syllabe).',
       'Reprises et fins alternatives ignorées (mesure 1) : la partition est lue d’un seul tenant.',
       'Changement de clé ignoré dans « Violin » (mesure 2) : une seule clé par portée.',

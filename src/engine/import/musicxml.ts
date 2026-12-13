@@ -120,6 +120,8 @@ interface RawEvent {
   auxiliary?: Pitch
   ornament?: 'mordent' | 'inverted-mordent' | 'turn'
   tremolo?: number
+  /** Grace notes read before this note in its voice (sounding pitches). */
+  graces?: Pitch[]
   slurs: SpanMark[]
   wavyLines: SpanMark[]
 }
@@ -337,6 +339,8 @@ function readPart(
     let position = ZERO
     /** Last event per staff and voice, for `<chord/>` notes. */
     const last = new Map<string, RawEvent | null>()
+    /** Grace notes waiting for their note, by staff and voice. */
+    const graces = new Map<string, Pitch[]>()
     let attributesSeen = false
 
     for (const node of children(measureNode)) {
@@ -404,12 +408,17 @@ function readPart(
           if (staff > part.staffCount) part.staffCount = staff
           const voice = text(node, 'voice') ?? '1'
           const isChord = !!child(node, 'chord')
+          const key = `${staff}/${voice}`
           if (child(node, 'grace')) {
-            warnings.add(`grace-${part.id}`, W.grace(label), measureNumber)
+            // The lowest note of a grace chord is kept; a grace rest or cue is left out.
+            const pitch = child(node, 'rest')
+              ? undefined
+              : readPitch(node, transposition, part, warnings, measureNumber)
+            if (pitch && !isChord) graces.set(key, [...(graces.get(key) ?? []), pitch])
+            else if (!pitch) warnings.add(`grace-${part.id}`, W.grace(label), measureNumber)
             break
           }
           const duration = toWhole(int(text(node, 'duration')) ?? 0)
-          const key = `${staff}/${voice}`
           const onset = isChord ? (last.get(key)?.onset ?? position) : position
           if (!isChord) {
             position = add(position, duration)
@@ -444,6 +453,12 @@ function readPart(
             writtenFifths,
           )
           if (event.heads.length === 0 && !event.rest) break
+          const pending = graces.get(key)
+          if (pending) {
+            graces.delete(key)
+            if (event.rest) warnings.add(`grace-${part.id}`, W.grace(label), measureNumber, pending.length)
+            else event.graces = pending
+          }
           for (const head of event.heads) part.midiNumbers.push(midiNumber(head.pitch))
           readNotations(node, event, part, warnings, measureNumber)
           const target = staffMeasure(staff)
@@ -521,6 +536,9 @@ function readPart(
           break
       }
     }
+    // Grace notes after the last note of their voice (before the barline) have no note to lean on.
+    for (const pending of graces.values())
+      warnings.add(`grace-${part.id}`, W.grace(label), measureNumber, pending.length)
     part.measures.push(measure)
   })
   part.clefs.length = Math.max(part.clefs.length, part.staffCount)
@@ -866,6 +884,7 @@ function layOut(
               ? { ornament: { type: r.ornament } }
               : {}),
           ...(r.tremolo ? { tremolo: r.tremolo } : {}),
+          ...(r.graces ? { graces: r.graces.map((pitch) => ({ pitch })) } : {}),
         }
     points.push({ d: onsetD, t: cursorT })
     events.push(event)

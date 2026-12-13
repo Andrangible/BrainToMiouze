@@ -17,6 +17,8 @@ export interface Span {
   pitches?: string[]
   /** Written on the first note of the span. */
   ornament?: NoteInput['ornament']
+  /** Grace notes before the first note of the span. */
+  graces?: string[]
 }
 
 /** Written values by length in ticks (at most one dot). */
@@ -256,6 +258,7 @@ export function spell(spans: Span[], timeline: Timeline, tupletWindows: TupletWi
       const first = k === 0 && pieces[i].start === span.start
       notes.push({
         ...(first && span.ornament ? { ornament: span.ornament } : {}),
+        ...(first && span.graces?.length ? { graces: [...span.graces] } : {}),
         ...(pitches.length > 1 ? { chord: [...pitches] } : { pitch: pitches[0] }),
         ...base,
         ...(tie ? { tie: true } : {}),
@@ -297,7 +300,8 @@ export function inputsText(notes: NoteInput[], timeline: Timeline, start: number
   for (const input of notes) {
     if (tick > start && timeline.locate(tick).local === 0 && !group) parts.push('|')
     const written = WRITTEN[input.duration] * (input.dots ? 1.5 : 1)
-    const body = input.rest ? 'z' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
+    const head = input.rest ? 'z' : input.chord ? `<${input.chord.map(name).join(' ')}>` : name(input.pitch!)
+    const body = input.graces?.length ? `gr(${input.graces.map(name).join(' ')})${head}` : head
     const ornament = input.ornament
     const mark = !ornament
       ? ''

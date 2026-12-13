@@ -100,6 +100,9 @@ describe('groupOnsets', () => {
     expect(onsets[2].graces?.map((g) => g.number)).toEqual([5])
     expect(onsets[3]).toMatchObject({ time: 16.4, ornament: { type: 'trill', upper: 65 } })
     expect(onsets[3].folded).toHaveLength(8)
+    // A quick note far below (a bass of the other hand) is not a grace note.
+    const far = groupOnsets([note(70, 6.4, 1.7), note(44, 14.341, 0.09), note(72, 14.499, 1.9)], 'all', 60)
+    expect(far.map((o) => o.midis)).toEqual([[70], [44], [72]])
   })
 
   it('keeps fast scales, dotted rhythms and chords with a second', () => {

@@ -39,6 +39,9 @@ export const CHORDS_LEGEND =
   '"{A7@1 C-@3}" at the start of a measure: chord symbols printed above the staff, each with its beat; their roots are spelled in full (no key signature).'
 
 /** Added to the legend when a staff has several voices somewhere. */
+/** Added to the legend when a note has grace notes. */
+export const GRACES_LEGEND = '"gr(Ab4)C5q": grace notes played just before the note, without a value of their own.'
+
 export const VOICES_LEGEND = '" & " separates the voices of a measure: voice 1 (stems up), then voice 2 (stems down)…'
 
 function eventText(event: Event, withIds: boolean, fifths: number): string {
@@ -51,7 +54,9 @@ function eventText(event: Event, withIds: boolean, fifths: number): string {
   const pitches = event.heads.map(
     (head) => formatPitch(head.pitch) + (withIds && event.heads.length > 1 ? `#${head.id}` : ''),
   )
-  const body = pitches.length > 1 ? `<${pitches.join(' ')}>` : pitches[0]
+  const chord = pitches.length > 1 ? `<${pitches.join(' ')}>` : pitches[0]
+  // Grace notes before the note: "gr(Ab4)C5q" (braces are taken by chord symbols).
+  const body = event.graces?.length ? `gr(${event.graces.map((g) => formatPitch(g.pitch)).join(' ')})${chord}` : chord
   const tie = event.heads.some((head) => head.tieToNext) ? '~' : ''
   const ornament = event.ornament
   const trill = ornament?.type === 'trill' ? (ornament.auxiliary ? `tr(${formatPitch(ornament.auxiliary)})` : 'tr') : ''
@@ -207,12 +212,16 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
     staff.measures.some((measure) => measureEvents(measure).some((event) => event.kind === 'rest' && event.hidden)),
   )
   const chords = score.staves.some((staff) => staff.measures.some((measure) => measure.chords))
+  const graces = score.staves.some((staff) =>
+    staff.measures.some((measure) => measureEvents(measure).some((event) => event.kind === 'note' && event.graces)),
+  )
   lines.push(
     [
       VIEW_LEGEND,
       ...(voices ? [VOICES_LEGEND] : []),
       ...(hidden ? [HIDDEN_LEGEND] : []),
       ...(chords ? [CHORDS_LEGEND] : []),
+      ...(graces ? [GRACES_LEGEND] : []),
     ].join(' '),
   )
   if (from > 1 || to < total) lines.push(`Showing measures ${from}–${to} of ${total}.`)

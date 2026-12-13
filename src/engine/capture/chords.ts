@@ -54,8 +54,8 @@ const ROLL_HOLD = 0.1
  * - trill: at least TRILL_NOTES notes alternating between two pitches a second apart, attacks at most
  *   TRILL_MAX_IOI apart and TRILL_MEDIAN_IOI apart on median; written on the lower note.
  * - mordent: X Y X, Y a second from X, the first two quick, the third held; written on X.
- * - grace note: a quick note just before a held one, after a longer gap; left out (no grace notes in
- *   the score yet) and reported.
+ * - grace note: a quick note just before a held one, after a longer gap, at most a sixth from it;
+ *   written as a grace note and reported.
  */
 const TRILL_NOTES = 5
 const TRILL_MAX_IOI = 0.25
@@ -65,6 +65,8 @@ const GRACE_MAX_IOI = 0.2
 /** Without a count-in, the grace note must be quicker than this; with one, than this share of a sixteenth. */
 const GRACE_FREE_IOI = 0.12
 const GRACE_SIXTEENTH = 0.8
+/** A grace note is at most this many semitones from a note of the onset it leans on. */
+const GRACE_RANGE = 9
 
 /** `from`: when its first note was played (seconds). */
 export type CaptureOrnament = ({ type: 'trill'; upper: number } | { type: 'mordent' | 'inverted-mordent' }) & {
@@ -146,7 +148,14 @@ function foldOrnaments(groups: Entry[][], qpm?: number): Group[] {
         ioi(k) <= graceLimit &&
         before >= 2.5 * ioi(k) &&
         ioi(k + 1) >= 2 * ioi(k) &&
-        groups[k + 1][0].note.midi !== undefined
+        groups[k + 1][0].note.midi !== undefined &&
+        // Near its note: a quick bass under a melody note is a note of the other hand, not a grace note.
+        groups[k + 1].some(
+          (entry) =>
+            entry.note.midi !== undefined &&
+            groups[k][0].note.midi !== undefined &&
+            Math.abs(entry.note.midi - groups[k][0].note.midi) <= GRACE_RANGE,
+        )
       ) {
         result.push({ entries: groups[k + 1], graces: [groups[k][0]] })
         k += 2

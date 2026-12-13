@@ -81,6 +81,7 @@ function splitPart(score: Score, template: Event, value: Event['value'], first: 
   }
   if (first && template.ornament) part.ornament = { ...template.ornament }
   if (template.tremolo) part.tremolo = template.tremolo
+  if (first && template.graces) part.graces = template.graces.map((grace) => ({ pitch: { ...grace.pitch } }))
   return part
 }
 

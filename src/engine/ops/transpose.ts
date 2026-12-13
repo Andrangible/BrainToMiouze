@@ -79,6 +79,11 @@ export function transpose(score: Score, params: TransposeParams): OpResult {
     if (event.ornament?.type === 'trill' && event.ornament.auxiliary) {
       event.ornament.auxiliary = move(event.ornament.auxiliary)
     }
+    // Grace notes follow their note (once, with its first head).
+    if (event.graces && (!head || head === event.heads[0]) && !done.has(`${event.id}:graces`)) {
+      done.add(`${event.id}:graces`)
+      event.graces = event.graces.map((grace) => ({ pitch: move(grace.pitch) }))
+    }
     touched.push({ staff, event })
   }
   for (const [index, key] of newKeys) score.measures[index].key = key

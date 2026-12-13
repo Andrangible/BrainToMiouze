@@ -63,6 +63,9 @@ class Cloner {
           }
         : {}),
       ...(event.tremolo ? { tremolo: event.tremolo } : {}),
+      ...(event.graces
+        ? { graces: event.graces.map((grace) => ({ pitch: transposeOctaves(grace.pitch, this.octaves) })) }
+        : {}),
     }
   }
 

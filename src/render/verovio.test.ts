@@ -33,7 +33,14 @@ describe('Verovio rendering', () => {
       ),
     )
     expect(hiddenIds.length).toBeGreaterThan(0)
-    expect(svgIds('note').sort()).toEqual([...headIds].sort())
+    // Grace notes have no id in the model: Verovio gives them its own.
+    const graceCount = score.staves.flatMap((staff) =>
+      staff.measures.flatMap((m) => measureEvents(m).flatMap((e) => (e.kind === 'note' ? (e.graces ?? []) : []))),
+    ).length
+    expect(graceCount).toBe(3)
+    const noteIds = svgIds('note')
+    expect(noteIds.filter((id) => headIds.includes(id)).sort()).toEqual([...headIds].sort())
+    expect(noteIds.filter((id) => !headIds.includes(id))).toHaveLength(graceCount)
     // A hidden rest becomes a space, with its id; the app draws it (showHidden) to pick it.
     expect(svgIds('rest').sort()).toEqual(restIds.filter((id) => !hiddenIds.includes(id)).sort())
     expect(svgIds('space').sort()).toEqual([...hiddenIds].sort())
