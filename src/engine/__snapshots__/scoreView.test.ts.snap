@@ -3,6 +3,7 @@
 exports[`scoreView > shows the test score compactly 1`] = `
 "Score "Partition de test — jalon 1": 4 measure(s), 5 staff/staves.
 Key and time: m1–4: C minor (-3: Bb Eb Ab), 4/4
+Barlines: double after m2 (the last measure always ends with a final barline)
 Staves (top to bottom):
   p1 "Flûte": flute, treble clef, range C4–D7 (comfortable C4–A6), central register C5, last written measure 4
   p217 "Piano main droite": piano, top staff of the braced part "Piano" (right hand), treble clef, range A0–C8 (comfortable A0–C8), central register C5, last written measure 4

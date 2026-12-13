@@ -175,6 +175,11 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
     }
   })
   lines.push(`Key and time: ${runs.join('; ')}`)
+  const barlines = score.measures.flatMap((info, index) =>
+    info.barline ? [`${info.barline} after m${index + 1}`] : [],
+  )
+  if (barlines.length)
+    lines.push(`Barlines: ${barlines.join(', ')} (the last measure always ends with a final barline)`)
 
   if (score.staves.length === 0) {
     lines.push('Staves: none yet (add staves before writing notes).')

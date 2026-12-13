@@ -24,6 +24,7 @@ import type {
   DynamicMark,
   Event,
   KeySignature,
+  BarStyle,
   MeasureInfo,
   NoteEvent,
   NoteValue,
@@ -143,6 +144,8 @@ interface RawMeasure {
   key?: KeySignature
   time?: TimeSignature
   implicit: boolean
+  /** Its right barline, when double or final. */
+  barline?: BarStyle
   /** End of the last note or rest of the measure, from the file's durations. */
   contentEnd: Fraction
 }
@@ -504,6 +507,11 @@ function readPart(
         }
         case 'barline': {
           if (child(node, 'repeat') || child(node, 'ending')) warnings.add('repeats', W.repeats(), measureNumber)
+          const style = text(node, 'bar-style')
+          if ((attr(node, 'location') ?? 'right') === 'right') {
+            if (style === 'light-light') measure.barline = 'double'
+            else if (style === 'light-heavy') measure.barline = 'final'
+          }
           break
         }
         default:
@@ -904,7 +912,9 @@ function measureInfos(parts: RawPart[], count: number, warnings: ImportWarnings)
     const first = parts[0].measures[i]
     key = first?.key ?? key
     time = first?.time ?? time
-    infos.push({ key: { ...key }, time: { ...time } })
+    // A final barline on the last measure is the default one.
+    const barline = first?.barline === 'final' && i === count - 1 ? undefined : first?.barline
+    infos.push({ key: { ...key }, time: { ...time }, ...(barline ? { barline } : {}) })
     parts.slice(1).forEach((part, p) => {
       const m = part.measures[i]
       others[p] = { key: m?.key ?? others[p].key, time: m?.time ?? others[p].time }

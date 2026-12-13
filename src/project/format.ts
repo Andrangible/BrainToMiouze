@@ -14,8 +14,9 @@ export const PROJECT_FORMAT = 'braintomiouze-project'
  * 3: several voices per staff (`extraVoices`), which version 2 apps would drop without a word.
  * 4: MIDI captures (`midi`, `velocity`), which version 3 apps would take for microphone recordings.
  * 5: chord symbols (`chords` of a staff measure), which version 4 apps would neither show nor export.
+ * 6: double and final barlines (`barline` of a measure), hidden time signatures of free measures and grace notes, which version 5 apps would drop.
  */
-export const PROJECT_VERSION = 5
+export const PROJECT_VERSION = 6
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'
@@ -101,6 +102,7 @@ const scoreSchema = z.looseObject({
       z.looseObject({
         key: z.looseObject({ fifths: z.number().int(), mode: z.enum(['major', 'minor']) }),
         time: z.looseObject({ beats: z.number().int().positive(), beatType: z.number().int().positive() }),
+        barline: z.enum(['double', 'final']).optional(),
       }),
     )
     .min(1),
@@ -245,7 +247,7 @@ function migrateProject(raw: Record<string, unknown>): Record<string, unknown> {
     )
   }
   // 1 → 2: only a new kind of history entry; then only new optional fields. Older files read as they are.
-  if (raw.version === 1 || raw.version === 2 || raw.version === 3 || raw.version === 4)
+  if (typeof raw.version === 'number' && raw.version >= 1 && raw.version < PROJECT_VERSION)
     return { ...raw, version: PROJECT_VERSION }
   return raw
 }

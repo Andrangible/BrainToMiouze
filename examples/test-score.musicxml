@@ -118,6 +118,9 @@
           </ornaments>
         </notations>
       </note>
+      <barline location="right">
+        <bar-style>light-light</bar-style>
+      </barline>
     </measure>
     <measure number="3" id="m6">
       <note id="n34">
@@ -531,6 +534,9 @@
         <type>half</type>
         <staff>2</staff>
       </note>
+      <barline location="right">
+        <bar-style>light-light</bar-style>
+      </barline>
     </measure>
     <measure number="3" id="m222">
       <harmony id="h295">
@@ -1191,6 +1197,9 @@
           <tuplet type="stop" number="1"/>
         </notations>
       </note>
+      <barline location="right">
+        <bar-style>light-light</bar-style>
+      </barline>
     </measure>
     <measure number="3" id="m15">
       <note id="n202">
@@ -1708,6 +1717,9 @@
           <tuplet type="stop" number="1"/>
         </notations>
       </note>
+      <barline location="right">
+        <bar-style>light-light</bar-style>
+      </barline>
     </measure>
     <measure number="3" id="m24">
       <note id="n117">

@@ -870,6 +870,29 @@ export const CORPUS: CorpusCommand[] = [
       return problems
     },
   },
+  {
+    id: '26',
+    command: 'double barre de mesure entre la mesure 2 et la mesure 3',
+    expected: 'Barre double à la fin de la mesure 2, notes inchangées',
+    milestone: 6,
+    reference: {
+      toolCalls: [{ name: 'set_barline', input: { measure: 2, style: 'double' } }],
+      summary: 'Barre double à la fin de la mesure 2.',
+    },
+    check: ({ score, previous }) => {
+      const problems: string[] = []
+      if (score.measures[1]?.barline !== 'double') problems.push('measure 2 does not end with a double barline')
+      if (score.measures.some((info, index) => index !== 1 && info.barline))
+        problems.push('another measure has a special barline')
+      if (
+        score.staves.some(
+          (staff, i) => measuresSignature(staff, [1, 2, 3]) !== measuresSignature(previous.staves[i], [1, 2, 3]),
+        )
+      )
+        problems.push('notes changed')
+      return problems
+    },
+  },
 ]
 
 export function corpusUpTo(count: number): CorpusCommand[] {

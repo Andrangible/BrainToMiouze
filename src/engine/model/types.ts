@@ -202,9 +202,14 @@ export interface StaffPart {
 }
 
 /** Measure-wide data shared by all staves. */
+/** A barline other than the plain one, at the end of a measure (the last measure always ends with a final one). */
+export type BarStyle = 'double' | 'final'
+
 export interface MeasureInfo {
   key: KeySignature
   time: TimeSignature
+  /** The barline at the end of the measure, when not a plain one (absent before 13 Dec. 2026). */
+  barline?: BarStyle
 }
 
 /**

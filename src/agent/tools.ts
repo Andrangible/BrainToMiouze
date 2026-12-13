@@ -17,6 +17,7 @@ import { double } from '../engine/ops/double'
 import { transpose } from '../engine/ops/transpose'
 import { applyRhythm } from '../engine/ops/applyRhythm'
 import { insertCapture } from '../engine/ops/insertCapture'
+import { setBarline } from '../engine/ops/setBarline'
 import { GRIDS } from '../engine/capture/quantize'
 import { KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
@@ -271,6 +272,17 @@ const tempoInput = z
   .describe(
     'Tempo of the recording in quarter notes per minute, only when the user gives it. Default: count-in or estimate',
   )
+
+const setBarlineInput = z.strictObject({
+  measure: z
+    .int()
+    .describe('1-based measure whose END gets the barline (a double barline between measures 12 and 13: 12)'),
+  style: z
+    .enum(['double', 'final', 'regular'])
+    .describe(
+      'double: two thin lines (between sections); final: thin-thick (end of a piece); regular: a plain barline again',
+    ),
+})
 
 const insertCaptureInput = z.strictObject({
   capture: captureRef,
@@ -569,6 +581,15 @@ export const TOOLS: ToolDefinition[] = [
         detect: input.detect ? { grid: input.detect, style: input.style } : undefined,
         respell: input.respell ? {} : undefined,
       }),
+  }),
+  defineTool({
+    name: 'set_barline',
+    description:
+      'Put a double or final barline at the end of a measure, for the whole score, or a plain one back ' +
+      '("double barre entre les deux parties", "barre de fin mesure 8").',
+    schema: setBarlineInput,
+    notStrict: true,
+    run: (score, input) => setBarline(score, input),
   }),
   defineTool({
     name: 'get_score_view',

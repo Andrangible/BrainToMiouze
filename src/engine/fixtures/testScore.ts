@@ -21,6 +21,7 @@ import {
   writeMeasure,
 } from '../build'
 import { frac, ZERO } from '../model/fraction'
+import { setBarline } from '../ops/setBarline'
 import { setChordSymbols } from '../ops/chordSymbols'
 import type { Score, Staff } from '../model/types'
 
@@ -149,6 +150,9 @@ export function buildTestScore(): Score {
       { measure: 4, beat: 3, symbol: 'C-' },
     ],
   })
+
+  // A double barline between the two halves (two sections of a take, 13 Dec. 2026).
+  setBarline(score, { measure: 2, style: 'double' })
 
   return score
 }

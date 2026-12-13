@@ -677,8 +677,13 @@ function writeMeasure(xml: XmlWriter, score: Score, staves: StaffContext[], inde
         .close()
     writeStaffMeasure(xml, score, ctx, index, divisions, toDivisions)
   })
-  if (index === score.measures.length - 1) {
-    xml.open('barline', { location: 'right' }).leaf('bar-style', 'light-heavy').close()
+  const last = index === score.measures.length - 1
+  const barline = info.barline ?? (last ? 'final' : undefined)
+  if (barline) {
+    xml
+      .open('barline', { location: 'right' })
+      .leaf('bar-style', barline === 'double' ? 'light-light' : 'light-heavy')
+      .close()
   }
   xml.close()
 }

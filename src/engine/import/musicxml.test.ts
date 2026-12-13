@@ -9,6 +9,8 @@ import { runCorpus } from '../../corpus/run'
 import { importScoreFile } from '../../project/import'
 import { toMusicXml } from '../export/musicxml'
 import { buildTestScore } from '../fixtures/testScore'
+import { setBarline } from '../ops/setBarline'
+import { scoreView } from '../scoreView'
 import { formatPitch } from '../model/pitch'
 import type { Event, NoteEvent, Score } from '../model/types'
 import { validateScore } from '../validate'
@@ -337,6 +339,25 @@ describe('MusicXML import: other files', () => {
     const xml = musicXml([{ name: 'Flute', measures: [attributes() + n('C5', 8, 'whole')] }])
     expect(importXml(xml, 'Sonate.musicxml').score.title).toBe('Sonate')
     expect(importXml(xml).score.title).toBe('Sans titre')
+  })
+})
+
+describe('barlines', () => {
+  it('writes double and final barlines at the end of their measures, reads them back and shows them to the model', () => {
+    const score = buildTestScore()
+    setBarline(score, { measure: 1, style: 'final' })
+    const xml = toMusicXml(score)
+    const measure = (n: number) =>
+      xml.slice(xml.indexOf(`<measure number="${n}"`), xml.indexOf(`<measure number="${n + 1}"`))
+    expect(measure(1)).toMatch(/<barline location="right">\s*<bar-style>light-heavy<\/bar-style>/)
+    expect(measure(2)).toMatch(/<barline location="right">\s*<bar-style>light-light<\/bar-style>/)
+    expect(measure(3)).not.toMatch(/<barline/)
+    const { score: imported } = importXml(xml)
+    expect(imported.measures.map((info) => info.barline)).toEqual(['final', 'double', undefined, undefined])
+    expect(scoreView(imported)).toMatch(/Barlines: final after m1, double after m2 /)
+    setBarline(imported, { measure: 1, style: 'regular' })
+    expect(imported.measures[0].barline).toBeUndefined()
+    expectRoundTrip(score)
   })
 })
 
