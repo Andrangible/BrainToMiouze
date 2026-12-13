@@ -23,9 +23,14 @@ export type WhisperState =
 export interface DebugSettings {
   /** Record the sound of each dictated command, in parallel with the browser's recognition. */
   keepDictationAudio: boolean
+  /**
+   * Record the microphone too during a MIDI take: the sound of the piano is kept with the MIDI capture,
+   * to measure the audio transcription against what was played (`scripts/compare-take.ts`).
+   */
+  micWithMidi: boolean
 }
 
-export const DEFAULT_DEBUG: DebugSettings = { keepDictationAudio: false }
+export const DEFAULT_DEBUG: DebugSettings = { keepDictationAudio: false, micWithMidi: false }
 
 export function debugSettings(stored: StoredSettings): DebugSettings {
   return { ...DEFAULT_DEBUG, ...stored.debug }

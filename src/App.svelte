@@ -746,6 +746,7 @@
       },
     })
     midiHandles.add(handle)
+    if (debugSettings(stored).micWithMidi && audioInput) listenAlongside(handle)
     recorder = handle
     void handle.done.then(() => {
       if (recording && recorder === handle && recording.forAgent && handle === anticipated) recording.phase = 'waiting'
@@ -754,6 +755,53 @@
   }
 
   const midiHandles = new WeakSet<TakeHandle>()
+
+  /** The microphone recorded during a MIDI take (debug setting), and when it was stopped (page clock, ms). */
+  interface MicAlongside {
+    handle: RecordingHandle
+    stoppedAt?: number
+  }
+  const micAlongside = new WeakMap<TakeHandle, MicAlongside>()
+  /** Longest sound kept along a MIDI take (seconds): 10 minutes of samples are about 100 MB in memory. */
+  const MIC_ALONGSIDE_SECONDS = 600
+
+  /** Debug: the microphone records the piano while the MIDI take goes on, and stops with it. */
+  function listenAlongside(take: MidiTakeHandle): void {
+    if (!audioInput) return
+    const mic: MicAlongside = {
+      handle: audioInput.start({
+        monitor: { endSilence: Infinity, maxSeconds: MIC_ALONGSIDE_SECONDS, waitSeconds: Infinity },
+      }),
+    }
+    micAlongside.set(take, mic)
+    void take.done.then((result) => {
+      mic.stoppedAt = performance.now()
+      if (result) mic.handle.finish()
+      else mic.handle.cancel()
+    })
+  }
+
+  /**
+   * The sound recorded along a MIDI take, as WAV, and where the MIDI capture starts in it (seconds): the
+   * microphone stopped with the take, so its first sample came its duration earlier, to a block of samples.
+   */
+  async function soundAlongside(
+    take: TakeHandle,
+    result: MidiRecording,
+  ): Promise<{ wav: Uint8Array; log: Record<string, unknown> } | undefined> {
+    const mic = micAlongside.get(take)
+    if (!mic) return undefined
+    const audio = await mic.handle.done
+    if (!audio) return undefined
+    const seconds = audio.samples.length / audio.sampleRate
+    const origin = result.origin ?? result.take.firstNote()
+    const audioStart = (mic.stoppedAt ?? performance.now()) - seconds * 1000
+    const offset = origin === undefined ? undefined : Math.round(origin - audioStart) / 1000
+    return {
+      wav: encodeWav(resample(audio.samples, audio.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE),
+      log: { seconds: Math.round(seconds * 1000) / 1000, sampleRate: audio.sampleRate, offset },
+    }
+  }
 
   const RECORD_REASONS: Record<string, string> = {
     nothing: 'Rien entendu : jouez, chantez ou tapez plus près du micro.',
@@ -778,10 +826,12 @@
       const reasons = midi ? MIDI_REASONS : RECORD_REASONS
       return { reason: handle.reason && (reasons[handle.reason] ?? handle.reason) }
     }
-    // MIDI: the notes are exact, nothing to transcribe and no sound to keep (a .mid is made from the capture).
+    // MIDI: the notes are exact, nothing to transcribe and no sound to keep (a .mid is made from the capture),
+    // except the microphone recorded alongside (debug setting).
     if ('take' in result) {
       recording = undefined
       const data = midiCapture(result, kind)
+      const mic = await soundAlongside(handle, result)
       void logEvent(
         'recording',
         {
@@ -791,10 +841,12 @@
           devices: result.devices,
           messages: result.take.messages,
           capture: data,
+          // Debug: the microphone along the take; `offset`, seconds into the sound where the capture starts.
+          ...(mic ? { mic: mic.log } : {}),
         },
         projectId,
       )
-      return data.notes.length > 0 ? { data } : { reason: MIDI_REASONS.nothing }
+      return data.notes.length > 0 ? { data, wav: mic?.wav } : { reason: MIDI_REASONS.nothing }
     }
     if (recording) recording.phase = 'analyzing'
     try {

@@ -394,6 +394,11 @@
         Garder aussi le son des commandes dictées (le micro est ouvert deux fois : sur certains téléphones, la dictée peut
         en souffrir)
       </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.debug.micWithMidi} disabled={!audioInput || !midiAvailable} />
+        Enregistrer aussi le micro pendant une prise MIDI (le son du piano est gardé avec la prise, pour comparer la transcription
+        audio à ce qui a été joué)
+      </label>
     {/if}
     <div class="debug-actions">
       <button type="button" onclick={exportDebug} disabled={debugBusy || !onExportDebug}>

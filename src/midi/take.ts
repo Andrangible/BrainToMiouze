@@ -112,6 +112,11 @@ export class MidiTake {
     return this.sounding.size > 0 || (open !== undefined && open.end === undefined && this.notes.length > 0)
   }
 
+  /** When the first note was struck (ms), if one was. */
+  firstNote(): number | undefined {
+    return this.notes[0]?.start
+  }
+
   status(now = this.latest): MidiTakeStatus {
     const first = this.notes[0]?.start
     return {
