@@ -8,7 +8,7 @@ import { measureVoices, setVoiceEvents, tidyRests, trimVoices } from '../voices'
 import { EngineError, type OpResult } from './errors'
 import { measureIndex } from './position'
 import { dropChordsPast } from './chordSymbols'
-import { fullMeasureRest } from './timeline'
+import { ensureMeasureCount, fullMeasureRest } from './timeline'
 
 export interface SetKeyTimeParams {
   /** 1-based measure where the change starts (default 1). */
@@ -61,8 +61,12 @@ function refit(score: Score, events: Event[], newLength: Fraction, where: string
 /** Sets the key and/or time signature from a measure up to the next change (or the end). */
 export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
   if (!params.key && !params.time) throw new EngineError('Give a key, a time signature, or both')
-  const start = measureIndex(score, params.measure ?? 1)
+  // The measure after the last one is added: the next part of a take after free measures or a cadenza
+  // gets its time before it is written.
+  const start = measureIndex(score, params.measure ?? 1, { allowAppend: true })
   const parts: string[] = []
+  const added = start === score.measures.length
+  if (added) ensureMeasureCount(score, start + 1)
 
   if (params.key) {
     const key = keyFromTonic(params.key.tonic, params.key.mode)
@@ -92,9 +96,14 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
         dropChordsPast(staff, i, measureLength(time))
       }
       score.measures[i].time = { ...time }
+      delete score.measures[i].timeHidden
     }
     parts.push(`time ${beats}/${beatType}`)
   }
 
-  return { changedIds: [], warnings: [], summary: `Set ${parts.join(' and ')} from measure ${start + 1}` }
+  return {
+    changedIds: [],
+    warnings: [],
+    summary: `Set ${parts.join(' and ')} from measure ${start + 1}${added ? ` (measure ${start + 1} added, empty)` : ''}`,
+  }
 }

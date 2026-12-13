@@ -48,6 +48,29 @@ export interface RenderOptions {
    */
   from?: number
   to?: number
+  /**
+   * "free": measures of their own lengths, found on the downbeats (`Rendered.measures`); "cadenza": one
+   * tempo for the whole take, the notes in simple values by their relative lengths.
+   */
+  time?: CaptureTime
+}
+
+export const CAPTURE_TIMES = ['free', 'cadenza'] as const
+export type CaptureTime = (typeof CAPTURE_TIMES)[number]
+
+/**
+ * The tempo of a cadenza: its typical note (the median time between attacks) is a sixteenth, or an
+ * eighth when the notes are slow.
+ */
+export function cadenzaQpm(onsets: Onset[]): number {
+  const gaps = onsets
+    .slice(1)
+    .map((onset, i) => onset.time - onsets[i].time)
+    .sort((a, b) => a - b)
+  if (gaps.length === 0) return 60
+  const median = gaps[gaps.length >> 1]
+  const perQuarter = median < 0.3 ? 4 : 2
+  return Math.min(240, Math.max(30, Math.round(60 / (perQuarter * median))))
 }
 
 export interface Rendered {
@@ -64,6 +87,8 @@ export interface Rendered {
   clickQpm?: number
   /** Long takes: slowest and fastest tempos followed (quarter notes per minute). */
   range?: [number, number]
+  /** time "free": beats of each measure from the anchor's. */
+  measures?: number[]
   /** With `hand`: 2 when the hand plays two voices (a note held under or over the others). */
   layers?: 1 | 2
   /** With two layers: the one that holds the held notes (2 for a bass held under chords). */
@@ -394,6 +419,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   let qpm: number | undefined
   let tempo: Rendered['tempo']
   let range: [number, number] | undefined
+  let measures: number[] | undefined
   let count: number
   let tripletBeats = 0
   let layers: 1 | 2 = 1
@@ -434,16 +460,20 @@ export function renderCapture(options: RenderOptions): Rendered {
     const placed = placeOnsets(onsets, {
       plan,
       anchor,
-      qpm: options.qpm,
-      click: options.qpm === undefined ? section.click : undefined,
+      qpm: options.qpm ?? (options.time === 'cadenza' ? cadenzaQpm(onsets) : undefined),
+      click: options.qpm === undefined && !options.time ? section.click : undefined,
+      free: options.time === 'free',
+      steady: options.time === 'cadenza',
       time: section.windowed ? estimateTimeOf(onsets) : estimateTime(capture),
       taps: capture.kind === 'rhythm',
       label: (onset) => onsetLabel(capture, onset, firstName(onset)),
     })
     warnings.push(...placed.warnings)
     qpm = placed.qpm
-    tempo = placed.tempo
+    // A cadenza's tempo is the engine's choice unless one was given.
+    tempo = options.time === 'cadenza' && options.qpm === undefined ? 'estimated' : placed.tempo
     range = placed.range
+    measures = placed.measures
     const timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
     if (timed.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
     // The notes of a list of timed onsets, as spans (pitches from `midisOf`).
@@ -517,6 +547,7 @@ export function renderCapture(options: RenderOptions): Rendered {
     tempo,
     ...(drifted ? { clickQpm: click } : {}),
     ...(range && Math.round(range[0]) !== Math.round(range[1]) ? { range } : {}),
+    ...(measures ? { measures } : {}),
     tripletBeats,
     ...(options.hand ? { layers, ...(heldLayer ? { heldLayer } : {}) } : {}),
     warnings,

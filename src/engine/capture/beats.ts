@@ -310,6 +310,8 @@ export interface MeasureTrack {
   downbeats: number[]
   /** Slowest and fastest measures, in quarter notes per minute. */
   range: [number, number]
+  /** Free measures: the number of beats of each measure from the anchor, the last one included. */
+  measures?: number[]
 }
 
 export interface MeasureOptions {
@@ -326,6 +328,65 @@ export interface MeasureOptions {
    * from the likely time of the take (`time.ts`). Default: the quarter closest to PREFERRED_QPM.
    */
   qpm?: number
+  /**
+   * Free measures: each measure has its own number of beats (2 to 6), found on the downbeats; the anchor
+   * is a downbeat, and `toBarline` and `measure` are not used.
+   */
+  free?: boolean
+}
+
+/** Free measures: their lengths in beats, and the cost of each (a measure of 4 beats is the usual one). */
+const FREE_LENGTHS: Record<number, number> = { 2: 1.2, 3: 0.4, 4: 0, 5: 1.5, 6: 1 }
+/** Cost of a measure that does not hold a whole number of beats, per squared beat. */
+const FREE_FIT = 10
+/** Cost of a change of time signature between two measures. */
+const FREE_CHANGE = 1
+
+/**
+ * Pass 2 for free measures: downbeats among the nodes, each measure a whole number of beats (2 to 6), a
+ * change of length paying `FREE_CHANGE`. `index`: positions of the nodes in beats from the anchor.
+ */
+function freeDownbeats(
+  nodes: { time: number; strength: number }[],
+  index: number[],
+  lastIndex: number,
+): { downbeats: number[]; counts: number[] } {
+  const lengths = Object.keys(FREE_LENGTHS).map(Number)
+  const longest = Math.max(...lengths)
+  const fit = (beats: number) => {
+    const k = Math.round(beats)
+    return k in FREE_LENGTHS ? { k, cost: FREE_FIT * (beats - k) ** 2 + FREE_LENGTHS[k] } : undefined
+  }
+  // best[j][k]: best path whose last measure, of k beats, ends on node j.
+  const best = nodes.map(() => new Map<number, { value: number; from: number; fromK: number }>())
+  for (let j = 0; j < nodes.length; j++) {
+    const first = fit(index[j])
+    if (first) best[j].set(first.k, { value: nodes[j].strength - first.cost, from: -1, fromK: 0 })
+    for (let i = j - 1; i >= 0 && index[j] - index[i] <= longest + 0.5; i--) {
+      const measure = fit(index[j] - index[i])
+      if (!measure) continue
+      for (const [k, entry] of best[i]) {
+        const value = entry.value + nodes[j].strength - measure.cost - (k === measure.k ? 0 : FREE_CHANGE)
+        const current = best[j].get(measure.k)
+        if (!current || value > current.value) best[j].set(measure.k, { value, from: i, fromK: k })
+      }
+    }
+  }
+  // The last downbeat: the attacks after it fit in one measure.
+  let end: { j: number; k: number; value: number } | undefined
+  for (let j = 0; j < nodes.length; j++) {
+    if (lastIndex - index[j] > longest - 0.5) continue
+    for (const [k, entry] of best[j]) if (!end || entry.value > end.value) end = { j, k, value: entry.value }
+  }
+  const downbeats: number[] = []
+  const counts: number[] = []
+  for (let at = end; at;) {
+    const entry = best[at.j].get(at.k)!
+    downbeats.push(nodes[at.j].time)
+    counts.push(at.k)
+    at = entry.from < 0 ? undefined : { j: entry.from, k: entry.fromK, value: 0 }
+  }
+  return { downbeats: downbeats.reverse(), counts: counts.reverse() }
 }
 
 /**
@@ -343,11 +404,15 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
   // dotted quarter (in a compound meter) only when that tempo is asked for.
   const target = options.qpm ?? PREFERRED_QPM
   const candidates = options.qpm === undefined ? [12, 6, 3] : [24, 18, 12, 6, 3]
-  const fits = candidates.filter(
-    (ticks) =>
-      options.measure % ticks === 0 && (ticks !== 18 || options.beat === 18) && (ticks !== 24 || options.beat !== 18),
-  )
-  if (fits.length === 0 || options.measure % options.beat !== 0) return undefined
+  const fits = options.free
+    ? candidates.filter((ticks) => ticks <= options.beat && options.beat % ticks === 0)
+    : candidates.filter(
+        (ticks) =>
+          options.measure % ticks === 0 &&
+          (ticks !== 18 || options.beat === 18) &&
+          (ticks !== 24 || options.beat !== 18),
+      )
+  if (fits.length === 0 || (!options.free && options.measure % options.beat !== 0)) return undefined
   const qpmAt = (ticks: number) => (60 * ticks) / (QUARTER * median)
   const pulseTicks = fits.reduce((best, ticks) =>
     Math.abs(Math.log(qpmAt(ticks) / target)) < Math.abs(Math.log(qpmAt(best) / target)) ? ticks : best,
@@ -370,6 +435,12 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
   }
   nodes.sort((x, y) => x.time - y.time)
   const index = nodes.map((node) => pulseIndex(pulse, node.time))
+  if (options.free) {
+    // The end of the last notes: the last measure holds them.
+    const last = onsets.at(-1)!
+    const lastEnd = Math.max(last.end, ...last.notes.map(({ note }) => note.start + note.duration))
+    return freeTrack(curve, pulse, nodes, index, { start: options.start, lastTime, lastEnd, pulseTicks, ticks })
+  }
   const best = new Float64Array(nodes.length).fill(-Infinity)
   const back = new Int32Array(nodes.length).fill(-1)
   // The first barline: `first` pulses after the anchor.
@@ -426,5 +497,48 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
     ticks,
     downbeats,
     range: [Math.min(...qpms), Math.max(...qpms)],
+  }
+}
+
+/** Passes 2 and 3 for free measures (`MeasureOptions.free`). */
+function freeTrack(
+  curve: Curve,
+  pulse: number[],
+  nodes: { time: number; strength: number }[],
+  pulseIndexes: number[],
+  options: { start: number; lastTime: number; lastEnd: number; pulseTicks: number; ticks: number },
+): MeasureTrack | undefined {
+  const { start, lastTime, lastEnd, pulseTicks, ticks } = options
+  // Positions in beats from the anchor (the anchor is a downbeat: nodes on it are not barlines).
+  const perBeat = ticks / pulseTicks
+  const index = pulseIndexes.map((value) => value / perBeat)
+  const lastIndex = pulseIndex(pulse, lastTime) / perBeat
+  const keep = nodes.flatMap((_, j) => (index[j] > 0.5 ? [j] : []))
+  const { downbeats, counts } = freeDownbeats(
+    keep.map((j) => nodes[j]),
+    keep.map((j) => index[j]),
+    lastIndex,
+  )
+  const beats = [start]
+  const bounds = [start, ...downbeats]
+  bounds.slice(1).forEach((time, k) => beats.push(...subdivide(curve, bounds[k], time, counts[k]), time))
+  const last = bounds.at(-1)!
+  const lengths = pulse.slice(1).map((time, i) => time - pulse[i])
+  const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
+  const period = downbeats.length > 0 ? (last - bounds.at(-2)!) / counts.at(-1)! : median * perBeat
+  for (let time = last + period; time <= lastTime + period; time += period) beats.push(time)
+  // The last measure: up to the end of the last notes (a quarter of a beat more is let go), at least the beat
+  // of the last attack and two beats.
+  const longest = Math.max(...Object.keys(FREE_LENGTHS).map(Number))
+  const attack = Math.floor((lastTime - last) / period) + 1
+  const lastCount = Math.min(longest, Math.max(2, attack, Math.ceil((lastEnd - last) / period - 0.25)))
+  const qpms = bounds.slice(1).map((time, k) => (60 * ((counts[k] * ticks) / QUARTER)) / (time - bounds[k]))
+  if (qpms.length === 0) qpms.push(60 / (period * (QUARTER / ticks)))
+  return {
+    beats,
+    ticks,
+    downbeats,
+    range: [Math.min(...qpms), Math.max(...qpms)],
+    measures: [...counts, lastCount],
   }
 }

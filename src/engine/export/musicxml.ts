@@ -316,8 +316,12 @@ function writeAttributes(
   divisions: number,
 ): void {
   const keyChanged = !previous || previous.key.fifths !== info.key.fifths || previous.key.mode !== info.key.mode
+  // After a hidden time signature (a cadenza), the next one is printed even when it is the same.
   const timeChanged =
-    !previous || previous.time.beats !== info.time.beats || previous.time.beatType !== info.time.beatType
+    !previous ||
+    previous.time.beats !== info.time.beats ||
+    previous.time.beatType !== info.time.beatType ||
+    !!previous.timeHidden !== !!info.timeHidden
   if (previous && !keyChanged && !timeChanged) return
   xml.open('attributes')
   if (!previous) xml.leaf('divisions', divisions)
@@ -325,7 +329,11 @@ function writeAttributes(
     xml.open('key').leaf('fifths', info.key.fifths).leaf('mode', info.key.mode).close()
   }
   if (timeChanged) {
-    xml.open('time').leaf('beats', info.time.beats).leaf('beat-type', info.time.beatType).close()
+    xml
+      .open('time', info.timeHidden ? { 'print-object': 'no' } : {})
+      .leaf('beats', info.time.beats)
+      .leaf('beat-type', info.time.beatType)
+      .close()
   }
   if (!previous) {
     if (staves.length > 1) xml.leaf('staves', staves.length).leaf('part-symbol', 'brace')

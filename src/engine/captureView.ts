@@ -120,7 +120,8 @@ export function captureDetails(score: Score, capture: Capture): string {
     ...(sections
       ? [
           `  ${sectionsText(sections)}. To write them apart (the user asks for parts, or a meter change in the take), ` +
-            'call insert_capture once per section with from/to, each one from the measure after the previous one',
+            'call insert_capture once per section with from/to, each one from the measure after the previous one; ' +
+            'a free section: time "free" (measures of the lengths played) or "cadenza" (one unmeasured measure)',
         ]
       : []),
     `  ${onsetsText(capture, key)}`,

@@ -146,6 +146,8 @@ interface RawMeasure {
   implicit: boolean
   /** Its right barline, when double or final. */
   barline?: BarStyle
+  /** Its time signature is written with print-object="no" (a cadenza). */
+  timeHidden?: true
   /** End of the last note or rest of the measure, from the file's durations. */
   contentEnd: Fraction
 }
@@ -371,6 +373,7 @@ function readPart(
           if (timeNode) {
             const time = readTime(timeNode, warnings, measureNumber)
             if (time) measure.time = time
+            if (time && attr(timeNode, 'print-object') === 'no') measure.timeHidden = true
           }
           for (const clefNode of children(node, 'clef')) {
             const staff = int(attr(clefNode, 'number')) ?? 1
@@ -914,7 +917,12 @@ function measureInfos(parts: RawPart[], count: number, warnings: ImportWarnings)
     time = first?.time ?? time
     // A final barline on the last measure is the default one.
     const barline = first?.barline === 'final' && i === count - 1 ? undefined : first?.barline
-    infos.push({ key: { ...key }, time: { ...time }, ...(barline ? { barline } : {}) })
+    infos.push({
+      key: { ...key },
+      time: { ...time },
+      ...(barline ? { barline } : {}),
+      ...(first?.timeHidden ? { timeHidden: true as const } : {}),
+    })
     parts.slice(1).forEach((part, p) => {
       const m = part.measures[i]
       others[p] = { key: m?.key ?? others[p].key, time: m?.time ?? others[p].time }

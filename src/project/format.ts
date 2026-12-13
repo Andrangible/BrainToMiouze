@@ -103,6 +103,7 @@ const scoreSchema = z.looseObject({
         key: z.looseObject({ fifths: z.number().int(), mode: z.enum(['major', 'minor']) }),
         time: z.looseObject({ beats: z.number().int().positive(), beatType: z.number().int().positive() }),
         barline: z.enum(['double', 'final']).optional(),
+        timeHidden: z.literal(true).optional(),
       }),
     )
     .min(1),

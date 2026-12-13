@@ -210,6 +210,11 @@ export interface MeasureInfo {
   time: TimeSignature
   /** The barline at the end of the measure, when not a plain one (absent before 13 Dec. 2026). */
   barline?: BarStyle
+  /**
+   * The time signature is not printed in this measure (a cadenza: one measure as long as its notes).
+   * Absent before 13 Dec. 2026.
+   */
+  timeHidden?: true
 }
 
 /**

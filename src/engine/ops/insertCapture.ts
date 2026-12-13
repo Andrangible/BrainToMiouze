@@ -4,9 +4,9 @@
  * with given pitches ("rhythm").
  */
 import type { Voice } from '../capture/chords'
-import { fromTicks, toTicks, Timeline } from '../capture/meter'
+import { fromTicks, QUARTER, toTicks, Timeline } from '../capture/meter'
 import type { Grid } from '../capture/quantize'
-import { type Hand, type Keep, renderCapture, type Rendered, sectionText } from '../capture/render'
+import { type CaptureTime, type Hand, type Keep, renderCapture, type Rendered, sectionText } from '../capture/render'
 import { measureLength } from '../model/duration'
 import { formatPitch, midiNumber, transposeOctaves } from '../model/pitch'
 import type { Score, Staff } from '../model/types'
@@ -16,8 +16,8 @@ import { buildEvents, changedIdsOf, extendTrillLines } from './insertNotes'
 import { centerMidi, rangeWarnings, resolvePitch } from './pitches'
 import { beatOffset, measureIndex, voiceIndex, voiceText } from './position'
 import { findStaff } from './staves'
-import { showBareRests, voiceEvents } from '../voices'
-import { writeEvents } from './timeline'
+import { measureEvents, showBareRests, voiceEvents } from '../voices'
+import { ensureMeasureCount, writeEvents } from './timeline'
 
 /** Measures a capture may fill: a long MIDI take (ten minutes at quarter = 120 in 4/4 is 300 measures). */
 const MAX_MEASURES = 400
@@ -45,6 +45,91 @@ export interface InsertCaptureParams {
   from?: number
   /** Only the part of the capture before this time (seconds). */
   to?: number
+  /**
+   * "free": the measures take the lengths found in the take (2 to 6 beats, a time signature each);
+   * "cadenza": one measure as long as its notes, its time signature not printed. From beat 1 of
+   * `measure`, on measures still empty.
+   */
+  time?: CaptureTime
+}
+
+/** Longest cadenza measure, in quarter notes (the longest time signature the engine writes). */
+const CADENZA_QUARTERS = 32
+
+/** "4/4 (m1–3), 3/4 (m4), 5/4 (m5)". */
+function timesText(score: Score, from: number, to: number): string {
+  const runs: string[] = []
+  for (let i = from; i <= to;) {
+    const time = score.measures[i].time
+    let j = i
+    while (
+      j < to &&
+      score.measures[j + 1].time.beats === time.beats &&
+      score.measures[j + 1].time.beatType === time.beatType
+    )
+      j++
+    runs.push(`${time.beats}/${time.beatType} (${i === j ? `m${i + 1}` : `m${i + 1}–${j + 1}`})`)
+    i = j + 1
+  }
+  return runs.join(', ')
+}
+
+/**
+ * time "free" or "cadenza": a first rendering finds the measures (on measures set to 4/4, or one long
+ * measure), whose time signatures are then set; the capture is written on them afterwards.
+ */
+function prepareMeasures(
+  score: Score,
+  index: number,
+  params: InsertCaptureParams,
+  render: (timeline: Timeline) => Rendered,
+): string {
+  const what = `time "${params.time}"`
+  if (params.keep === 'pitches') throw new EngineError(`${what} keeps the rhythm played: use keep "both" or "rhythm"`)
+  for (let i = index; i < score.measures.length; i++) {
+    for (const staff of score.staves) {
+      const measure = staff.measures[i]
+      if (
+        measureEvents(measure).some((event) => event.kind === 'note') ||
+        measure.dynamics.length ||
+        measure.chords?.length
+      ) {
+        throw new EngineError(
+          `${what} sets the time signatures from measure ${index + 1}, which must be empty on every staff up to the end ` +
+            `(measure ${i + 1} of ${staff.name} is not): write it after the last measure, or delete these measures first`,
+        )
+      }
+    }
+  }
+  const original = score.measures.map((info) => ({ ...info.time }))
+  const setTime = (i: number, beats: number, hidden = false) => {
+    ensureMeasureCount(score, i + 1)
+    score.measures[i].time = { beats, beatType: 4 }
+    if (hidden) score.measures[i].timeHidden = true
+    else delete score.measures[i].timeHidden
+  }
+  if (params.time === 'free') {
+    for (let i = index; i < score.measures.length; i++) setTime(i, 4)
+    const measures = render(new Timeline(score, index + MAX_MEASURES)).measures
+    if (!measures) throw new EngineError(`${what}: no measures found`)
+    measures.forEach((beats, k) => setTime(index + k, beats))
+    const last = index + measures.length - 1
+    // Empty measures after them get their time signatures back.
+    for (let i = last + 1; i < original.length; i++) score.measures[i].time = original[i]
+    return `measures ${index + 1}–${last + 1} in free time: ${timesText(score, index, last)}`
+  }
+  setTime(index, CADENZA_QUARTERS, true)
+  const timeline = new Timeline(score, index + MAX_MEASURES)
+  const rendered = render(timeline)
+  const quarters = Math.ceil((rendered.regionEnd - timeline.start(index)) / QUARTER)
+  if (quarters > CADENZA_QUARTERS) {
+    throw new EngineError(
+      `${params.capture} is too long for one cadenza measure (${quarters} quarter notes, ${CADENZA_QUARTERS} at most): ` +
+        `use time "free", or write it in parts with from/to`,
+    )
+  }
+  setTime(index, Math.max(1, quarters), true)
+  return `measure ${index + 1} as a cadenza: ${Math.max(1, quarters)}/4, time signature not printed`
 }
 
 /** Pitch names with octave for keep "rhythm", resolved near the staff's center. */
@@ -87,9 +172,30 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   const index = measureIndex(score, params.measure, { allowAppend: true })
   const offset = toTicks(beatOffset(score, index, params.beat ?? 1))
   if (offset === undefined) throw new EngineError(`Beat ${params.beat} is not a sixteenth or triplet position`)
+  const octave = params.octave ?? 0
+  let measuresText = ''
+  if (params.time) {
+    if (offset !== 0) throw new EngineError(`time "${params.time}" starts a measure: write it on beat 1`)
+    // The measures are found on all the notes played, the hands together.
+    measuresText = prepareMeasures(score, index, params, (timeline) =>
+      renderCapture({
+        capture,
+        timeline,
+        anchor: timeline.start(index),
+        grid: params.grid,
+        keep: params.keep,
+        qpm: params.tempo,
+        voice: params.chords === 'split' ? 'all' : (params.chords as Voice | undefined),
+        octave: 0,
+        sequence: params.keep === 'rhythm' ? rhythmSequence(staff, params.pitches, octave) : undefined,
+        from: params.from,
+        to: params.to,
+        time: params.time,
+      }),
+    )
+  }
   const timeline = new Timeline(score, index + MAX_MEASURES)
   const anchor = timeline.start(index) + offset
-  const octave = params.octave ?? 0
   const split = params.chords === 'split'
   const partStaves = staff.part ? score.staves.filter((other) => other.part?.id === staff.part!.id) : [staff]
   if (split && partStaves.length < 2) {
@@ -123,6 +229,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
       from: params.from,
       to: params.to,
+      time: params.time,
     })
   for (const target of targets) {
     let rendered: Rendered
@@ -196,8 +303,12 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
     summary:
       `Wrote ${capture.id}${section ? ` ${section}` : ''} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ` +
       `${written.join('; ')}; ` +
+      (measuresText ? `${measuresText}; ` : '') +
       renderedText(first, params.grid, params.tempo) +
-      (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : ''),
+      (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : '') +
+      (params.time
+        ? `. A measure added after these would copy the time of the last one: before writing the next part, set its time with set_key_time at measure ${score.measures.length + 1} (this adds the measure)`
+        : ''),
   }
 }
 

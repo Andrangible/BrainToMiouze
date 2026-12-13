@@ -9,6 +9,7 @@ import { addStaff } from '../engine/ops/addStaff'
 import { addCapture, soundingNotes } from '../engine/ops/captures'
 import { insertCapture } from '../engine/ops/insertCapture'
 import { setKeyTime } from '../engine/ops/setKeyTime'
+import { toMusicXml } from '../engine/export/musicxml'
 import { scoreView } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
 import { captureToMidiFile, isMidiFile, onGrid, readMidiFile } from './file'
@@ -700,5 +701,64 @@ describe('two-part take (FP-7, 13 Dec. 2026)', () => {
     expect(() =>
       insertCapture(sc, { capture: 'c1', staff: sc.staves[0].id, measure: 1, grid: 'auto', keep: 'both', from: 95 }),
     ).toThrow(/c1 has no note from 95\.00 s/)
+  })
+
+  it('writes the free part in measures of their own lengths, the run as a cadenza, then the regular part', () => {
+    const sc = fixtureScore('fp7-two-parts.json', [4, 4])
+    const staff = sc.staves[0].id
+    const base = { capture: 'c1', staff, grid: 'auto', keep: 'both', chords: 'split' } as const
+    const free = insertCapture(sc, { ...base, measure: 1, to: 43.37, time: 'free' })
+    expect(free.summary).toMatch(/measures 1–\d+ in free time: \d\/4 \(m1/)
+    const freeCount = sc.measures.length
+    const times = sc.measures.map((info) => info.time)
+    expect(freeCount).toBeGreaterThanOrEqual(8)
+    for (const time of times) {
+      expect(time.beatType).toBe(4)
+      expect(time.beats).toBeGreaterThanOrEqual(2)
+      expect(time.beats).toBeLessThanOrEqual(6)
+    }
+    expect(new Set(times.map((time) => time.beats)).size).toBeGreaterThan(1)
+    expect(validateScore(sc)).toEqual([])
+
+    const cadenza = insertCapture(sc, { ...base, measure: freeCount + 1, from: 43.37, to: 50.4, time: 'cadenza' })
+    expect(cadenza.summary).toMatch(
+      new RegExp(`measure ${freeCount + 1} as a cadenza: \\d+/4, time signature not printed`),
+    )
+    const run = sc.measures[freeCount]
+    expect(run.timeHidden).toBe(true)
+    expect(sc.measures).toHaveLength(freeCount + 1)
+    expect(run.time.beats).toBeLessThanOrEqual(32)
+    expect(scoreView(sc)).toMatch(new RegExp(`m${freeCount + 1}: [^;]*, \\d+/4 not printed`))
+    expect(toMusicXml(sc)).toContain('<time print-object="no">')
+
+    expect(cadenza.summary).toMatch(new RegExp(`set_key_time at measure ${freeCount + 2} \\(this adds the measure\\)`))
+    expect(setKeyTime(sc, { measure: freeCount + 2, time: { beats: 4, beatType: 4 } }).summary).toMatch(/added, empty/)
+    expect(sc.measures[freeCount + 1]).toMatchObject({ time: { beats: 4, beatType: 4 } })
+    expect(sc.measures[freeCount + 1].timeHidden).toBeUndefined()
+    insertCapture(sc, { ...base, measure: freeCount + 2, from: 50.4 })
+    expect(sc.measures.slice(freeCount + 1).every((info) => info.time.beats === 4)).toBe(true)
+    expect(validateScore(sc)).toEqual([])
+    expect(() => insertCapture(sc, { ...base, measure: freeCount + 2, from: 43.37, time: 'free', beat: 2 })).toThrow(
+      /write it on beat 1/,
+    )
+  })
+
+  it('refuses free measures over notes already written', () => {
+    const sc = fixtureScore('fp7-two-parts.json', [4, 4])
+    const staff = sc.staves[0].id
+    insertCapture(sc, { capture: 'c1', staff, measure: 1, grid: 'auto', keep: 'both', chords: 'split', from: 50.4 })
+    expect(() =>
+      insertCapture(sc, { capture: 'c1', staff, measure: 1, grid: 'auto', keep: 'both', to: 43.37, time: 'free' }),
+    ).toThrow(/must be empty on every staff/)
+    expect(() =>
+      insertCapture(sc, {
+        capture: 'c1',
+        staff,
+        measure: sc.measures.length + 1,
+        grid: 'eighth',
+        keep: 'pitches',
+        time: 'cadenza',
+      }),
+    ).toThrow(/keeps the rhythm played/)
   })
 })

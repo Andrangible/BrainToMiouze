@@ -167,10 +167,13 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
       next.key.fifths === info.key.fifths &&
       next.key.mode === info.key.mode &&
       next.time.beats === info.time.beats &&
-      next.time.beatType === info.time.beatType
+      next.time.beatType === info.time.beatType &&
+      !next.timeHidden &&
+      !info.timeHidden
     if (!same) {
       const range = runStart === index ? `m${index + 1}` : `m${runStart + 1}–${index + 1}`
-      runs.push(`${range}: ${keyName(info.key)}, ${info.time.beats}/${info.time.beatType}`)
+      const hidden = info.timeHidden ? ' not printed (a cadenza: one free measure)' : ''
+      runs.push(`${range}: ${keyName(info.key)}, ${info.time.beats}/${info.time.beatType}${hidden}`)
       runStart = index + 1
     }
   })

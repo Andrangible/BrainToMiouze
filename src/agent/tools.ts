@@ -19,7 +19,7 @@ import { applyRhythm } from '../engine/ops/applyRhythm'
 import { insertCapture } from '../engine/ops/insertCapture'
 import { setBarline } from '../engine/ops/setBarline'
 import { GRIDS } from '../engine/capture/quantize'
-import { KEEPS } from '../engine/capture/render'
+import { CAPTURE_TIMES, KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
 import { pitchInKey } from '../engine/model/pitch'
 import type { DynamicMark, Score } from '../engine/model/types'
@@ -72,7 +72,10 @@ const setKeyTimeInput = z.strictObject({
   measure: z
     .int()
     .optional()
-    .describe('1-based measure where the change starts (default 1); applies up to the next change'),
+    .describe(
+      '1-based measure where the change starts (default 1); applies up to the next change. The measure after the ' +
+        'last one adds an empty measure with this key and time',
+    ),
   key: z
     .strictObject({
       tonic: z.string().describe('Tonic in English letters: "C", "Eb", "F#" (do = C, mi bémol = Eb, fa dièse = F#)'),
@@ -332,6 +335,15 @@ const insertCaptureInput = z.strictObject({
         'For a take in sections (the "sections" of the capture view, or the parts the user names)',
     ),
   to: z.number().optional().describe('Seconds in the capture: write only its part before this time'),
+  time: z
+    .enum(CAPTURE_TIMES)
+    .optional()
+    .describe(
+      'Measures for a free part (from beat 1 of measure, on empty measures): "free" = measures of the lengths ' +
+        'played, 2 to 6 beats, a time signature each ("mesures libres", very free rubato); "cadenza" = one ' +
+        'measure as long as its notes, time signature not printed (a run or a passage without pulse). ' +
+        'Default: the time signature of the score',
+    ),
 })
 
 const applyRhythmInput = z.strictObject({

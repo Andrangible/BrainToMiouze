@@ -10,6 +10,7 @@ import { importScoreFile } from '../../project/import'
 import { toMusicXml } from '../export/musicxml'
 import { buildTestScore } from '../fixtures/testScore'
 import { setBarline } from '../ops/setBarline'
+import { setKeyTime } from '../ops/setKeyTime'
 import { scoreView } from '../scoreView'
 import { formatPitch } from '../model/pitch'
 import type { Event, NoteEvent, Score } from '../model/types'
@@ -357,6 +358,34 @@ describe('barlines', () => {
     expect(scoreView(imported)).toMatch(/Barlines: final after m1, double after m2 /)
     setBarline(imported, { measure: 1, style: 'regular' })
     expect(imported.measures[0].barline).toBeUndefined()
+    expectRoundTrip(score)
+  })
+
+  it('writes the time signature of a cadenza without printing it, and prints the next one again', () => {
+    const score = buildTestScore()
+    setKeyTime(score, { measure: 5, time: { beats: 7, beatType: 4 } })
+    setKeyTime(score, { measure: 6, time: { beats: 7, beatType: 4 } })
+    score.measures[4].timeHidden = true
+    const xml = toMusicXml(score)
+    const measure = (n: number) =>
+      xml.slice(xml.indexOf(`<measure number="${n}"`), xml.indexOf(`<measure number="${n + 1}"`))
+    expect(measure(5)).toMatch(/<time print-object="no">\s*<beats>7<\/beats>/)
+    // Measure 6 has the same time, printed after the cadenza.
+    expect(measure(6)).toMatch(/<time>\s*<beats>7<\/beats>/)
+    const { score: imported } = importXml(xml)
+    expect(imported.measures.map((info) => info.timeHidden)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+    ])
+    expect(scoreView(imported)).toMatch(
+      /m5: [^;]*, 7\/4 not printed \(a cadenza: one free measure\); m6: [^;]*, 7\/4$/m,
+    )
+    setKeyTime(imported, { measure: 5, time: { beats: 8, beatType: 4 } })
+    expect(imported.measures[4].timeHidden).toBeUndefined()
     expectRoundTrip(score)
   })
 })

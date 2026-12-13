@@ -269,6 +269,10 @@ export interface QuantizeOptions {
   click?: { qpm: number; downbeat: number }
   /** Likely time of the take (the one the model sees): the level of its pulse when the score is in it. */
   time?: TimeEstimate
+  /** Free measures (`MeasureOptions.free`): the beats found give each measure its length. */
+  free?: boolean
+  /** A cadenza: one tempo for the whole take, without following the player. */
+  steady?: boolean
 }
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
@@ -402,6 +406,8 @@ export interface FollowedTempo {
   tempo: QuantizedOnsets['tempo']
   /** Slowest and fastest local tempos, quarter notes per minute. */
   range: [number, number]
+  /** Free measures: beats of each measure from the anchor's. */
+  measures?: number[]
 }
 
 /**
@@ -524,8 +530,9 @@ export function followBeats(onsets: Onset[], options: QuantizeOptions): Followed
     start,
     toBarline: meter.length - local,
     measure: meter.length,
-    beat: meter.window,
+    beat: options.free ? QUARTER : meter.window,
     qpm: qpm ?? reading?.qpm,
+    free: options.free,
   })
   if (!track) return undefined
   const { beats, ticks } = track
@@ -549,6 +556,7 @@ export function followBeats(onsets: Onset[], options: QuantizeOptions): Followed
     timing,
     tempo: qpm !== undefined ? 'given' : 'estimated',
     range: track.range,
+    ...(track.measures ? { measures: track.measures } : {}),
   }
 }
 
@@ -569,6 +577,8 @@ export interface PlacedOnsets {
   tempo: QuantizedOnsets['tempo']
   /** Long takes: slowest and fastest local tempos followed (quarter notes per minute). */
   range?: [number, number]
+  /** Free measures: beats of each measure from the anchor's. */
+  measures?: number[]
   warnings: string[]
   /** Position of a played time (seconds), in ticks, not rounded: to place the end of a hand's notes. */
   tickAt(time: number): number
@@ -584,12 +594,20 @@ export function placeOnsets(
 ): PlacedOnsets {
   const { plan, anchor } = options
   // Long takes: the tempo follows the player, and every time below is read at the tempo of the start.
-  const followed =
-    followBeats(played, options) ??
-    followTempo(
-      played.map((onset) => onset.time),
-      options,
+  const followed = options.steady
+    ? undefined
+    : options.free
+      ? followBeats(played, options)
+      : (followBeats(played, options) ??
+        followTempo(
+          played.map((onset) => onset.time),
+          options,
+        ))
+  if (options.free && !followed?.measures) {
+    throw new EngineError(
+      `No steady pulse found for free measures (${played.length} onsets): write this part as a cadenza (time "cadenza")`,
     )
+  }
   const warp = followed?.warp
   const onsets = warp ? played.map((onset) => ({ ...onset, time: warp(onset.time), end: warp(onset.end) })) : played
   // Warnings name the onsets as played.
@@ -676,6 +694,7 @@ export function placeOnsets(
     qpm: quantized.qpm,
     tempo: quantized.tempo,
     ...(followed ? { range: followed.range } : {}),
+    ...(followed?.measures ? { measures: followed.measures } : {}),
     warnings,
     tickAt: (time) => rawTick(warp ? warp(time) : time, timing, anchor),
   }
