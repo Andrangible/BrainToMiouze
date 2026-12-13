@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { Midi } from '@tonejs/midi'
 import { describe, expect, it } from 'vitest'
+import { captureSections } from '../engine/capture/sections'
 import { captureView } from '../engine/captureView'
 import { createEmptyScore } from '../engine/empty'
 import type { Score } from '../engine/model/types'
@@ -653,5 +654,51 @@ describe('two-part take (FP-7, 13 Dec. 2026)', () => {
         .flatMap((measure) => (voice === 1 ? measure.events : (measure.extraVoices?.[voice - 2] ?? [])))
         .filter((event) => event.kind === 'note').length
     expect(count(0, 2)).toBeLessThan(count(0, 1) / 3)
+  })
+
+  it('finds where the playing becomes regular, and writes each section as a take of its own', () => {
+    const sc = fixtureScore('fp7-two-parts.json', [4, 4])
+    const sections = captureSections(sc.captures![0])!
+    expect(sections).toHaveLength(2)
+    expect(sections[1].from).toBeGreaterThan(40)
+    expect(sections[1].from).toBeLessThan(52)
+    expect(sections[1].time?.clear).toBe(true)
+    expect(captureView(sc)).toMatch(
+      /sections where the playing changes: 0\.00–\d+\.\d+ s free.*; from \d+\.\d+ s regular, likely 4\/4/,
+    )
+    // A take clear as a whole has no sections.
+    expect(captureSections(fixtureScore('fp7-rubato.json').captures![0])).toBeUndefined()
+
+    const first = insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      to: 50.4,
+    })
+    expect(first.summary).toMatch(/^Wrote c1 up to 50\.40 s/)
+    const next = sc.measures.length + 1
+    const second = insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: next,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      from: 50.4,
+    })
+    expect(second.summary).toMatch(/^Wrote c1 from 50\.40 s .*tempo quarter = (6\d|7[0-4]) \(estimated\)/)
+    expect(validateScore(sc)).toEqual([])
+    // The regular part: Db2 or F2 on its downbeats, measure after measure.
+    const left = staffLine(sc, 1)
+      .split(' | ')
+      .slice(next - 1)
+    expect(left.length).toBeGreaterThanOrEqual(10)
+    for (const measure of left.slice(0, 8)) expect(measure).toMatch(/^m\d+: (3\[)?(<)?Db2/)
+    expect(() =>
+      insertCapture(sc, { capture: 'c1', staff: sc.staves[0].id, measure: 1, grid: 'auto', keep: 'both', from: 95 }),
+    ).toThrow(/c1 has no note from 95\.00 s/)
   })
 })

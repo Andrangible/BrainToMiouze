@@ -6,7 +6,7 @@
 import type { Voice } from '../capture/chords'
 import { fromTicks, toTicks, Timeline } from '../capture/meter'
 import type { Grid } from '../capture/quantize'
-import { type Hand, type Keep, renderCapture, type Rendered } from '../capture/render'
+import { type Hand, type Keep, renderCapture, type Rendered, sectionText } from '../capture/render'
 import { measureLength } from '../model/duration'
 import { formatPitch, midiNumber, transposeOctaves } from '../model/pitch'
 import type { Score, Staff } from '../model/types'
@@ -41,6 +41,10 @@ export interface InsertCaptureParams {
   chords?: Voice | 'split'
   /** 1-based voice of the staff (default 1); the other voices stay. */
   voice?: number
+  /** Only the part of the capture from this time (seconds in the capture), written as a take of its own. */
+  from?: number
+  /** Only the part of the capture before this time (seconds). */
+  to?: number
 }
 
 /** Pitch names with octave for keep "rhythm", resolved near the staff's center. */
@@ -53,6 +57,7 @@ export function rhythmSequence(staff: Staff, pitches: string[] | undefined, octa
 export function renderedText(
   rendered: Pick<Rendered, 'qpm' | 'tempo' | 'clickQpm' | 'tripletBeats' | 'range'>,
   grid: Grid,
+  given?: number,
 ): string {
   const parts = [`grid ${grid}`]
   if (rendered.tripletBeats > 0) parts.push(`eighth-note triplets in ${rendered.tripletBeats} beat(s)`)
@@ -61,7 +66,13 @@ export function renderedText(
       rendered.clickQpm !== undefined
         ? `count-in at ${Math.round(rendered.clickQpm)}, played ${rendered.qpm < rendered.clickQpm ? 'slower' : 'faster'}`
         : { click: 'count-in', given: 'given', estimated: 'estimated' }[rendered.tempo!]
-    parts.push(`tempo quarter = ${Math.round(rendered.qpm)} (${source})`)
+    // A long take followed from a given tempo: the tempo found differs a little from the one given.
+    const followed = rendered.tempo === 'given' && given !== undefined && Math.round(given) !== Math.round(rendered.qpm)
+    parts.push(
+      followed
+        ? `tempo quarter ≈ ${Math.round(rendered.qpm)} (pulse level from the given ${Math.round(given)})`
+        : `tempo quarter = ${Math.round(rendered.qpm)} (${source})`,
+    )
     if (rendered.range) {
       parts.push(`then followed between ${Math.round(rendered.range[0])} and ${Math.round(rendered.range[1])}`)
     }
@@ -110,6 +121,8 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       layer,
       octave: params.keep === 'rhythm' ? 0 : octave,
       sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
+      from: params.from,
+      to: params.to,
     })
   for (const target of targets) {
     let rendered: Rendered
@@ -176,12 +189,14 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
     }
   }
   if (!first) throw new EngineError(`${capture.id} is empty: nothing was heard`)
+  const section = sectionText(params.from, params.to)
   return {
     changedIds,
     warnings,
     summary:
-      `Wrote ${capture.id} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ${written.join('; ')}; ` +
-      renderedText(first, params.grid) +
+      `Wrote ${capture.id}${section ? ` ${section}` : ''} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ` +
+      `${written.join('; ')}; ` +
+      renderedText(first, params.grid, params.tempo) +
       (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : ''),
   }
 }

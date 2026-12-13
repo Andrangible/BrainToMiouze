@@ -7,6 +7,7 @@ import { groupOnsets } from './capture/chords'
 import { estimateKey, keyLabel, spellingKey } from './capture/key'
 import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
+import { captureSections, sectionsText } from './capture/sections'
 import { inputsText } from './capture/spell'
 import { estimateTime, timeText } from './capture/time'
 import { formatPitchInKey, spellMidi } from './model/pitch'
@@ -113,7 +114,18 @@ function previewText(capture: Capture, score: Score): string {
 /** Detailed view of one capture (header, notes, default reading). */
 export function captureDetails(score: Score, capture: Capture): string {
   const key = score.measures[score.measures.length - 1].key
-  return [header(capture, key), `  ${onsetsText(capture, key)}`, `  ${previewText(capture, score)}`].join('\n')
+  const sections = captureSections(capture)
+  return [
+    header(capture, key),
+    ...(sections
+      ? [
+          `  ${sectionsText(sections)}. To write them apart (the user asks for parts, or a meter change in the take), ` +
+            'call insert_capture once per section with from/to, each one from the measure after the previous one',
+        ]
+      : []),
+    `  ${onsetsText(capture, key)}`,
+    `  ${previewText(capture, score)}`,
+  ].join('\n')
 }
 
 /** All captures, the most recent ones in detail; empty when there is none. */

@@ -277,6 +277,7 @@ export function applyRhythm(score: Score, params: ApplyRhythmParams): OpResult {
       renderedText(
         { qpm: placed.qpm, tempo: placed.tempo, tripletBeats: placed.ternary.size, range: placed.range },
         params.grid,
+        params.tempo,
       ),
   }
 }

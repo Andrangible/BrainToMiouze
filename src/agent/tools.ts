@@ -312,6 +312,14 @@ const insertCaptureInput = z.strictObject({
         'and writes the notes a hand holds under or over its other notes in the next voice of its staff',
     ),
   voice: voiceInput,
+  from: z
+    .number()
+    .optional()
+    .describe(
+      'Seconds in the capture: write only its part from this time, as a take of its own (own tempo, time, beats). ' +
+        'For a take in sections (the "sections" of the capture view, or the parts the user names)',
+    ),
+  to: z.number().optional().describe('Seconds in the capture: write only its part before this time'),
 })
 
 const applyRhythmInput = z.strictObject({

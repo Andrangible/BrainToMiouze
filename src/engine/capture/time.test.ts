@@ -128,7 +128,7 @@ describe('time of a written capture', () => {
       tempo: 70,
     })
     expect(score.measures).toHaveLength(6)
-    expect(result.summary).toMatch(/quarter = (69|7\d) \(given\)/)
+    expect(result.summary).toMatch(/quarter (= (69|7\d) \(given\)|≈ (69|7\d) \(pulse level from the given 70\))/)
   })
 
   it('asks about André’s Chopin prelude (12 Dec. 2026), and writes its 3/4 on the score’s barlines', () => {

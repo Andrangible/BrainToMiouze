@@ -9,7 +9,7 @@ import { soundingNotes } from '../ops/captures'
 import { EngineError } from '../ops/errors'
 import type { NoteInput } from '../ops/insertNotes'
 import { groupOnsets, type Onset, type Voice } from './chords'
-import { estimateTime } from './time'
+import { estimateTime, estimateTimeOf } from './time'
 import { spellingKey } from './key'
 import type { Timeline } from './meter'
 import { type Grid, GridPlan, type PlacedOnsets, placeOnsets, type TimedOnset, type TupletWindow } from './quantize'
@@ -42,6 +42,12 @@ export interface RenderOptions {
   octave?: number
   /** keep "rhythm": pitch names with octave, used in turn for the onsets (one entry per onset, chords allowed). */
   sequence?: string[][]
+  /**
+   * Only the onsets from `from` to `to` (seconds in the capture), written as a take of their own (tempo,
+   * time and beats found on them alone); notes still sounding at `to` end there.
+   */
+  from?: number
+  to?: number
 }
 
 export interface Rendered {
@@ -246,6 +252,42 @@ export function mergeLayers(upper: Span[], lower: Span[]): [Span[], Span[]] {
   return [merged, left]
 }
 
+/** "from 43.37 s to 50.43 s", "from 43.37 s", "up to 50.43 s". */
+export function sectionText(from?: number, to?: number): string {
+  if (from !== undefined && to !== undefined) return `from ${seconds(from)} to ${seconds(to)}`
+  return from !== undefined ? `from ${seconds(from)}` : to !== undefined ? `up to ${seconds(to)}` : ''
+}
+
+/**
+ * The onsets of a capture between two times (seconds), for writing a take in sections (André, 13 Dec.
+ * 2026: a free rubato part, then a regular one from the middle). Notes keep their numbers; those still
+ * sounding at `to` end there; a count-in only counts for a section from the start.
+ */
+export function captureSection(capture: Capture, from?: number, to?: number) {
+  const windowed = from !== undefined || to !== undefined
+  const start = from ?? 0
+  const end = to ?? Infinity
+  if (windowed && !(start >= 0 && end > start)) {
+    throw new EngineError(`Invalid section of ${capture.id} (${sectionText(from, to)}): "from" must be before "to"`)
+  }
+  // An arpeggiated chord may begin a little before the time given.
+  const SLACK = 0.03
+  const notes = soundingNotes(capture).map((note) =>
+    note.start < end && note.start + note.duration > end
+      ? { ...note, duration: Math.round((end - note.start) * 1000) / 1000 }
+      : note,
+  )
+  return {
+    windowed,
+    to: end,
+    click: start > SLACK ? undefined : capture.click,
+    onsets: (voice: Voice): Onset[] => {
+      const all = groupOnsets(notes, voice, capture.click?.qpm)
+      return windowed ? all.filter((onset) => onset.time >= start - SLACK && onset.time < end - SLACK) : all
+    },
+  }
+}
+
 /** A note still held less than this after another's attack is being released (legato), in ticks. */
 const OUTER_RELEASE = 2
 
@@ -291,8 +333,15 @@ function ornamentNotes(capture: Capture, onsets: Onset[], key: KeySignature): st
 
 export function renderCapture(options: RenderOptions): Rendered {
   const { capture, timeline, anchor, keep } = options
-  const onsets = groupOnsets(soundingNotes(capture), options.voice ?? 'all', capture.click?.qpm)
-  if (onsets.length === 0) throw new EngineError(`${capture.id} is empty: nothing was heard`)
+  const section = captureSection(capture, options.from, options.to)
+  const onsets = section.onsets(options.voice ?? 'all')
+  if (onsets.length === 0) {
+    if (section.windowed)
+      throw new EngineError(
+        `${capture.id} has no note ${sectionText(options.from, options.to)}: ${capture.notes.length} notes in ${seconds(capture.duration)}`,
+      )
+    throw new EngineError(`${capture.id} is empty: nothing was heard`)
+  }
   if (keep !== 'rhythm' && onsets.some((onset) => onset.midis.length === 0)) {
     throw new EngineError(
       `${capture.id} is a rhythm without pitches: use keep "rhythm" with pitches, or apply_rhythm on existing notes`,
@@ -352,7 +401,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   // When the key was released (the pedal aside): a held voice ends there.
   const keyEnd = (entry: Onset['notes'][number]) => {
     const played = capture.notes[entry.number - 1]
-    return played ? played.start + played.duration : entry.note.start + entry.note.duration
+    return Math.min(section.to, played ? played.start + played.duration : entry.note.start + entry.note.duration)
   }
 
   if (keep === 'pitches') {
@@ -386,8 +435,8 @@ export function renderCapture(options: RenderOptions): Rendered {
       plan,
       anchor,
       qpm: options.qpm,
-      click: options.qpm === undefined ? capture.click : undefined,
-      time: estimateTime(capture),
+      click: options.qpm === undefined ? section.click : undefined,
+      time: section.windowed ? estimateTimeOf(onsets) : estimateTime(capture),
       taps: capture.kind === 'rhythm',
       label: (onset) => onsetLabel(capture, onset, firstName(onset)),
     })
@@ -456,7 +505,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   }
   tuplets = tuplets.filter((window, index) => tuplets.findIndex((other) => other.start === window.start) === index)
   const notes = spell(spans, timeline, tuplets)
-  const click = capture.click?.qpm
+  const click = section.click?.qpm
   const drifted = tempo === 'click' && click !== undefined && Math.round(qpm!) !== Math.round(click)
   return {
     notes,
