@@ -39,10 +39,22 @@ function withoutHarmonics(notes: PitchNote[]): PitchNote[] {
           HARMONICS.has(note.midi - base.midi) &&
           Math.abs(note.start - base.start) <= 0.06 &&
           overlap(note, base) >= 0.5 * note.duration &&
-          note.amplitude < 0.8 * base.amplitude,
+          note.amplitude < harmonicRatio(note, base) * base.amplitude,
       ),
   )
 }
+
+/**
+ * Loudest a harmonic can be, as a ratio of its base note. The octave of a piano note is nearly as strong
+ * as the note; its twelfth and double octave are weaker: a note there at more than HIGH_HARMONIC of the
+ * base, attacked by the model's onset head, was played (André's Chopin prelude, 12 Dec. 2026: the B4 of
+ * the right hand over the left hand's B2, the C#5 over F#3; checked against the score, no harmonic kept).
+ */
+function harmonicRatio(note: PitchNote, base: PitchNote): number {
+  return note.midi - base.midi >= 19 && (note.onset ?? 0) >= MODEL_ONSET ? HIGH_HARMONIC : 0.8
+}
+
+const HIGH_HARMONIC = 0.55
 
 /** An attack heard by spectral flux this close to a note's start makes it a played note (seconds). */
 const ONSET_TOLERANCE = 0.07

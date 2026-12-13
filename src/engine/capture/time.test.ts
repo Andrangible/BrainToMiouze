@@ -10,6 +10,7 @@ import { setKeyTime } from '../ops/setKeyTime'
 import { validateScore } from '../validate'
 import { groupOnsets } from './chords'
 import { performance } from './performance'
+import { trackMeasures } from './beats'
 import { estimateTimeOf, readingLabel, type TimeEstimate } from './time'
 
 /** Human timing, in ms, irregular over 25 notes. */
@@ -130,7 +131,7 @@ describe('time of a written capture', () => {
     expect(result.summary).toMatch(/quarter = (69|7\d) \(given\)/)
   })
 
-  it('asks about André’s Chopin prelude (12 Dec. 2026), and writes its 3/4 at quarter = 47 in ten measures', () => {
+  it('asks about André’s Chopin prelude (12 Dec. 2026), and writes its 3/4 on the score’s barlines', () => {
     const take = JSON.parse(
       readFileSync(new URL('../../audio/fixtures/prelude-take-notes.json', import.meta.url), 'utf8'),
     ) as {
@@ -144,22 +145,33 @@ describe('time of a written capture', () => {
     }
     const result = estimate(data)!
     expect(result.clear).toBe(false)
-    expect(labels(result)).toContain('3/4 (quarter ≈ 47)')
-    expect(labels(result)).toContain('4/4 (quarter ≈ 95)')
+    // The take: about 44 quarters a minute (eight measures in 33 s).
+    const slow = result.readings.find((reading) => reading.beats === 3 && reading.qpm < 60)!
+    expect(slow.qpm).toBeGreaterThan(40)
+    expect(slow.qpm).toBeLessThan(50)
+    expect(result.readings.some((reading) => reading.beats === 4)).toBe(true)
+
+    // The barlines of the score (corpus-dictee/Prelude_Bmi.pdf), in seconds of the take, the first note
+    // on the downbeat: the left hand's dotted rhythms and arpeggios once made seven pulses to a measure.
+    const truth = [7.38, 11.9, 15.8, 19.67, 23.5, 27.3, 31.25, 36.14]
+    const onsets = groupOnsets(soundingNotes({ id: 'c1', ...data }))
+    const track = trackMeasures(onsets, { start: onsets[0].time, toBarline: 36, measure: 36, beat: 12, qpm: slow.qpm })!
+    expect(track.downbeats).toHaveLength(truth.length)
+    track.downbeats.forEach((time, i) => expect(Math.abs(time - truth[i])).toBeLessThan(0.1))
+
     const score = pianoScore([3, 4])
     addCapture(score, data)
-    const slow = structuredClone(score)
-    insertCapture(slow, {
+    insertCapture(score, {
       capture: 'c1',
       staff: score.staves[0].id,
       measure: 1,
       grid: 'auto',
       keep: 'both',
       chords: 'split',
-      tempo: 47,
+      tempo: slow.qpm,
     })
-    expect(validateScore(slow)).toEqual([])
-    // Nine measures and the first note's beat (an upbeat read as a downbeat).
-    expect(slow.measures).toHaveLength(10)
+    expect(validateScore(score)).toEqual([])
+    // Eight measures and the first chord of the ninth.
+    expect(score.measures).toHaveLength(9)
   })
 })

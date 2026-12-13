@@ -105,6 +105,13 @@ const PRIOR_OCTAVES = 1
  * hand's sixteenths at 0.36 s in the first measures, then the right hand's eighths at 0.6 s).
  */
 const PULSE_BAND = 1.45
+/**
+ * Each pulse costs PERIOD_WEIGHT × ln²(its period / the main period): 20 % off costs about 0.17. Without
+ * it, the pulse followed the left hand's dotted rhythms and arpeggios of André's Chopin prelude (seven
+ * pulses to a measure of six eighths), and the barlines came up to two beats early; with it, the eight
+ * barlines fall within 0.05 s of the score's (13 Dec. 2026: 4 to 6 work, 3 and 7 do not).
+ */
+const PERIOD_WEIGHT = 5
 
 /** Smoothing of the onset curve before its autocorrelation (seconds): human timing, ±30 ms. */
 const ACF_SMOOTH = 0.05
@@ -198,8 +205,10 @@ export function trackPulse(curve: Curve, lastTime: number): number[] {
         }
       }
       const index = f * periods + k
-      if (arg >= 0 && best + values[f] - PULSE_COST > score[index]) {
-        score[index] = best + values[f] - PULSE_COST
+      const drift = Math.log((p * curve.step) / main)
+      const own = values[f] - PULSE_COST - PERIOD_WEIGHT * drift * drift
+      if (arg >= 0 && best + own > score[index]) {
+        score[index] = best + own
         back[index] = arg
       }
     }
