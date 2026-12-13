@@ -12,6 +12,8 @@ import { setKeyTime } from '../engine/ops/setKeyTime'
 import { toMusicXml } from '../engine/export/musicxml'
 import { scoreView } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
+import { measureEvents } from '../engine/voices'
+import { midiNumber } from '../engine/model/pitch'
 import { captureToMidiFile, isMidiFile, onGrid, readMidiFile } from './file'
 import { DEFAULT_MIDI_TAKE, MidiTake } from './take'
 
@@ -651,6 +653,15 @@ describe('two-part take (FP-7, 13 Dec. 2026)', () => {
     // Runs and turns get 32nd notes: 22 notes were dropped in sixteenths only.
     expect(result.warnings.filter((warning) => /dropped/.test(warning)).length).toBeLessThan(8)
     expect(scoreView(sc)).toMatch(/[A-G][b#n]?\d+t\b/)
+    // The run over the keyboard changes hands once: its low notes (A2, C3) stay in the left hand.
+    const lowest = Math.min(
+      ...sc.staves[0].measures.flatMap((measure) =>
+        measureEvents(measure).flatMap((event) =>
+          event.kind === 'note' ? event.heads.map((h) => midiNumber(h.pitch)) : [],
+        ),
+      ),
+    )
+    expect(lowest).toBeGreaterThanOrEqual(50)
     expect(emptyUpperVoice(sc, 0)).toEqual([])
     expect(emptyUpperVoice(sc, 1)).toEqual([])
     // Voice 1 carries most of the right hand: the second voice is only for notes held under or over others.

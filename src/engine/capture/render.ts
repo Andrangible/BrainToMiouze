@@ -118,24 +118,42 @@ export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, nu
   let right = 67
   let left = 48
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
-  for (const onset of onsets) {
+  const single = (onset: Onset | undefined) => onset?.midis.length === 1
+  onsets.forEach((onset, i) => {
     const midis = onset.midis
     const split: Record<Hand, number[]> = { right: [], left: [] }
+    // A run of quick single notes (an arpeggio over the keyboard): the hands keep the places they had
+    // before it, so that the run changes hands once, where it crosses the middle between them.
+    const previous = onsets[i - 1]
+    const next = onsets[i + 1]
+    const inRun =
+      single(onset) &&
+      ((single(previous) && onset.time - previous!.time < RUN_IOI) ||
+        (single(next) && next!.time - onset.time < RUN_IOI))
     if (midis.length === 1) {
       const [midi] = midis
-      split[Math.abs(midi - right) <= Math.abs(midi - left) ? 'right' : 'left'].push(midi)
+      // Below D3, a single note is for the left hand.
+      const hand = midi < LEFT_BELOW ? 'left' : Math.abs(midi - right) <= Math.abs(midi - left) ? 'right' : 'left'
+      split[hand].push(midi)
     } else if (midis.length > 1) {
       const top = midis[midis.length - 1]
       if (top < 60 && Math.abs(top - left) < Math.abs(top - right)) split.left.push(...midis)
       else
         for (const midi of midis) split[midi === top || (midi >= top - 12 && midi >= 55) ? 'right' : 'left'].push(midi)
     }
-    if (split.right.length) right = mean(split.right)
-    if (split.left.length) left = mean(split.left)
+    if (!inRun) {
+      if (split.right.length) right = mean(split.right)
+      if (split.left.length) left = mean(split.left)
+    }
     result.set(onset.notes, split)
-  }
+  })
   return result
 }
+
+/** Single notes closer than this (seconds) make a run, shared between the hands by the places before it. */
+const RUN_IOI = 0.15
+/** A single note below this (D3) goes to the left hand. */
+const LEFT_BELOW = 50
 
 /**
  * The placed onsets of one hand. A note lasts until the next one of its hand, or ends earlier on the
