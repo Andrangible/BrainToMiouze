@@ -643,20 +643,44 @@ export function placeOnsets(
       continue
     }
     const window = plan.window(previous.start)
+    const ternaryWindow = quantized.ternary.has(window.start)
     const points = [
-      ...plan.points(window, quantized.ternary.has(window.start) ? 'ternary' : 'binary'),
+      ...plan.points(window, ternaryWindow ? 'ternary' : 'binary'),
       ...plan.points(plan.window(window.start + window.length), 'binary'),
-    ]
-      .filter((point) => point > previous.start)
-      .sort((a, b) => a - b)
-    const free = points[0]
+      // In sixteenths, a 32nd note: two attacks too close for one sixteenth (a run, a turn).
+      ...(plan.spec.kind === 'auto' && !ternaryWindow ? [previous.start + THIRTY_SECOND] : []),
+    ].filter((point) => point > previous.start)
     const following = entries[i + 1]?.start
-    if (
-      free !== undefined &&
-      Math.abs(secondsAt(free) - entry.onset.time) <= MAX_SHIFT &&
-      (following === undefined || free < following)
-    ) {
+    // The free point closest to the attack, not past the next onset.
+    const free = points
+      .filter((point) => following === undefined || point < following)
+      .reduce<number | undefined>(
+        (best, point) =>
+          best === undefined ||
+          Math.abs(secondsAt(point) - entry.onset.time) < Math.abs(secondsAt(best) - entry.onset.time)
+            ? point
+            : best,
+        undefined,
+      )
+    if (free !== undefined && Math.abs(secondsAt(free) - entry.onset.time) <= MAX_SHIFT) {
       kept.push({ ...entry, start: free })
+      continue
+    }
+    // No room after it: the previous onset moves a 32nd earlier, when that point is free.
+    const earlier = previous.start - THIRTY_SECOND
+    const beforePrevious = kept.at(-2)?.start
+    if (
+      plan.spec.kind === 'auto' &&
+      !ternaryWindow &&
+      earlier >= 0 &&
+      !quantized.ternary.has(plan.window(earlier).start) &&
+      (beforePrevious === undefined || earlier > beforePrevious) &&
+      !(previous.start === anchor && options.click === undefined && kept.length === 1) &&
+      Math.abs(secondsAt(earlier) - previous.onset.time) <= MAX_SHIFT &&
+      Math.abs(secondsAt(previous.start) - entry.onset.time) <= MAX_SHIFT
+    ) {
+      kept[kept.length - 1] = { ...previous, start: earlier }
+      kept.push(entry)
       continue
     }
     const weaker = entry.onset.weight > previous.onset.weight ? previous : entry

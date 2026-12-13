@@ -637,7 +637,7 @@ function emptyUpperVoice(sc: Score, staff: number): number[] {
 describe('two-part take (FP-7, 13 Dec. 2026)', () => {
   it('writes the melody and its chords in voice 1 of the right hand, a second voice only where it is needed', () => {
     const sc = fixtureScore('fp7-two-parts.json', [4, 4])
-    insertCapture(sc, {
+    const result = insertCapture(sc, {
       capture: 'c1',
       staff: sc.staves[0].id,
       measure: 1,
@@ -647,6 +647,9 @@ describe('two-part take (FP-7, 13 Dec. 2026)', () => {
       tempo: 69,
     })
     expect(validateScore(sc)).toEqual([])
+    // Runs and turns get 32nd notes: 22 notes were dropped in sixteenths only.
+    expect(result.warnings.filter((warning) => /dropped/.test(warning)).length).toBeLessThan(8)
+    expect(scoreView(sc)).toMatch(/[A-G][b#n]?\d+t\b/)
     expect(emptyUpperVoice(sc, 0)).toEqual([])
     expect(emptyUpperVoice(sc, 1)).toEqual([])
     // Voice 1 carries most of the right hand: the second voice is only for notes held under or over others.
