@@ -230,12 +230,12 @@ function heldNotes(
  * hidden whole rests, because only its held top notes made voice 1.
  */
 export function mergeLayers(upper: Span[], lower: Span[]): [Span[], Span[]] {
-  const merged = upper.map((span) => ({ ...span, pitches: [...(span.pitches ?? [])] }))
+  const merged: Span[] = upper.map((span) => ({ ...span, pitches: [...(span.pitches ?? [])] }))
   const left: Span[] = []
   for (const span of lower) {
     const same = merged.find((other) => other.start === span.start && other.end === span.end)
     if (same) {
-      const pitches = new Set([...same.pitches!, ...(span.pitches ?? [])])
+      const pitches = new Set([...(same.pitches ?? []), ...(span.pitches ?? [])])
       same.pitches = [...pitches].sort((a, b) => midiNumber(parsePitch(a)) - midiNumber(parsePitch(b)))
       continue
     }
