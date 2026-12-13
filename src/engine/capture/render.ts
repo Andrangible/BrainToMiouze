@@ -222,6 +222,30 @@ function heldNotes(
   return { side, notes }
 }
 
+/**
+ * The two voices of a hand, a second voice only where it is needed: a note of the lower layer goes to
+ * the upper one where that one is silent all along it, or joins in a chord a note of the upper layer
+ * with the same start and end. What is left in the lower layer overlaps another rhythm of the hand.
+ * André, FP-7, 13 Dec. 2026: the right hand's melody and chords were in voice 2 under a voice 1 of
+ * hidden whole rests, because only its held top notes made voice 1.
+ */
+export function mergeLayers(upper: Span[], lower: Span[]): [Span[], Span[]] {
+  const merged = upper.map((span) => ({ ...span, pitches: [...(span.pitches ?? [])] }))
+  const left: Span[] = []
+  for (const span of lower) {
+    const same = merged.find((other) => other.start === span.start && other.end === span.end)
+    if (same) {
+      const pitches = new Set([...same.pitches!, ...(span.pitches ?? [])])
+      same.pitches = [...pitches].sort((a, b) => midiNumber(parsePitch(a)) - midiNumber(parsePitch(b)))
+      continue
+    }
+    if (merged.some((other) => other.start < span.end && span.start < other.end)) left.push(span)
+    else merged.push(span)
+  }
+  merged.sort((a, b) => a.start - b.start)
+  return [merged, left]
+}
+
 /** A note still held less than this after another's attack is being released (legato), in ticks. */
 const OUTER_RELEASE = 2
 
@@ -371,35 +395,51 @@ export function renderCapture(options: RenderOptions): Rendered {
     qpm = placed.qpm
     tempo = placed.tempo
     range = placed.range
-    let timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
+    const timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
     if (timed.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
+    // The notes of a list of timed onsets, as spans (pitches from `midisOf`).
+    const noteSpans = (list: TimedOnset[], midisOf: (onset: Onset) => number[]): Span[] => {
+      layerMidis = midisOf
+      return list.map((note, index) => {
+        const pitches = names(note.onset, index, note.start)
+        const ornament = keep === 'rhythm' ? undefined : writtenOrnament(note.onset, pitches, keyAt(note.start), octave)
+        return { start: note.start, end: note.end, pitches, ...(ornament ? { ornament } : {}) }
+      })
+    }
     const held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
-    if (held) {
-      layers = 2
-      heldLayer = held.side === 'lower' ? 2 : 1
-    }
+    let written: Span[]
     if (held && options.layer) {
-      const wantHeld = options.layer === heldLayer
-      layerMidis = (onset) =>
-        handMidis(onset).filter((midi) => (held.notes.get(onset.notes)?.has(midi) ?? false) === wantHeld)
-      timed = handNotes(placed, layerMidis, plan, wantHeld ? keyEnd : undefined)
+      heldLayer = held.side === 'lower' ? 2 : 1
+      const ofLayer = (layer: 1 | 2) => {
+        const wantHeld = layer === heldLayer
+        const midisOf = (onset: Onset) =>
+          handMidis(onset).filter((midi) => (held.notes.get(onset.notes)?.has(midi) ?? false) === wantHeld)
+        return noteSpans(handNotes(placed, midisOf, plan, wantHeld ? keyEnd : undefined), midisOf)
+      }
+      const [upper, lower] = mergeLayers(ofLayer(1), ofLayer(2))
+      if (lower.length > 0) layers = 2
+      else heldLayer = undefined
+      written = options.layer === 2 ? lower : upper
+    } else {
+      // One voice for the hand (voice 4 is the last of the staff: the held notes stay in it).
+      if (held) layers = 2
+      written = noteSpans(timed, handMidis)
     }
-    count = timed.length
+    if (written.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
+    count = written.length
     const ternaryWindows = (tick: number) => {
       const window = plan.window(tick)
       return plan.spec.kind === 'ternary' || placed.ternary.has(window.start) ? window : undefined
     }
-    regionStart = timed[0].start
+    regionStart = written[0].start
     const startWindow = ternaryWindows(regionStart)
     if (startWindow && startWindow.start < regionStart) regionStart = startWindow.start
     let cursor = regionStart
-    timed.forEach((note, index) => {
-      if (note.start > cursor) spans.push({ start: cursor, end: note.start })
-      const pitches = names(note.onset, index, note.start)
-      const ornament = keep === 'rhythm' ? undefined : writtenOrnament(note.onset, pitches, keyAt(note.start), octave)
-      spans.push({ start: note.start, end: note.end, pitches, ...(ornament ? { ornament } : {}) })
-      cursor = note.end
-    })
+    for (const span of written) {
+      if (span.start > cursor) spans.push({ start: cursor, end: span.start })
+      spans.push(span)
+      cursor = span.end
+    }
     regionEnd = cursor
     const endWindow = ternaryWindows(regionEnd - 1)
     if (endWindow && regionEnd < endWindow.start + endWindow.length) {

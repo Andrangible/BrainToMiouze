@@ -602,3 +602,56 @@ describe('MIDI files', () => {
     expect(again.midi?.pedal).toEqual([[0.05, 1.2]])
   })
 })
+
+/** A take recopied from a debug export (`src/midi/fixtures/`), in a new score with a piano, from `from` to `to` s. */
+function fixtureScore(file: string, time?: [number, number]): Score {
+  const take = JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as {
+    duration: number
+    notes: [number, number, number, number][]
+    pedal: [number, number][]
+  }
+  const sc = createEmptyScore()
+  if (time) setKeyTime(sc, { key: { tonic: 'Bb', mode: 'minor' }, time: { beats: time[0], beatType: time[1] } })
+  addStaff(sc, { instrument: 'piano' })
+  addCapture(sc, {
+    kind: 'notes',
+    duration: take.duration,
+    notes: take.notes.map(([midi, start, duration, velocity]) => ({ midi, start, duration, confidence: 1, velocity })),
+    midi: { from: 'keyboard', name: 'Roland FP Series', pedal: take.pedal },
+  })
+  return sc
+}
+
+/** Measures of a staff whose voice 1 only rests while another voice plays notes. */
+function emptyUpperVoice(sc: Score, staff: number): number[] {
+  return sc.staves[staff].measures.flatMap((measure, index) =>
+    measure.events.every((event) => event.kind === 'rest') &&
+    (measure.extraVoices ?? []).some((voice) => voice.some((event) => event.kind === 'note'))
+      ? [index + 1]
+      : [],
+  )
+}
+
+describe('two-part take (FP-7, 13 Dec. 2026)', () => {
+  it('writes the melody and its chords in voice 1 of the right hand, a second voice only where it is needed', () => {
+    const sc = fixtureScore('fp7-two-parts.json', [4, 4])
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      tempo: 69,
+    })
+    expect(validateScore(sc)).toEqual([])
+    expect(emptyUpperVoice(sc, 0)).toEqual([])
+    expect(emptyUpperVoice(sc, 1)).toEqual([])
+    // Voice 1 carries most of the right hand: the second voice is only for notes held under or over others.
+    const count = (staff: number, voice: number) =>
+      sc.staves[staff].measures
+        .flatMap((measure) => (voice === 1 ? measure.events : (measure.extraVoices?.[voice - 2] ?? [])))
+        .filter((event) => event.kind === 'note').length
+    expect(count(0, 2)).toBeLessThan(count(0, 1) / 3)
+  })
+})
