@@ -9,6 +9,7 @@ import { soundingNotes } from '../ops/captures'
 import { EngineError } from '../ops/errors'
 import type { NoteInput } from '../ops/insertNotes'
 import { groupOnsets, type Onset, type Voice } from './chords'
+import { estimateTime } from './time'
 import { spellingKey } from './key'
 import type { Timeline } from './meter'
 import { type Grid, GridPlan, type PlacedOnsets, placeOnsets, type TimedOnset, type TupletWindow } from './quantize'
@@ -362,6 +363,7 @@ export function renderCapture(options: RenderOptions): Rendered {
       anchor,
       qpm: options.qpm,
       click: options.qpm === undefined ? capture.click : undefined,
+      time: estimateTime(capture),
       taps: capture.kind === 'rhythm',
       label: (onset) => onsetLabel(capture, onset, firstName(onset)),
     })

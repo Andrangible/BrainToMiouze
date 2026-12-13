@@ -36,7 +36,7 @@ const MEASURE_RANGE = [0.6, 1.6]
 /** Within a measure, a pulse costs SUB_WEIGHT × ln²(its length / the measure's mean pulse). */
 const SUB_WEIGHT = 6
 /** The preferred tempo: between two readings (quarter = 146 or 73), the one closest to it. */
-const PREFERRED_QPM = 90
+export const PREFERRED_QPM = 90
 
 /** Strength of an onset as an attack: a new bass note, a chord, a loud note stand out. */
 export function onsetStrength(onset: Onset, previous?: Onset): number {
@@ -64,7 +64,7 @@ function downbeatStrength(onsets: Onset[], i: number): number {
   return strength + Math.min(1, held / 2)
 }
 
-class Curve {
+export class Curve {
   readonly values: Float64Array
   readonly step: number
   constructor(
@@ -96,12 +96,74 @@ class Curve {
   }
 }
 
-/** Pass 1: the pulse, from a beat at `curve.origin` to the last attack. */
+/** Prior of the main pulse period (seconds) and its spread (octaves), after Ellis (2007). */
+const PRIOR_PERIOD = 0.5
+const PRIOR_OCTAVES = 1
+/**
+ * The pulse stays within this ratio of the take's main period: with rubato it changes little by little,
+ * and could otherwise slide from one level to another (André's Chopin prelude, 12 Dec. 2026: the left
+ * hand's sixteenths at 0.36 s in the first measures, then the right hand's eighths at 0.6 s).
+ */
+const PULSE_BAND = 1.45
+
+/** Smoothing of the onset curve before its autocorrelation (seconds): human timing, ±30 ms. */
+const ACF_SMOOTH = 0.05
+
+/** Gaussian smoothing of a curve, `sigma` in frames. */
+function smoothed(values: Float64Array, sigma: number): Float64Array {
+  if (sigma < 1) return values
+  const reach = 3 * sigma
+  const kernel = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-0.5 * ((i - reach) / sigma) ** 2))
+  const result = new Float64Array(values.length)
+  for (let i = 0; i < values.length; i++) {
+    let sum = 0
+    for (let j = -reach; j <= reach; j++) {
+      const k = i + j
+      if (k >= 0 && k < values.length) sum += values[k] * kernel[j + reach]
+    }
+    result[i] = sum
+  }
+  return result
+}
+
+/** Among the autocorrelation peaks, the fastest one at least this fraction of the best is the pulse. */
+const FASTEST_PEAK = 0.5
+
+/**
+ * The take's main pulse period (seconds): among the lags at which the onset curve repeats itself
+ * (autocorrelation peaks, weighted towards PRIOR_PERIOD), the fastest one nearly as strong as the best.
+ * A waltz repeats itself better every two beats than every beat (a bass, then two chords); its pulse is
+ * still the beat.
+ */
+export function mainPeriod(curve: Curve): number {
+  const values = smoothed(curve.values, Math.round(ACF_SMOOTH / curve.step))
+  const n = values.length
+  const mean = values.reduce((sum, value) => sum + value, 0) / Math.max(1, n)
+  const minP = Math.round(MIN_PERIOD / curve.step)
+  const maxP = Math.min(n - 2, Math.round(MAX_PERIOD / curve.step))
+  const weighted: number[] = []
+  for (let lag = minP - 1; lag <= maxP + 1; lag++) {
+    let sum = 0
+    for (let i = 0; i + lag < n; i++) sum += (values[i] - mean) * (values[i + lag] - mean)
+    const octaves = Math.log2((lag * curve.step) / PRIOR_PERIOD) / PRIOR_OCTAVES
+    weighted.push((sum / Math.max(1, n - lag)) * Math.exp(-0.5 * octaves * octaves))
+  }
+  const peaks: { lag: number; value: number }[] = []
+  for (let i = 1; i + 1 < weighted.length; i++)
+    if (weighted[i] > 0 && weighted[i] > weighted[i - 1] && weighted[i] >= weighted[i + 1])
+      peaks.push({ lag: minP - 1 + i, value: weighted[i] })
+  if (!peaks.length) return PRIOR_PERIOD
+  const best = Math.max(...peaks.map((peak) => peak.value))
+  return peaks.find((peak) => peak.value >= FASTEST_PEAK * best)!.lag * curve.step
+}
+
+/** Pass 1: the pulse, from a beat at `curve.origin` to the last attack, near the take's main period. */
 export function trackPulse(curve: Curve, lastTime: number): number[] {
   const values = curve.values
   const frames = values.length
-  const minP = Math.round(MIN_PERIOD / curve.step)
-  const maxP = Math.round(MAX_PERIOD / curve.step)
+  const main = mainPeriod(curve)
+  const minP = Math.round(Math.max(MIN_PERIOD, main / PULSE_BAND) / curve.step)
+  const maxP = Math.round(Math.min(MAX_PERIOD, main * PULSE_BAND) / curve.step)
   const periods = maxP - minP + 1
   const score = new Float32Array(frames * periods).fill(-Infinity)
   const back = new Int16Array(frames * periods).fill(-1)
@@ -250,6 +312,11 @@ export interface MeasureOptions {
   measure: number
   /** Beat in ticks (a quarter, or a dotted quarter in compound meters): the beats tracked in pass 3. */
   beat: number
+  /**
+   * The tempo (quarter notes per minute) whose level the pulse should be read at: given by the person, or
+   * from the likely time of the take (`time.ts`). Default: the quarter closest to PREFERRED_QPM.
+   */
+  qpm?: number
 }
 
 /**
@@ -263,15 +330,19 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
   if (pulse.length < 3) return undefined
   const lengths = pulse.slice(1).map((time, i) => time - pulse[i])
   const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
-  // The quarter note: the multiple of the pulse closest to the preferred tempo.
-  const factor = [1, 2, 4].reduce((best, m) =>
-    Math.abs(Math.log(60 / (m * median) / PREFERRED_QPM)) < Math.abs(Math.log(60 / (best * median) / PREFERRED_QPM))
-      ? m
-      : best,
+  // The pulse in ticks: the one whose quarter note is closest to the tempo wanted. A half note (in 4/4) or a
+  // dotted quarter (in a compound meter) only when that tempo is asked for.
+  const target = options.qpm ?? PREFERRED_QPM
+  const candidates = options.qpm === undefined ? [12, 6, 3] : [24, 18, 12, 6, 3]
+  const fits = candidates.filter(
+    (ticks) =>
+      options.measure % ticks === 0 && (ticks !== 18 || options.beat === 18) && (ticks !== 24 || options.beat !== 18),
   )
-  if (QUARTER % factor !== 0) return undefined
-  const pulseTicks = QUARTER / factor
-  if (options.measure % pulseTicks !== 0 || options.measure % options.beat !== 0) return undefined
+  if (fits.length === 0 || options.measure % options.beat !== 0) return undefined
+  const qpmAt = (ticks: number) => (60 * ticks) / (QUARTER * median)
+  const pulseTicks = fits.reduce((best, ticks) =>
+    Math.abs(Math.log(qpmAt(ticks) / target)) < Math.abs(Math.log(qpmAt(best) / target)) ? ticks : best,
+  )
   const perMeasure = options.measure / pulseTicks
   const first = options.toBarline / pulseTicks
   const ticks = options.beat
@@ -336,7 +407,7 @@ export function trackMeasures(onsets: Onset[], options: MeasureOptions): Measure
   bounds.slice(1).forEach((time, k) => beats.push(...subdivide(curve, bounds[k], time, counts[k]), time))
   // After the last downbeat: at the pace of the last measure.
   const last = bounds.at(-1)!
-  const period = downbeats.length > 0 ? (last - bounds.at(-2)!) / counts.at(-1)! : median * factor * (ticks / QUARTER)
+  const period = downbeats.length > 0 ? (last - bounds.at(-2)!) / counts.at(-1)! : median * (ticks / pulseTicks)
   for (let time = last + period; time <= lastTime + period; time += period) beats.push(time)
 
   const qpms = bounds.slice(1).map((time, k) => (60 * ((counts[k] * ticks) / QUARTER)) / (time - bounds[k]))

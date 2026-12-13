@@ -8,9 +8,11 @@ import { estimateKey, keyLabel, spellingKey } from './capture/key'
 import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
 import { inputsText } from './capture/spell'
+import { estimateTime, timeText } from './capture/time'
 import { formatPitchInKey, spellMidi } from './model/pitch'
 import { soundingNotes } from './ops/captures'
-import type { Capture, KeySignature, Score } from './model/types'
+import type { Capture, KeySignature, Score, TimeSignature } from './model/types'
+import { lastWrittenMeasure } from './scoreView'
 
 const DETAILED = 3
 const MAX_ONSETS = 24
@@ -47,8 +49,10 @@ function header(capture: Capture, key: KeySignature): string {
       ? `, range ${formatPitchInKey(spellMidi(Math.min(...midis), spelling), key.fifths)}–${formatPitchInKey(spellMidi(Math.max(...midis), spelling), key.fifths)}`
       : ''
   const ignored = capture.ignored ? `, ${capture.ignored} sound(s) without an attack ignored as noise` : ''
+  const time = estimateTime(capture)
+  const meter = time ? `, ${timeText(time)}` : ''
   const pedal = midi?.pedal?.length ? `, sustain pedal pressed ${midi.pedal.length} time(s)` : ''
-  return `${capture.id}: ${sourceText(capture)}, ${what}, ${s(capture.duration)} s, ${click}${range}${likely}${pedal}${ignored}`
+  return `${capture.id}: ${sourceText(capture)}, ${what}, ${s(capture.duration)} s, ${click}${range}${likely}${meter}${pedal}${ignored}`
 }
 
 function onsetsText(capture: Capture, key: KeySignature): string {
@@ -69,8 +73,17 @@ function onsetsText(capture: Capture, key: KeySignature): string {
   return `${label}: ${parts.join(', ')}${more}`
 }
 
+/** The time the capture will likely be written in: on a score without notes, its likely time when clear. */
+function previewTime(capture: Capture, score: Score): TimeSignature {
+  const time = score.measures[score.measures.length - 1].time
+  const estimate = estimateTime(capture)
+  if (!estimate?.clear || score.staves.some((staff) => lastWrittenMeasure(staff) > 0)) return time
+  const [{ beats, beatType }] = estimate.readings
+  return { beats, beatType }
+}
+
 function previewText(capture: Capture, score: Score): string {
-  const info = score.measures[score.measures.length - 1]
+  const info = { ...score.measures[score.measures.length - 1], time: previewTime(capture, score) }
   const virtual: Score = { title: '', nextId: 1, measures: [{ ...info }], staves: [], spanners: [] }
   const timeline = new Timeline(virtual, 200)
   try {

@@ -7,6 +7,7 @@ import { RHYTHMS, type Rhythm } from '../ops/insertPattern'
 import { EngineError } from '../ops/errors'
 import { trackMeasures } from './beats'
 import type { Onset } from './chords'
+import { estimateTimeOf, type TimeEstimate } from './time'
 import { level, QUARTER, type Timeline } from './meter'
 
 export const GRIDS = [...RHYTHMS, 'auto'] as const
@@ -266,6 +267,8 @@ export interface QuantizeOptions {
   /** Tempo given by the caller, in quarter notes per minute. */
   qpm?: number
   click?: { qpm: number; downbeat: number }
+  /** Likely time of the take (the one the model sees): the level of its pulse when the score is in it. */
+  time?: TimeEstimate
 }
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
@@ -507,17 +510,22 @@ export function followTempo(times: number[], options: QuantizeOptions): Followed
  * tracker, a slow sparse melody after a count-in at 90 was read at 140).
  */
 export function followBeats(onsets: Onset[], options: QuantizeOptions): FollowedTempo | undefined {
-  if (onsets.length < FOLLOW_ONSETS || options.fixed || options.qpm !== undefined || options.click) return undefined
-  const { plan, anchor } = options
+  if (onsets.length < FOLLOW_ONSETS || options.fixed || options.click) return undefined
+  const { plan, anchor, qpm } = options
   const { index, local } = plan.timeline.locate(anchor)
   const meter = plan.timeline.meter(index)
   // The first onset is on the anchor.
   const start = onsets[0].time
+  // The level of the pulse: from a given tempo, else from the likely time when the score is in it (the take
+  // of Chopin's prelude in 3/4 at quarter = 47: measures of 6 eighths, not 3).
+  const time = options.time ?? estimateTimeOf(onsets)
+  const reading = time?.readings.find((r) => r.beats === meter.time.beats && r.beatType === meter.time.beatType)
   const track = trackMeasures(onsets, {
     start,
     toBarline: meter.length - local,
     measure: meter.length,
     beat: meter.window,
+    qpm: qpm ?? reading?.qpm,
   })
   if (!track) return undefined
   const { beats, ticks } = track
@@ -539,7 +547,7 @@ export function followBeats(onsets: Onset[], options: QuantizeOptions): Followed
   return {
     warp: (time) => start + indexAt(time) * ticks * timing.secondsPerTick,
     timing,
-    tempo: 'estimated',
+    tempo: qpm !== undefined ? 'given' : 'estimated',
     range: track.range,
   }
 }
