@@ -150,12 +150,12 @@ function foldOrnaments(groups: Entry[][], qpm?: number): Group[] {
         ioi(k + 1) >= 2 * ioi(k) &&
         groups[k + 1][0].note.midi !== undefined &&
         // Near its note: a quick bass under a melody note is a note of the other hand, not a grace note.
-        groups[k + 1].some(
-          (entry) =>
-            entry.note.midi !== undefined &&
-            groups[k][0].note.midi !== undefined &&
-            Math.abs(entry.note.midi - groups[k][0].note.midi) <= GRACE_RANGE,
-        )
+        groups[k + 1].some((entry) => {
+          const grace = groups[k][0].note.midi
+          return (
+            entry.note.midi !== undefined && grace !== undefined && Math.abs(entry.note.midi - grace) <= GRACE_RANGE
+          )
+        })
       ) {
         result.push({ entries: groups[k + 1], graces: [groups[k][0]] })
         k += 2
