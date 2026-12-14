@@ -2,6 +2,7 @@
  * Settings kept in this browser only: one entry per provider (so keys are not mixed up), and voice.
  */
 import { DEFAULT_SETTINGS, type ProviderKind, type ProviderSettings } from '../agent/providers/index'
+import type { CloudDestination } from '../cloud/destinations'
 
 const STORAGE_KEY = 'braintomiouze.settings'
 
@@ -28,6 +29,8 @@ export interface DebugSettings {
    * to measure the audio transcription against what was played (`scripts/compare-take.ts`).
    */
   micWithMidi: boolean
+  /** Where « Envoyer à l'analyse » writes the debug data; absent: not chosen yet. */
+  upload?: CloudDestination
 }
 
 export const DEFAULT_DEBUG: DebugSettings = { keepDictationAudio: false, micWithMidi: false }

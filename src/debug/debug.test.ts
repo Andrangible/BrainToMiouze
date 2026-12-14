@@ -7,6 +7,8 @@ import { CORPUS } from '../corpus/commands'
 import { runSessionCommand, newSession, undo } from '../session/session'
 import { settingsWithoutKeys, type StoredSettings } from '../ui/settings'
 import { buildDebugZip } from './export'
+import { uploadDebug, uploadFolder } from './upload'
+import type { RemoteFile, RemoteFolder } from '../cloud/folder'
 import { scoreDiff } from './scoreDiff'
 import { clearDebugData, listDictations, listEvents, logEvent, saveDictation, useDebugFactory } from './store'
 
@@ -113,6 +115,62 @@ describe('debug export', () => {
       file: '001.webm',
       text: "family d'écart",
     })
+  })
+})
+
+describe('debug upload', () => {
+  it('writes the export unzipped into a dated folder, with the message and a summary in NOTE.md', async () => {
+    const stored: StoredSettings = {
+      active: 'claude',
+      byKind: { claude: { kind: 'claude', apiKey: 'sk-ant-secret-123', model: 'claude-haiku-5-5' } as never },
+      debug: {
+        keepDictationAudio: false,
+        micWithMidi: false,
+        upload: { kind: 'github', repo: 'me/debug', branch: '', token: 'github_pat_secret' },
+      },
+    }
+    let session = await runSessionCommand(newSession(), CORPUS[0].command, { provider: reference })
+    session = { ...session, entries: [...session.entries, { ...session.entries[0], id: 2, status: 'failed' as const }] }
+    const written: { files: RemoteFile[]; message: string }[] = []
+    const folder: RemoteFolder = {
+      label: 'test',
+      check: async () => 'ok',
+      write: async (files, options) => {
+        written.push({ files, message: options.message })
+        return { url: 'https://example.test/x', id: 'c1' }
+      },
+    }
+    const now = new Date('2026-12-14T03:32:15Z')
+    const sent = await uploadDebug(
+      folder,
+      {
+        projectId: 'p1',
+        session,
+        settings: settingsWithoutKeys(stored),
+        sounds: [],
+        events: [{ seq: 1, at: '2026-12-14T03:30:00.000Z', kind: 'error', data: { message: 'boom' } }],
+        dictations: [],
+        device: { mobile: true, platform: 'Android' },
+        build: { commit: 'abc1234' },
+        now,
+      },
+      'la flûte a pris la mauvaise mesure',
+    )
+    expect(sent.folder).toBe('sessions/2026-12-14-033215-telephone')
+    expect(uploadFolder(now, { mobile: false, touch: true })).toBe('sessions/2026-12-14-033215-ordinateur')
+    const [{ files, message }] = written
+    expect(message).toBe('Debug upload 2026-12-14-033215-telephone: la flûte a pris la mauvaise mesure')
+    expect(files.map((file) => file.path)).toContain('sessions/2026-12-14-033215-telephone/projet.btm')
+    const note = strFromU8(files.find((file) => file.path.endsWith('/NOTE.md'))!.data)
+    expect(note).toContain('la flûte a pris la mauvaise mesure')
+    expect(note).toContain('dont 1 en échec')
+    expect(note).toContain('❌ échec')
+    expect(note).toContain('boom')
+    expect(note).toContain('claude claude-haiku-5-5')
+    for (const file of files) {
+      expect(strFromU8(file.data), file.path).not.toContain('sk-ant-secret')
+      expect(strFromU8(file.data), file.path).not.toContain('github_pat_secret')
+    }
   })
 })
 

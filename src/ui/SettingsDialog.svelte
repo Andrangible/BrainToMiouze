@@ -16,6 +16,13 @@
     type WhisperState,
   } from './settings'
   import { lockPageScroll } from './scrollLock'
+  import {
+    DESTINATION_LABELS,
+    emptyDestination,
+    GITHUB_TOKEN_PAGE,
+    openDestination,
+    type DestinationKind,
+  } from '../cloud/destinations'
 
   interface Props {
     open: boolean
@@ -71,6 +78,31 @@
     }
   }
 
+  let uploadKind = $state<DestinationKind | ''>('')
+  let uploadNotice = $state<{ text: string; error: boolean } | undefined>()
+  let checking = $state(false)
+
+  function changeUploadKind(): void {
+    if (!draft.debug) return
+    draft.debug.upload = uploadKind ? emptyDestination(uploadKind) : undefined
+    uploadNotice = undefined
+  }
+
+  /** « Vérifier l'accès »: reads the destination with what is typed, before saving. */
+  async function checkUpload(): Promise<void> {
+    const destination = draft.debug?.upload
+    if (!destination) return
+    checking = true
+    uploadNotice = { text: 'Vérification…', error: false }
+    try {
+      uploadNotice = { text: await openDestination($state.snapshot(destination)).check(), error: false }
+    } catch (error) {
+      uploadNotice = { text: error instanceof Error ? error.message : String(error), error: true }
+    } finally {
+      checking = false
+    }
+  }
+
   async function clearDebug(): Promise<void> {
     await onClearDebug?.()
     debugNotice = 'Journal et sons des dictées effacés.'
@@ -99,6 +131,8 @@
       draft.recording = { ...DEFAULT_RECORDING, ...draft.recording }
       draft.debug = { ...DEFAULT_DEBUG, ...draft.debug }
       debugNotice = undefined
+      uploadKind = draft.debug.upload?.kind ?? ''
+      uploadNotice = undefined
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
@@ -408,6 +442,54 @@
     </div>
     {#if debugNotice}<p class="help" data-testid="debug-notice">{debugNotice}</p>{/if}
 
+    <h4>Envoi à l’analyse</h4>
+    <p class="help">
+      « ⋯ → Envoyer à l’analyse… » écrit ces mêmes données, avec votre message, dans un dossier en ligne, prêtes à être
+      analysées.
+    </p>
+    <label>
+      Destination
+      <select bind:value={uploadKind} onchange={changeUploadKind} data-testid="upload-kind">
+        <option value="">Aucune</option>
+        {#each Object.entries(DESTINATION_LABELS) as [kind, label] (kind)}
+          <option value={kind}>{label}</option>
+        {/each}
+      </select>
+    </label>
+    {#if draft.debug?.upload?.kind === 'github'}
+      <label>
+        Dépôt (propriétaire/nom, privé de préférence)
+        <input
+          bind:value={draft.debug.upload.repo}
+          placeholder="andrangible/braintomiouze-debug"
+          spellcheck="false"
+          autocomplete="off"
+          data-testid="upload-repo"
+        />
+      </label>
+      <label>
+        Jeton d’accès
+        <input
+          type="password"
+          bind:value={draft.debug.upload.token}
+          autocomplete="off"
+          spellcheck="false"
+          data-testid="upload-token"
+        />
+      </label>
+      <p class="help">
+        Un jeton « fine-grained » limité à ce dépôt, avec la seule permission « Contents : Read and write » :
+        <a href={GITHUB_TOKEN_PAGE} target="_blank" rel="noopener">créer le jeton sur GitHub</a> (choisir le dépôt dans «
+        Repository access »). Il reste dans ce navigateur et n’entre pas dans les exports.
+      </p>
+      <div class="debug-actions">
+        <button type="button" onclick={checkUpload} disabled={checking}>Vérifier l’accès</button>
+      </div>
+    {/if}
+    {#if uploadNotice}
+      <p class="help" class:error={uploadNotice.error} data-testid="upload-notice">{uploadNotice.text}</p>
+    {/if}
+
     <div class="actions">
       <button type="button" class="secondary" onclick={onClose}>Annuler</button>
       <button type="submit">Enregistrer</button>
@@ -445,6 +527,11 @@
   h3 {
     margin: 4px 0 0;
     font-size: 1rem;
+  }
+
+  h4 {
+    margin: 8px 0 0;
+    font-size: 0.95rem;
   }
 
   .triggers {

@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- **Envoi à l'analyse** : créer le jeton (Réglages → Débogage → « Envoi à l'analyse » → lien « créer le jeton sur GitHub » : dépôt `braintomiouze-debug` seul, permission « Contents : Read and write »), le coller dans les réglages de la Surface et du téléphone, « Vérifier l'accès », puis « ⋯ → Envoyer à l'analyse… » avec un message. Le lien « Voir l'envoi » doit montrer le dossier `sessions/…` avec `NOTE.md`.
 - **Prise du 13 déc. (deux parties)** : rejouer une prise en deux parties et la commande du 13 déc. (« transcrire au piano… mesures libres… double barre ») : la 1ʳᵉ partie doit sortir en mesures de longueurs variables, la 2ᵉ en 4/4, avec une double barre entre elles ; demander aussi une cadence (« le trait en cadence, sans barres ») ; regarder la main droite (mélodie en voix 1), les petites notes et les triples croches, et l'ouvrir dans MuseScore (chiffrages cachés, petites notes, barres).
 - **Prise double** : réglages → Débogage → « Enregistrer aussi le micro pendant une prise MIDI », jouer au FP-7 avec le micro de la Surface ou du téléphone près du piano, puis envoyer l'export de débogage : la comparaison son contre MIDI servira à régler la transcription audio (d'autres pièces, d'autres pianos, la voix aussi en chantant la mélodie jouée).
 
@@ -137,6 +138,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Fichiers et projets
 
+- **Sauvegardes en ligne, OneDrive d'abord** (14 déc. 2026, décidé avec André) : `OneDriveFolder` (MSAL.js, permission `Files.ReadWrite.AppFolder` : dossier `Applications/BrainToMiouze/`), même interface `RemoteFolder` que GitHub. `.btm` et `.musicxml` de chaque projet envoyés quelques secondes après chaque commande, sons des prises à part, file d'attente hors ligne, conflits par `eTag` (copie « (conflit) », jamais d'écrasement), section « Sur OneDrive » dans Mes partitions. **Prérequis d'André** : enregistrer l'application dans Microsoft Entra (type SPA, comptes personnels et professionnels, adresses de retour `https://andrangible.github.io/BrainToMiouze/` et `http://localhost:5173/`) et donner l'id client (public, peut aller dans le dépôt).
+- Autres fournisseurs, pour partager l'application : Google Drive (dossier `appDataFolder` ou `drive.file`), Dropbox (dossier d'application), WebDAV (Nextcloud) ; GitHub aussi comme destination de sauvegarde (historique des versions). Chacun = une sorte de `CloudDestination` et une classe `RemoteFolder`. L'envoi à l'analyse pourrait aussi aller dans un dossier OneDrive pour qui n'a pas GitHub.
 - Ouvrir un fichier depuis le système sur ordinateur (`file_handlers` du manifeste).
 - Import d'un MIDI comme partition entière (aujourd'hui des captures à placer), MEI, ABC.
 - Mes partitions : ne charger que le résumé des projets (la liste charge aujourd'hui les instantanés).

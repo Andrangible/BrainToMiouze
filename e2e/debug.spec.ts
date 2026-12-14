@@ -71,3 +71,78 @@ test('the debug export holds the dictation, the exchanges with the model and the
   await page.getByRole('button', { name: 'Effacer le journal' }).click()
   await expect(page.getByTestId('debug-notice')).toContainText('effacés')
 })
+
+test('« Envoyer à l’analyse » writes the debug data to the GitHub repository chosen in the settings', async ({
+  page,
+}) => {
+  // A fake GitHub API: records what is sent, answers like the real one.
+  const sent: { method: string; path: string; body?: Record<string, unknown>; auth: string | null }[] = []
+  let counter = 0
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/repos/me/debug', '')
+    const body = request.postData() ? (JSON.parse(request.postData()!) as Record<string, unknown>) : undefined
+    sent.push({ method: request.method(), path, body, auth: await request.headerValue('authorization') })
+    const json = (status: number, value: unknown) =>
+      route.fulfill({
+        status,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify(value),
+      })
+    if (request.method() === 'OPTIONS')
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'authorization, content-type, accept, x-github-api-version',
+          'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT',
+        },
+      })
+    if (path === '') return json(200, { default_branch: 'main', private: true, permissions: { push: true } })
+    if (path === '/git/ref/heads/main') return json(200, { object: { sha: 'c0' } })
+    if (path === '/git/blobs') return json(201, { sha: `b${++counter}` })
+    if (path === '/git/commits/c0') return json(200, { tree: { sha: 't0' } })
+    if (path === '/git/trees') return json(201, { sha: 't1' })
+    if (path === '/git/commits') return json(201, { sha: 'c1' })
+    if (path === '/git/refs/heads/main') return json(200, { object: { sha: 'c1' } })
+    return json(404, { message: 'Not Found' })
+  })
+  await page.goto('/?provider=scripted')
+
+  // Without a destination, the window points to the settings.
+  await page.getByRole('button', { name: 'Plus d’actions' }).click()
+  await page.getByRole('menuitem', { name: 'Envoyer à l’analyse…' }).click()
+  await page.getByRole('button', { name: 'Ouvrir les réglages' }).click()
+
+  await page.getByTestId('upload-kind').selectOption('github')
+  await page.getByTestId('upload-repo').fill('me/debug')
+  await page.getByTestId('upload-token').fill('github_pat_e2e_secret')
+  await page.getByRole('button', { name: 'Vérifier l’accès' }).click()
+  await expect(page.getByTestId('upload-notice')).toContainText('Accès à me/debug vérifié')
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Plus d’actions' }).click()
+  await page.getByRole('menuitem', { name: 'Envoyer à l’analyse…' }).click()
+  await expect(page.getByRole('dialog')).toContainText('dépôt GitHub me/debug')
+  await page.getByTestId('debug-note').fill('la flûte a pris la mauvaise mesure')
+  await page.getByRole('dialog').getByRole('button', { name: 'Envoyer' }).click()
+  await expect(page.getByTestId('debug-send-result')).toContainText('Envoyé')
+  await expect(page.getByRole('link', { name: 'Voir l’envoi' })).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/me\/debug\/tree\/main\/sessions\/\d{4}-\d\d-\d\d-\d{6}-(telephone|ordinateur)$/,
+  )
+
+  expect(
+    sent.filter((call) => call.method !== 'OPTIONS').every((call) => call.auth === 'Bearer github_pat_e2e_secret'),
+  ).toBe(true)
+  const tree = sent.find((call) => call.path === '/git/trees')!.body!.tree as { path: string }[]
+  const paths = tree.map((entry) => entry.path.replace(/^sessions\/[^/]+\//, ''))
+  expect(paths).toEqual(expect.arrayContaining(['NOTE.md', 'info.json', 'projet.btm', 'journal.jsonl']))
+  const blobs = sent
+    .filter((call) => call.path === '/git/blobs')
+    .map((call) => Buffer.from(String(call.body!.content), 'base64').toString('utf8'))
+  expect(blobs.some((text) => text.includes('la flûte a pris la mauvaise mesure'))).toBe(true)
+  // The token never leaves in the data (info.json masks it).
+  for (const text of blobs) expect(text).not.toContain('github_pat_e2e_secret')
+})

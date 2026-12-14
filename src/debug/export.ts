@@ -64,47 +64,56 @@ function entryText(entry: SessionEntry): string {
   return lines.join('\n')
 }
 
-export async function buildDebugZip(input: DebugExportInput): Promise<Uint8Array> {
-  const now = input.now ?? new Date()
-  const files: Zippable = {
-    'LISEZMOI.txt': strToU8(README),
-    'info.json': json({
-      exportedAt: now.toISOString(),
-      projectId: input.projectId,
-      title: input.session.score.title,
-      build: input.build,
-      device: input.device,
-      settings: input.settings,
-      counts: {
-        entries: input.session.entries.length,
-        events: input.events.length,
-        recordings: input.sounds.length,
-        dictations: input.dictations.length,
-      },
-    }),
-    'projet.btm': strToU8(serializeProject(input.session, input.projectId, now)),
-    'historique.txt': strToU8(input.session.entries.map(entryText).join('\n\n') + '\n'),
-    'journal.jsonl': strToU8(input.events.map((event) => JSON.stringify(event)).join('\n') + '\n'),
-    agent: {
-      'prompt-systeme.txt': strToU8(SYSTEM_PROMPT),
-      'outils.json': json(toolSpecs()),
-    },
-  }
-  if (input.session.score.staves.length > 0) files['partition.musicxml'] = strToU8(toMusicXml(input.session.score))
+/** One file of the debug data; `binary` files (sounds) are stored without compression in the .zip. */
+export interface DebugFile {
+  path: string
+  data: Uint8Array
+  binary?: boolean
+}
 
-  if (input.sounds.length > 0) {
-    const prises: Zippable = {}
-    for (const sound of input.sounds)
-      prises[`commande-${pad(sound.entryId)}-${sound.captureId}.wav`] = [sound.wav, { level: 0 }]
-    files.prises = prises
-  }
+/** Everything needed to analyse a session, as files: the .zip and the upload write the same ones. */
+export async function debugFiles(input: DebugExportInput): Promise<DebugFile[]> {
+  const now = input.now ?? new Date()
+  const files: DebugFile[] = [
+    { path: 'LISEZMOI.txt', data: strToU8(README) },
+    {
+      path: 'info.json',
+      data: json({
+        exportedAt: now.toISOString(),
+        projectId: input.projectId,
+        title: input.session.score.title,
+        build: input.build,
+        device: input.device,
+        settings: input.settings,
+        counts: {
+          entries: input.session.entries.length,
+          events: input.events.length,
+          recordings: input.sounds.length,
+          dictations: input.dictations.length,
+        },
+      }),
+    },
+    { path: 'projet.btm', data: strToU8(serializeProject(input.session, input.projectId, now)) },
+    { path: 'historique.txt', data: strToU8(input.session.entries.map(entryText).join('\n\n') + '\n') },
+    { path: 'journal.jsonl', data: strToU8(input.events.map((event) => JSON.stringify(event)).join('\n') + '\n') },
+    { path: 'agent/prompt-systeme.txt', data: strToU8(SYSTEM_PROMPT) },
+    { path: 'agent/outils.json', data: json(toolSpecs()) },
+  ]
+  if (input.session.score.staves.length > 0)
+    files.push({ path: 'partition.musicxml', data: strToU8(toMusicXml(input.session.score)) })
+
+  for (const sound of input.sounds)
+    files.push({
+      path: `prises/commande-${pad(sound.entryId)}-${sound.captureId}.wav`,
+      data: sound.wav,
+      binary: true,
+    })
 
   if (input.dictations.length > 0) {
-    const dictees: Zippable = {}
     const list = []
     for (const [index, sound] of input.dictations.entries()) {
       const name = `${pad(index + 1)}.${extension(sound.mimeType)}`
-      dictees[name] = [new Uint8Array(await sound.blob.arrayBuffer()), { level: 0 }]
+      files.push({ path: `dictees/${name}`, data: new Uint8Array(await sound.blob.arrayBuffer()), binary: true })
       list.push({
         file: name,
         at: sound.at,
@@ -114,10 +123,14 @@ export async function buildDebugZip(input: DebugExportInput): Promise<Uint8Array
         durationMs: sound.durationMs,
       })
     }
-    dictees['liste.json'] = json(list)
-    files.dictees = dictees
+    files.push({ path: 'dictees/liste.json', data: json(list) })
   }
+  return files
+}
 
+export async function buildDebugZip(input: DebugExportInput): Promise<Uint8Array> {
+  const files: Zippable = {}
+  for (const file of await debugFiles(input)) files[file.path] = file.binary ? [file.data, { level: 0 }] : file.data
   return zipSync(files, { level: 6 })
 }
 

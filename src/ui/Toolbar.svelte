@@ -31,6 +31,8 @@
     /** A take was recorded in this project: its sound can be downloaded from the menu. */
     lastSound?: string
     onDownloadSound?: () => void
+    /** « Envoyer à l'analyse… »: the debug data to the chosen online folder. */
+    onSendDebug?: () => void
   }
 
   let {
@@ -58,6 +60,7 @@
     onStopPlay,
     lastSound,
     onDownloadSound,
+    onSendDebug,
   }: Props = $props()
 
   let menuOpen = $state(false)
@@ -255,6 +258,12 @@
           <button type="button" role="menuitem" class="secondary" onclick={onTestScore} disabled={busy}>
             Partition de test
           </button>
+          {#if onSendDebug}
+            <hr />
+            <button type="button" role="menuitem" class="secondary" onclick={onSendDebug}>
+              Envoyer à l’analyse…
+            </button>
+          {/if}
         </div>
       {/if}
       <input

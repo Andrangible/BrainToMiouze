@@ -64,6 +64,8 @@
   } from './storage/db'
   import { saveFile } from './ui/files'
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
+  import DebugSendDialog from './ui/DebugSendDialog.svelte'
+  import { destinationLabel, openDestination } from './cloud/destinations'
   import RadialMenu from './ui/RadialMenu.svelte'
   import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
   import { type ManualAction, previewChords, runManualCommand, selectionDurationInfo } from './session/manual'
@@ -1068,16 +1070,15 @@
     openNewProject(newSession(next))
   }
 
-  /** Settings → Débogage: everything needed to analyse a session, in one .zip. */
-  async function exportDebug(): Promise<string> {
-    const { buildDebugZip, describeDevice } = await import('./debug/export')
+  /** What the debug export and the upload hold: the open project, the log, the device. */
+  async function debugInput() {
     const [sounds, events, dictations, device] = await Promise.all([
       loadSounds(projectId),
       listEvents(),
       listDictations(),
-      describeDevice(),
+      (await import('./debug/export')).describeDevice(),
     ])
-    const zip = await buildDebugZip({
+    return {
       projectId,
       session,
       settings: settingsWithoutKeys(stored),
@@ -1086,7 +1087,15 @@
       dictations,
       device,
       build: { ...__APP_BUILD__, url: location.href.split('?')[0] },
-    })
+    }
+  }
+
+  /** Settings → Débogage: everything needed to analyse a session, in one .zip. */
+  async function exportDebug(): Promise<string> {
+    const { buildDebugZip } = await import('./debug/export')
+    const input = await debugInput()
+    const { events, sounds, dictations } = input
+    const zip = await buildDebugZip(input)
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
     const name = `braintomiouze-debug-${stamp}.zip`
     const notice = await saveFile(zip, name, 'application/zip', {
@@ -1098,6 +1107,21 @@
       notice ??
       `${name} (${size}) : ${events.length} événements, ${sounds.length} prise(s), ${dictations.length} dictée(s).`
     )
+  }
+
+  let debugSendOpen = $state(false)
+  const uploadDestination = $derived(stored.debug?.upload)
+
+  /** ⋯ → Envoyer à l'analyse: the same data, unzipped, into the chosen online folder, with a message. */
+  async function sendDebug(note: string, onProgress: (done: number, total: number) => void) {
+    const destination = uploadDestination
+    if (!destination) throw new Error('Aucune destination choisie.')
+    const { uploadDebug } = await import('./debug/upload')
+    const folder = openDestination($state.snapshot(destination))
+    const sent = await uploadDebug(folder, await debugInput(), note, onProgress)
+    void logEvent('app', { debugUpload: sent.folder, bytes: sent.bytes, id: sent.receipt.id })
+    const size = `${(sent.bytes / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
+    return { url: sent.receipt.url, text: `Envoyé (${size}) : ${sent.folder}.` }
   }
 
   function saveAgentSettings(next: StoredSettings): void {
@@ -1148,6 +1172,7 @@
       onSaveProject={saveProjectFile}
       lastSound={lastSound?.captureId}
       onDownloadSound={downloadLastSound}
+      onSendDebug={() => (debugSendOpen = true)}
       onOpenFile={openChosenFile}
       onRename={rename}
       {notice}
@@ -1269,6 +1294,16 @@
   {/key}
 {/if}
 
+<DebugSendDialog
+  open={debugSendOpen}
+  destination={uploadDestination ? destinationLabel(uploadDestination) : undefined}
+  onSend={sendDebug}
+  onSettings={() => {
+    debugSendOpen = false
+    settingsOpen = true
+  }}
+  onClose={() => (debugSendOpen = false)}
+/>
 <ProjectsDialog
   open={projectsOpen}
   {projects}
