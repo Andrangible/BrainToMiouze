@@ -92,6 +92,10 @@
   import { whisperBoost, type BoostTranscriber } from './speech/boost'
   import type { WhisperState } from './ui/settings'
   import { clearDebugData, listDictations, listEvents, logEvent } from './debug/store'
+  import { ProjectBackups, type BackupStatus } from './cloud/backup'
+  import { OneDriveFolder } from './cloud/onedrive'
+  import { fakeAuth, msalAuth, returnsFromSignIn, type OneDriveAuth } from './cloud/onedriveAuth'
+  import type { RemoteItem } from './cloud/folder'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
@@ -286,6 +290,149 @@
   const undoableId = $derived(session.undoStack.at(-1)?.entryId)
   const selectionLabel = $derived(labelOfSelection(score, selection))
 
+  // Online backups (OneDrive): started when chosen in the settings, or when the page comes back from
+  // Microsoft's sign-in.
+  let backups = $state<ProjectBackups | undefined>()
+  let oneDrive: OneDriveAuth | undefined
+  let backupAccount = $state<string | undefined>()
+  let backupStatus = $state<BackupStatus | undefined>()
+  let backupWarned = false
+  let driveItems = $state<RemoteItem[] | undefined>()
+  let driveError = $state<string | undefined>()
+
+  async function startBackups(): Promise<void> {
+    if (backups) return
+    oneDrive =
+      new URL(location.href).searchParams.get('onedrive') === 'fake'
+        ? fakeAuth()
+        : msalAuth(new URL(import.meta.env.BASE_URL, location.origin).href)
+    backups = new ProjectBackups(
+      new OneDriveFolder(oneDrive),
+      {
+        project: async (id) => {
+          const stored = await loadProject(id)
+          if (!stored) return undefined
+          const { score } = stored.session
+          return {
+            title: score.title,
+            btm: serializeProject(stored.session, id),
+            musicXml: score.staves.length > 0 ? toMusicXml(score) : undefined,
+          }
+        },
+        sounds: async (id) =>
+          (await loadSounds(id)).map((sound) => ({
+            key: sound.key,
+            name: `commande-${String(sound.entryId).padStart(3, '0')}-${sound.captureId}.wav`,
+            wav: sound.wav,
+          })),
+      },
+      {
+        onStatus: (status) => {
+          backupStatus = status
+          if (status.phase === 'error') void logEvent('error', { type: 'backup', ...status })
+          if (status.phase === 'error' && !backupWarned) {
+            backupWarned = true
+            showNotice(
+              status.reason === 'signin'
+                ? 'OneDrive : reconnectez-vous pour reprendre les sauvegardes (⚙ → Sauvegarde en ligne).'
+                : `Sauvegarde sur OneDrive : ${status.message}`,
+              status.reason !== 'offline',
+            )
+          }
+          if (status.phase === 'idle') backupWarned = false
+        },
+        onConflict: (title, copy) =>
+          showNotice(
+            `« ${title} » a changé sur OneDrive depuis un autre appareil : la version de cet appareil est sauvegardée à côté (${copy}).`,
+            true,
+          ),
+      },
+    )
+    let account: string | undefined
+    try {
+      account = await oneDrive.ready()
+    } catch (error) {
+      void logEvent('error', { type: 'onedrive-signin', message: String(error) })
+      showNotice(`Connexion à OneDrive : ${error instanceof Error ? error.message : String(error)}`, true)
+    }
+    backupAccount = account
+    if (!account) return
+    if (stored.backup?.account !== account || stored.backup?.kind !== 'onedrive') {
+      // A new sign-in: every project of this browser is backed up.
+      stored = { ...stored, backup: { kind: 'onedrive', account } }
+      saveSettings(stored)
+      for (const project of await listProjects()) backups.schedule(project.id, 0)
+      showNotice(`Connecté à OneDrive (${account}) : sauvegarde de vos partitions.`)
+    }
+    void backups.flush()
+  }
+
+  const backupState = $derived.by(() => {
+    const status = backupStatus
+    if (!status) return undefined
+    if (status.phase === 'saving') return 'Sauvegarde en cours…'
+    if (status.phase === 'error')
+      return status.reason === 'offline'
+        ? 'Hors ligne : la sauvegarde reprendra au retour du réseau.'
+        : `Dernier essai : ${status.message}`
+    return status.at
+      ? `Dernière sauvegarde : ${new Date(status.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}.`
+      : undefined
+  })
+
+  function stopBackups(): void {
+    backups = undefined
+    oneDrive = undefined
+    backupAccount = undefined
+    backupStatus = undefined
+    driveItems = undefined
+  }
+
+  /** Settings → Sauvegarde en ligne → « Se connecter »: the settings are kept, then Microsoft's page. */
+  async function signInOneDrive(fromSettings: StoredSettings = stored): Promise<void> {
+    settingsOpen = false
+    stored = { ...fromSettings, backup: { kind: 'onedrive', account: stored.backup?.account } }
+    saveSettings(stored)
+    await startBackups()
+    await oneDrive?.signIn()
+  }
+
+  async function signOutOneDrive(): Promise<void> {
+    await oneDrive?.signOut()
+    stored = { ...stored, backup: undefined }
+    saveSettings(stored)
+    stopBackups()
+  }
+
+  async function listDrive(): Promise<void> {
+    driveError = undefined
+    try {
+      driveItems = (await backups?.list()) ?? []
+    } catch (error) {
+      driveError = error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  /** Mes partitions → Sur OneDrive: opened like a .btm file; later backups write over that file. */
+  async function openFromDrive(item: RemoteItem): Promise<void> {
+    if (!backups || !oneDrive) return
+    try {
+      const bytes = await new OneDriveFolder(oneDrive).read(item.id)
+      projectsOpen = false
+      const opened = await openChosenFile(new File([bytes as BlobPart], item.name))
+      if (opened && item.name.includes(`(${opened.slice(0, 8)})`)) backups.adopt(opened, item)
+    } catch (error) {
+      driveError = error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  onMount(() => {
+    if (stored.backup?.kind === 'onedrive' || returnsFromSignIn(location.href)) void startBackups()
+    const flushBackups = () => void backups?.flush()
+    addEventListener('online', flushBackups)
+    return () => removeEventListener('online', flushBackups)
+  })
+
   onMount(() => {
     // Reopen the project that was open last time in this browser, then a file shared to the app
     // (OneDrive, Drive… → Partager → BrainToMiouze), which opens as a new project.
@@ -313,6 +460,7 @@
 
   async function persist(id: string, next: SessionState): Promise<void> {
     const saved = await saveProject(id, next)
+    if (saved) backups?.schedule(id)
     if (!saved && storageAvailable) {
       showNotice('Sauvegarde dans le navigateur impossible (espace plein ?) : enregistrez le projet en fichier.', true)
     }
@@ -456,12 +604,16 @@
     if (hint) showNotice(hint)
   }
 
-  async function openChosenFile(file: File): Promise<void> {
+  /** Opens a file; resolves with the id of the project it opened, if it opened one. */
+  async function openChosenFile(file: File): Promise<string | undefined> {
     try {
       const opened = await openFile(file, (bytes, name) => importScoreFile(bytes, name, browserParseXml))
       // A MIDI file: its tracks become captures of the score already open, to place with a command.
       if (opened.kind === 'midi') {
-        if (pending) return showNotice('Attendez la fin de la commande en cours pour ouvrir un fichier MIDI.', true)
+        if (pending) {
+          showNotice('Attendez la fin de la commande en cours pour ouvrir un fichier MIDI.', true)
+          return
+        }
         void logEvent('midi', { phase: 'file', name: opened.name, written: opened.read.written }, projectId)
         update(recordCapture(session, opened.read.captures, `Fichier MIDI « ${opened.name} »`, opened.read.warnings))
         return
@@ -472,7 +624,7 @@
       }
       if (opened.kind === 'import') {
         openNewProject(opened.session)
-        return
+        return projectId
       }
       const existing = await loadProject(opened.id)
       const replace =
@@ -480,7 +632,9 @@
         confirm(
           `« ${existing.title} » est déjà dans Mes partitions. OK : remplacer la version du navigateur par celle du fichier. Annuler : ouvrir le fichier comme une copie.`,
         )
-      openProject(replace ? opened.id : newProjectId(), opened.session)
+      const id = replace ? opened.id : newProjectId()
+      openProject(id, opened.session)
+      return id
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error), true)
     }
@@ -960,7 +1114,8 @@
       const wav = byCapture.get(id)
       if (!wav) continue
       showSound(`${entry}:${id}`, id, wav)
-      void saveSound(projectId, entry, id, wav)
+      const savedIn = projectId
+      void saveSound(projectId, entry, id, wav).then(() => backups?.schedule(savedIn))
     }
   }
 
@@ -1128,6 +1283,8 @@
     stored = next
     saveSettings(next)
     settingsOpen = false
+    if (!next.backup && backups) void signOutOneDrive()
+    else if (next.backup && !backups) void startBackups()
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -1312,6 +1469,10 @@
   onDuplicate={duplicateStoredProject}
   onDelete={deleteStoredProject}
   onClose={() => (projectsOpen = false)}
+  drive={backups && backupAccount ? { account: backupAccount, items: driveItems, error: driveError } : undefined}
+  backedUp={(id) => backups?.state(id)?.at}
+  onListDrive={listDrive}
+  onOpenDrive={openFromDrive}
 />
 
 <SettingsDialog
@@ -1328,6 +1489,11 @@
   {whisperState}
   onExportDebug={exportDebug}
   onClearDebug={clearDebugData}
+  {backupAccount}
+  {backupState}
+  onBackupSignIn={(next) => void signInOneDrive(next)}
+  onBackupSignOut={() => void signOutOneDrive()}
+  onBackupNow={() => void listProjects().then((list) => list.forEach((project) => backups?.schedule(project.id, 0)))}
 />
 
 <style>

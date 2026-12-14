@@ -33,11 +33,44 @@ export interface RemoteFolder {
   check(): Promise<string>
 }
 
-/** An error for the person, in French: what failed and what to do. */
+/** A file kept online, as the provider describes it. */
+export interface RemoteItem {
+  /** The provider's id: stays the same when the file is renamed. */
+  id: string
+  name: string
+  size: number
+  /** ISO time of the last change. */
+  modified: string
+  /** Changes at each write (OneDrive's eTag): a write that expects another version is refused. */
+  version: string
+}
+
+export interface PutOptions {
+  /** Writes over this file (by id) rather than at the path; refused with a conflict if it changed since `expect`. */
+  itemId?: string
+  expect?: string
+  onProgress?: (done: number, total: number) => void
+}
+
+/** A folder that keeps files to read back: backups of the projects (OneDrive today). */
+export interface RemoteDrive extends RemoteFolder {
+  /** Writes one file, replacing what is at the path (or the file `itemId`). */
+  put(path: string, data: Uint8Array, options?: PutOptions): Promise<RemoteItem>
+  /** The files of a folder; empty if it does not exist yet. */
+  list(folder: string): Promise<RemoteItem[]>
+  read(itemId: string): Promise<Uint8Array>
+  rename(itemId: string, name: string): Promise<RemoteItem>
+}
+
+/**
+ * An error for the person, in French: what failed and what to do. `reason` lets the app react:
+ * `signin`, the person must sign in again; `conflict`, the file changed elsewhere; `missing`, it is gone.
+ */
 export class CloudError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly reason?: 'signin' | 'conflict' | 'missing' | 'offline',
   ) {
     super(message)
     this.name = 'CloudError'

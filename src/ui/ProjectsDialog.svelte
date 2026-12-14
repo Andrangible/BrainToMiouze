@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { RemoteItem } from '../cloud/folder'
   import type { ProjectSummary } from '../storage/db'
   import { lockPageScroll } from './scrollLock'
 
@@ -10,9 +11,46 @@
     onDuplicate: (id: string) => void
     onDelete: (id: string) => void
     onClose: () => void
+    /** Online backups, when signed in: the account, the files once listed, or why listing failed. */
+    drive?: { account: string; items?: RemoteItem[]; error?: string }
+    /** ISO time of a project's last online backup. */
+    backedUp?: (id: string) => string | undefined
+    onListDrive?: () => Promise<void>
+    onOpenDrive?: (item: RemoteItem) => void
   }
 
-  let { open, projects, currentId, onOpen, onDuplicate, onDelete, onClose }: Props = $props()
+  let {
+    open,
+    projects,
+    currentId,
+    onOpen,
+    onDuplicate,
+    onDelete,
+    onClose,
+    drive,
+    backedUp,
+    onListDrive,
+    onOpenDrive,
+  }: Props = $props()
+  let listing = $state(false)
+
+  async function listDrive(): Promise<void> {
+    listing = true
+    try {
+      await onListDrive?.()
+    } finally {
+      listing = false
+    }
+  }
+
+  const driveDate = (iso: string) =>
+    iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''
+  const driveSize = (bytes: number) =>
+    bytes < 1e6
+      ? `${Math.max(1, Math.round(bytes / 1e3))} ko`
+      : `${(bytes / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
+  /** « Sursis (3f2a9c1b).btm » → « Sursis ». */
+  const driveTitle = (name: string) => name.replace(/\.btm$/, '').replace(/ \([0-9a-f]{8}\)/, '')
 
   let dialog: HTMLDialogElement
   /** The page behind does not scroll while the window is open. */
@@ -49,7 +87,8 @@
     const staves = project.staves === 0 ? 'vide' : `${project.staves} portée${project.staves > 1 ? 's' : ''}`
     const measures = project.staves === 0 ? '' : `, ${project.measures} mesure${project.measures > 1 ? 's' : ''}`
     const commands = `${project.commands} commande${project.commands > 1 ? 's' : ''}`
-    return `${staves}${measures} · ${commands} · ${when(project.updatedAt)}`
+    const online = backedUp?.(project.id)
+    return `${staves}${measures} · ${commands} · ${when(project.updatedAt)}${online ? ' · ☁ sauvegardée' : ''}`
   }
 
   function remove(project: ProjectSummary): void {
@@ -102,6 +141,33 @@
         {/each}
       </ul>
     {/if}
+    {#if drive}
+      <h3>Sur OneDrive</h3>
+      {#if drive.items === undefined}
+        <button type="button" class="secondary" onclick={listDrive} disabled={listing} data-testid="drive-list">
+          {listing ? 'Chargement…' : 'Voir les partitions sauvegardées'}
+        </button>
+      {:else if drive.items.length === 0}
+        <p class="help">Aucune partition sur OneDrive pour l’instant.</p>
+      {:else}
+        <ul>
+          {#each drive.items as item (item.id)}
+            <li data-testid="drive-item">
+              <button
+                type="button"
+                class="open"
+                aria-label={`Ouvrir « ${driveTitle(item.name)} » depuis OneDrive`}
+                onclick={() => onOpenDrive?.(item)}
+              >
+                <span class="title">{driveTitle(item.name)}</span>
+                <span class="details">{driveDate(item.modified)} · {driveSize(item.size)} · {item.name}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if drive.error}<p class="help error" role="status">{drive.error}</p>{/if}
+    {/if}
     <div class="actions">
       <button type="button" class="secondary" onclick={onClose}>Fermer</button>
     </div>
@@ -139,6 +205,15 @@
     margin: 0;
     color: var(--muted);
     font-size: 0.85rem;
+  }
+
+  .help.error {
+    color: var(--danger);
+  }
+
+  h3 {
+    margin: 4px 0 0;
+    font-size: 1rem;
   }
 
   ul {

@@ -14,6 +14,14 @@ export interface StoredSettings {
   /** Absent in settings saved before the mode existed: see `sendMode`. */
   sendMode?: SendMode
   debug?: DebugSettings
+  /** Backups of the projects online; absent: none. */
+  backup?: BackupSettings
+}
+
+/** Where the projects are backed up; `account` is the name of the account signed in last. */
+export interface BackupSettings {
+  kind: 'onedrive'
+  account?: string
 }
 
 /** Whisper en renfort: off, its model loading (downloaded the first time), ready, or failed. */

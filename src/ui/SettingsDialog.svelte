@@ -45,6 +45,14 @@
     whisperState?: WhisperState
     onExportDebug?: () => Promise<string>
     onClearDebug?: () => Promise<void>
+    /** OneDrive account signed in, if any. */
+    backupAccount?: string
+    /** Last backup, or what went wrong, for the person. */
+    backupState?: string
+    /** Saves the settings shown (OneDrive chosen), then leaves for Microsoft's sign-in. */
+    onBackupSignIn?: (settings: StoredSettings) => void
+    onBackupSignOut?: () => void
+    onBackupNow?: () => void
   }
 
   let {
@@ -60,6 +68,11 @@
     onClose,
     onExportDebug,
     onClearDebug,
+    backupAccount,
+    backupState,
+    onBackupSignIn,
+    onBackupSignOut,
+    onBackupNow,
     whisperState = { phase: 'off' },
   }: Props = $props()
   let debugNotice = $state<string | undefined>()
@@ -414,6 +427,46 @@
       {/if}
     {:else}
       <p class="help">Ce navigateur ne peut pas enregistrer le micro ni écouter un clavier MIDI.</p>
+    {/if}
+
+    <h3>Sauvegarde en ligne</h3>
+    <p class="help">
+      Chaque partition (projet .btm et MusicXML) et le son de ses prises sont copiés en ligne quelques secondes après
+      chaque changement, et se rouvrent sur un autre appareil depuis « Mes partitions ».
+    </p>
+    <label>
+      Sauvegarder sur
+      <select
+        value={draft.backup?.kind ?? ''}
+        onchange={(event) =>
+          (draft.backup = event.currentTarget.value === 'onedrive' ? { kind: 'onedrive' } : undefined)}
+        data-testid="backup-kind"
+      >
+        <option value="">Ce navigateur seulement</option>
+        <option value="onedrive">OneDrive</option>
+      </select>
+    </label>
+    {#if draft.backup?.kind === 'onedrive'}
+      {#if backupAccount}
+        <p class="help" data-testid="backup-account">
+          Connecté : {backupAccount}. Dossier OneDrive : Applications/BrainToMiouze.
+        </p>
+        <div class="debug-actions">
+          <button type="button" onclick={onBackupNow}>Sauvegarder maintenant</button>
+          <button type="button" class="secondary" onclick={onBackupSignOut}>Se déconnecter</button>
+        </div>
+      {:else}
+        <p class="help">
+          Une page de Microsoft s’ouvre pour vous connecter, puis l’application revient. Elle ne voit que son dossier
+          (Applications/BrainToMiouze), pas le reste de votre OneDrive.
+        </p>
+        <div class="debug-actions">
+          <button type="button" onclick={() => onBackupSignIn?.($state.snapshot(draft))}>
+            Se connecter à OneDrive
+          </button>
+        </div>
+      {/if}
+      {#if backupState}<p class="help" data-testid="backup-state">{backupState}</p>{/if}
     {/if}
 
     <h3>Débogage</h3>
