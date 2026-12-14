@@ -58,6 +58,12 @@ describe('OneDriveFolder', () => {
     expect(graph.calls[1].headers.get('If-Match')).toBe('"v2"')
   })
 
+  it('takes the content tag as the version: the eTag also changes with the metadata', async () => {
+    const graph = fakeGraph(() => ({ status: 200, body: { ...item('a.btm', '"e7"'), cTag: '"c2"' } }))
+    const written = await new OneDriveFolder(tokens, graph.fetchImpl).put('a.btm', new Uint8Array([1]))
+    expect(written.version).toBe('"c2"')
+  })
+
   it('sends a large file in pieces through an upload session, without the token on the upload address', async () => {
     const size = SIMPLE_UPLOAD_MAX + CHUNK + 10
     const graph = fakeGraph((call) =>

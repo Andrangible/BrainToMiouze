@@ -95,7 +95,7 @@
   import { ProjectBackups, type BackupStatus } from './cloud/backup'
   import { OneDriveFolder } from './cloud/onedrive'
   import { fakeAuth, msalAuth, returnsFromSignIn, type OneDriveAuth } from './cloud/onedriveAuth'
-  import type { RemoteItem } from './cloud/folder'
+  import { CloudError, type RemoteItem } from './cloud/folder'
 
   // Development only: ?provider=scripted answers the corpus commands with their reference tool calls.
   const scripted = import.meta.env.DEV && new URLSearchParams(location.search).get('provider') === 'scripted'
@@ -329,7 +329,7 @@
       {
         onStatus: (status) => {
           backupStatus = status
-          if (status.phase === 'error') void logEvent('error', { type: 'backup', ...status })
+          if (status.phase !== 'saving') void logEvent('app', { backup: status })
           if (status.phase === 'error' && !backupWarned) {
             backupWarned = true
             showNotice(
@@ -341,11 +341,20 @@
           }
           if (status.phase === 'idle') backupWarned = false
         },
-        onConflict: (title, copy) =>
+        onConflict: (title, copy) => {
+          void logEvent('app', { backupConflict: { title, copy } })
           showNotice(
             `« ${title} » a changé sur OneDrive depuis un autre appareil : la version de cet appareil est sauvegardée à côté (${copy}).`,
             true,
-          ),
+          )
+        },
+        onError: (id, error) =>
+          void logEvent('error', {
+            type: 'backup',
+            project: id,
+            message: error instanceof Error ? error.message : String(error),
+            status: error instanceof CloudError ? error.status : undefined,
+          }),
       },
     )
     let account: string | undefined
@@ -420,7 +429,7 @@
       const bytes = await new OneDriveFolder(oneDrive).read(item.id)
       projectsOpen = false
       const opened = await openChosenFile(new File([bytes as BlobPart], item.name))
-      if (opened && item.name.includes(`(${opened.slice(0, 8)})`)) backups.adopt(opened, item)
+      if (opened && item.name.includes(`(${opened.slice(0, 8)})`)) backups.adopt(opened, item, bytes)
     } catch (error) {
       driveError = error instanceof Error ? error.message : String(error)
     }
@@ -1280,6 +1289,10 @@
   }
 
   function saveAgentSettings(next: StoredSettings): void {
+    // The dialog's copy may predate the sign-in: the account signed in stays (otherwise every reload
+    // took it for a new sign-in and backed up every project again).
+    if (next.backup && stored.backup?.kind === next.backup.kind && !next.backup.account)
+      next = { ...next, backup: { ...next.backup, account: stored.backup.account } }
     stored = next
     saveSettings(next)
     settingsOpen = false

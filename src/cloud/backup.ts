@@ -19,6 +19,8 @@ interface ItemRef {
   id: string
   name: string
   version: string
+  /** Fingerprint of what this device wrote last: a refused write over a file that still holds it is no conflict. */
+  hash?: string
 }
 
 export interface ProjectBackup {
@@ -50,12 +52,34 @@ export interface BackupEvents {
   onStatus?: (status: BackupStatus) => void
   /** A project changed elsewhere: this device's version was kept as a copy. */
   onConflict?: (title: string, copyName: string) => void
+  /** A project's backup failed (for the debug log). */
+  onError?: (projectId: string, error: unknown) => void
 }
 
 /** `Sursis (3f2a9c1b)`: the title for the person, the id's start so that two titles never mix. */
 export function backupBaseName(title: string, projectId: string): string {
   return `${driveName(title)} (${projectId.slice(0, 8)})`
 }
+
+/**
+ * A fingerprint of a file's content (cyrb53 and the length): enough to tell whether the file online is
+ * still the one this device wrote. Synchronous, unlike crypto.subtle, so backups stay in timer order.
+ */
+export function fingerprint(data: Uint8Array): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (const byte of data) {
+    h1 = Math.imul(h1 ^ byte, 2654435761)
+    h2 = Math.imul(h2 ^ byte, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return `${data.length}:${(h2 >>> 0).toString(16)}${(h1 >>> 0).toString(16)}`
+}
+
+/** Errors that stop every backup until the person or the network comes back; others stop one project. */
+const stopsAll = (error: unknown) =>
+  !(error instanceof CloudError) || error.reason === 'signin' || error.reason === 'offline'
 
 const stamp = (now: Date) => now.toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h')
 
@@ -64,6 +88,8 @@ export class ProjectBackups {
   private timer: ReturnType<typeof setTimeout> | undefined
   private running: Promise<void> | undefined
   private again = false
+  /** Projects changed again while being backed up: they stay pending. */
+  private readonly changed = new Set<string>()
 
   constructor(
     private readonly drive: RemoteDrive,
@@ -100,6 +126,7 @@ export class ProjectBackups {
 
   /** A project changed: backed up after a short delay. */
   schedule(projectId: string, delay = BACKUP_DELAY_MS): void {
+    this.changed.add(projectId)
     if (!this.store.pending.includes(projectId)) {
       this.store.pending.push(projectId)
       this.save()
@@ -109,9 +136,10 @@ export class ProjectBackups {
   }
 
   /** A project opened from the drive: later backups write over that file. */
-  adopt(projectId: string, item: RemoteItem): void {
+  adopt(projectId: string, item: RemoteItem, data: Uint8Array): void {
     const known = this.store.projects[projectId]
-    this.store.projects[projectId] = { ...known, sounds: known?.sounds ?? [], btm: item }
+    const btm = { id: item.id, name: item.name, version: item.version, hash: fingerprint(data) }
+    this.store.projects[projectId] = { ...known, sounds: known?.sounds ?? [], btm }
     this.save()
   }
 
@@ -135,17 +163,26 @@ export class ProjectBackups {
   private async run(): Promise<void> {
     if (this.store.pending.length === 0) return
     this.events.onStatus?.({ phase: 'saving' })
+    let failure: unknown
     for (const id of [...this.store.pending]) {
+      this.changed.delete(id)
       try {
         await this.backup(id)
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        const reason = error instanceof CloudError ? error.reason : undefined
-        this.events.onStatus?.({ phase: 'error', message, reason })
-        return
+        // One project that fails (a name refused, a file too big) does not hold back the others.
+        failure = error
+        this.events.onError?.(id, error)
+        if (stopsAll(error)) break
+        continue
       }
-      this.store.pending = this.store.pending.filter((pending) => pending !== id)
+      if (!this.changed.has(id)) this.store.pending = this.store.pending.filter((pending) => pending !== id)
       this.save()
+    }
+    if (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure)
+      const reason = failure instanceof CloudError ? failure.reason : undefined
+      this.events.onStatus?.({ phase: 'error', message, reason })
+      return
     }
     this.events.onStatus?.({ phase: 'idle', at: this.now().toISOString() })
   }
@@ -185,6 +222,8 @@ export class ProjectBackups {
     guarded = false,
     onCopy?: (copyName: string) => void,
   ): Promise<ItemRef> {
+    const hash = fingerprint(data)
+    const written = (item: RemoteItem): ItemRef => ({ id: item.id, name: item.name, version: item.version, hash })
     if (known) {
       try {
         if (known.name !== name && !known.name.includes(' (conflit ')) {
@@ -199,21 +238,26 @@ export class ProjectBackups {
           itemId: known.id,
           expect: guarded ? known.version : undefined,
         })
-        return { id: item.id, name: item.name, version: item.version }
+        return written(item)
       } catch (error) {
         if (!(error instanceof CloudError)) throw error
         if (error.reason === 'conflict') {
+          // A version that changed without its content (OneDrive's own updates): no conflict. A file
+          // written before the content was hashed (until 14 Dec. 2026) is taken as unchanged.
+          const online = fingerprint(await this.drive.read(known.id))
+          if (!known.hash || online === known.hash || online === hash) {
+            return written(await this.drive.put(`${PROJECTS_FOLDER}/${name}`, data, { itemId: known.id }))
+          }
           const copy = name.replace(/(\.[^.]+)$/, ` (conflit ${stamp(this.now())})$1`)
           const item = await this.drive.put(`${PROJECTS_FOLDER}/${copy}`, data)
           onCopy?.(copy)
-          return { id: item.id, name: item.name, version: item.version }
+          return written(item)
         }
         if (error.reason !== 'missing') throw error
         // Deleted online: written again at its path.
       }
     }
-    const item = await this.drive.put(`${PROJECTS_FOLDER}/${name}`, data)
-    return { id: item.id, name: item.name, version: item.version }
+    return written(await this.drive.put(`${PROJECTS_FOLDER}/${name}`, data))
   }
 
   /** The projects kept online, newest first. */

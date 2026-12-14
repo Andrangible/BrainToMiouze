@@ -37,6 +37,7 @@ interface DriveItem {
   name: string
   size?: number
   eTag?: string
+  cTag?: string
   lastModifiedDateTime?: string
   webUrl?: string
   '@microsoft.graph.downloadUrl'?: string
@@ -47,7 +48,9 @@ const toItem = (item: DriveItem): RemoteItem => ({
   name: item.name,
   size: item.size ?? 0,
   modified: item.lastModifiedDateTime ?? '',
-  version: item.eTag ?? '',
+  // The content's tag: the eTag also changes when OneDrive updates the file's metadata by itself after
+  // an upload, which made every later backup look like a change made elsewhere (14 Dec. 2026).
+  version: item.cTag ?? item.eTag ?? '',
 })
 
 /** A path inside the app folder, each part encoded (names may have spaces, accents, parentheses). */
@@ -163,7 +166,7 @@ export class OneDriveFolder implements RemoteDrive {
   async list(folder: string): Promise<RemoteItem[]> {
     const items: RemoteItem[] = []
     let url: string | undefined =
-      `${APP_ROOT}:/${encodePath(folder)}:/children?$select=id,name,size,eTag,lastModifiedDateTime,file&$top=200`
+      `${APP_ROOT}:/${encodePath(folder)}:/children?$select=id,name,size,eTag,cTag,lastModifiedDateTime,file&$top=200`
     try {
       while (url) {
         const page: { value: (DriveItem & { file?: unknown })[]; '@odata.nextLink'?: string } = await this.json(url)

@@ -462,6 +462,17 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 14 déc. 2026 — Sauvegardes OneDrive : doublons et liste incomplète
+
+Premier essai d'André avec son vrai compte : des fichiers en double, « comme si chaque rechargement ajoutait les mêmes fichiers », et une liste des partitions incomplète. Le conteneur de développement n'atteint pas Microsoft Graph : causes trouvées dans le code, pas observées.
+
+- **Doublons** : la version gardée pour écrire sans écraser un autre appareil (`If-Match`) était l'`eTag`, qui change aussi quand OneDrive retouche les métadonnées du fichier après un envoi ou un renommage. La sauvegarde suivante recevait alors 412 et écrivait une copie « (conflit …) » à côté, puis la suivante une autre. Maintenant : le `cTag` (étiquette du contenu) ; et sur un 412, le fichier en ligne est relu et comparé à ce que l'appareil a écrit (`fingerprint`) : s'il n'a pas changé, ce n'est pas un conflit. Un fichier écrit avant ce correctif (sans empreinte) est pris pour inchangé, une fois.
+- **Tout resauvegardé à chaque rechargement** : enregistrer les réglages reprenait la copie de la fenêtre, faite avant la connexion, sans le compte ; au rechargement suivant, l'application croyait à une nouvelle connexion et resauvegardait tout (et le 412 ci-dessus faisait des copies). Le compte connecté est gardé.
+- **Liste incomplète** : la première erreur sur une partition arrêtait la sauvegarde de toutes les suivantes. Maintenant, seules une connexion perdue ou l'absence de réseau arrêtent tout ; une partition en erreur reste en attente, et l'erreur va dans le journal de débogage (avec l'id du projet et le code HTTP), ainsi que chaque fin de sauvegarde et chaque conflit.
+- Un projet changé pendant son propre envoi restait marqué comme sauvegardé : il reste maintenant en attente.
+
+Les copies « (conflit …) » déjà écrites sont à effacer à la main dans OneDrive (`Applications/BrainToMiouze/partitions`).
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.
