@@ -47,11 +47,15 @@ test('several projects are kept in the browser, and survive a reload', async ({ 
 
   // Duplicate, then delete the copy.
   await menu(page, 'Mes partitions…')
-  await items.first().getByRole('button', { name: 'Dupliquer « Sans titre »' }).click()
+  await items.first().getByRole('button', { name: 'Actions pour « Sans titre »' }).click()
+  await page.getByRole('menuitem', { name: 'Dupliquer' }).click()
   await expect(items).toHaveCount(3)
-  await expect(items.first()).toContainText('Sans titre (copie)')
+  // The open score stays first; the copy comes next, the most recent.
+  await expect(items.first()).toContainText('ouverte')
+  await expect(items.nth(1)).toContainText('Sans titre (copie)')
   page.once('dialog', (dialog) => void dialog.accept())
-  await items.first().getByRole('button', { name: 'Supprimer « Sans titre (copie) »' }).click()
+  await items.nth(1).getByRole('button', { name: 'Actions pour « Sans titre (copie) »' }).click()
+  await page.getByRole('menuitem', { name: 'Supprimer…' }).click()
   await expect(items).toHaveCount(2)
 })
 
@@ -150,6 +154,35 @@ test('a file that is neither a project nor MusicXML is refused with a message', 
   )
 })
 
+test('Mes partitions: search, rename another score, a new score from the window', async ({ page }) => {
+  await page.goto('/?provider=scripted')
+  await send(page, CORPUS[0].command)
+  await openTestScore(page)
+  await menu(page, 'Mes partitions…')
+  const dialog = page.getByRole('dialog', { name: 'Mes partitions' })
+  const items = page.getByTestId('project-item')
+  await expect(items).toHaveCount(2)
+
+  await dialog.getByRole('searchbox', { name: 'Rechercher une partition' }).fill('sans')
+  await expect(items).toHaveCount(1)
+  await items.first().getByRole('button', { name: 'Actions pour « Sans titre »' }).click()
+  await page.getByRole('menuitem', { name: 'Renommer' }).click()
+  await dialog.getByRole('textbox', { name: 'Nouveau titre' }).fill('Flûte et violoncelles')
+  await page.keyboard.press('Enter')
+  // Renamed, it no longer matches the search.
+  await expect(items).toHaveCount(0)
+  await dialog.getByRole('searchbox', { name: 'Rechercher une partition' }).fill('')
+  await expect(items).toHaveCount(2)
+  await expect(items.nth(1)).toContainText('Flûte et violoncelles')
+  // The open score keeps its title.
+  await expect(title(page)).toHaveText('Partition de test — jalon 1')
+
+  // Title and buttons stay in the window, whatever the length of the list.
+  await dialog.getByRole('button', { name: '＋ Nouvelle partition' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(title(page)).toHaveText('Sans titre')
+})
+
 const { defaultBrowserType: _chromium, ...pixel } = devices['Pixel 7']
 
 test.describe('on a phone', () => {
@@ -172,5 +205,48 @@ test.describe('on a phone', () => {
     const file = (await shared.jsonValue()) as { name: string; text: string }
     expect(file.name).toBe('Partition-de-test-jalon-1.btm')
     expect(parseProject(file.text).session.score.title).toBe('Partition de test — jalon 1')
+  })
+
+  test('Mes partitions fills the screen, a score’s actions open at the bottom', async ({ page }) => {
+    await page.goto('/')
+    await openTestScore(page)
+    await menu(page, 'Mes partitions…')
+    const dialog = page.getByRole('dialog', { name: 'Mes partitions' })
+    const box = (await dialog.boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(box.width).toBe(viewport.width)
+    expect(box.height).toBe(viewport.height)
+    await page.getByRole('button', { name: /^Actions pour « Partition de test/ }).click()
+    const sheet = page.getByRole('menu')
+    const sheetBox = (await sheet.boundingBox())!
+    expect(Math.round(sheetBox.y + sheetBox.height)).toBe(viewport.height)
+    await expect(sheet.getByRole('menuitem', { name: 'Ouvrir' })).toHaveCount(0)
+    await expect(sheet.getByRole('menuitem', { name: 'Supprimer…' })).toBeVisible()
+    // A touch above the sheet closes it.
+    await page.mouse.click(viewport.width / 2, 100)
+    await expect(sheet).toBeHidden()
+    await dialog.getByRole('button', { name: 'Fermer la fenêtre' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  test('the settings: a list of groups, then one group, and the buttons always in view', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTestId('agent-button').click()
+    const dialog = page.getByRole('dialog', { name: 'Réglages' })
+    const save = dialog.getByRole('button', { name: 'Enregistrer', exact: true })
+    await expect(dialog.getByRole('button', { name: /^Modèle d’IA/ })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: /^Enregistrement/ })).toContainText('décompte')
+    await expect(dialog.getByTestId('backup-kind')).toBeHidden()
+    await dialog.getByRole('button', { name: /^Sauvegarde en ligne/ }).click()
+    await expect(dialog.getByTestId('backup-kind')).toBeVisible()
+    await expect(dialog.getByTestId('upload-kind')).toBeHidden()
+    await expect(save).toBeInViewport()
+    await dialog.getByRole('button', { name: 'Retour aux réglages' }).click()
+    await dialog.getByRole('button', { name: /^Débogage/ }).click()
+    await expect(dialog.getByTestId('upload-kind')).toBeVisible()
+    await dialog.getByTestId('settings-body').evaluate((body) => body.scrollTo(0, body.scrollHeight))
+    await expect(save).toBeInViewport()
+    await dialog.getByRole('button', { name: 'Annuler' }).click()
+    await expect(dialog).toBeHidden()
   })
 })

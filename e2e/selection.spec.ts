@@ -226,7 +226,7 @@ test('the settings window: the page behind does not scroll, every checkbox has t
   await page.mouse.wheel(0, 800)
   await page.waitForTimeout(200)
   expect(await page.evaluate(() => scrollY)).toBe(200)
-  expect(await dialog.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  expect(await dialog.getByTestId('settings-body').evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
 
   const sizes = await dialog
     .locator('input[type="checkbox"]')

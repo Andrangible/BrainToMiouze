@@ -478,7 +478,6 @@
       flex-wrap: nowrap;
       justify-content: space-between;
     }
-
   }
 
   button {

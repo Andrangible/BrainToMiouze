@@ -590,6 +590,33 @@
     update(renameSession(session, title))
   }
 
+  /** « Mes partitions → ⋯ → Renommer »: the open score, or one kept in the browser. */
+  async function renameStoredProject(id: string, title: string): Promise<void> {
+    if (id === projectId) rename(title)
+    else {
+      const project = await loadProject(id)
+      if (project) await persist(id, renameSession(project.session, title))
+    }
+    projects = await listProjects()
+  }
+
+  /** « Mes partitions → ⋯ → Enregistrer le fichier .btm ». */
+  async function saveStoredProjectFile(id: string): Promise<void> {
+    if (id === projectId) return saveProjectFile()
+    const project = await loadProject(id)
+    if (!project) return
+    const hint = await saveFile(
+      serializeProject(project.session, id),
+      `${fileBaseName(project.session.score.title)}${PROJECT_EXTENSION}`,
+      PROJECT_MIME,
+      {
+        title: project.session.score.title,
+        downloadedHint: 'rouvrez-le avec « Ouvrir un fichier… » dans BrainToMiouze.',
+      },
+    )
+    if (hint) showNotice(hint)
+  }
+
   async function exportMusicXml(): Promise<void> {
     const hint = await saveFile(
       toMusicXml(score),
@@ -1486,6 +1513,16 @@
   backedUp={(id) => backups?.state(id)?.at}
   onListDrive={listDrive}
   onOpenDrive={openFromDrive}
+  onRename={renameStoredProject}
+  onSaveFile={saveStoredProjectFile}
+  onNew={() => {
+    projectsOpen = false
+    replaceScore(createEmptyScore())
+  }}
+  onOpenFile={(file) => {
+    projectsOpen = false
+    void openChosenFile(file)
+  }}
 />
 
 <SettingsDialog
