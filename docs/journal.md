@@ -462,6 +462,17 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 15 déc. 2026 — Envoi à l'analyse du téléphone : « Transcrit » abandonné après 12 tours
+
+Premier envoi par « ⋯ → Envoyer à l'analyse… » (`braintomiouze-debug`, `sessions/2026-12-15-012152-telephone`), sans message. Les sauvegardes OneDrive y tournent sans erreur depuis la correction de la veille. Une prise au micro de 62 s (piano, mi♭ majeur, 293 notes), puis « Transcrit » sur une partition vide : Haiku demande la mesure (la vue dit « time unclear » ; la première partie, 5–35 s, est notée « free, time unclear »), André choisit « 4/4 (noire ≈ 115) ». Haiku écrit pourtant la prise avec `time: "free"` (le prompt associait une partie « free » de la vue aux mesures libres), puis appelle huit fois `set_key_time` 4/4 à la mesure 1 : chaque appel répond « OK », mais les mesures 5, 9, 14–15 et 30 gardent leurs chiffrages (l'outil s'arrête au prochain changement), et la commande est abandonnée après 12 tours.
+
+- `set_key_time` dit maintenant quand rien n'a changé, et nomme les mesures suivantes qui gardent leur chiffrage ou leur armure, avec la façon d'y remédier (l'appeler à chacune, ou effacer les mesures d'une prise avant de la réécrire).
+- Le prompt et la description de `time` : mesures libres et cadence seulement quand la personne les demande, jamais après qu'elle a choisi une mesure. Avec le prompt seul, 3 rejeux sur 6 écrivaient encore des mesures libres ou une cadence.
+- D'où un contrôle dans l'outil (`freeTimeRefused`) : après une réponse de la personne qui donne une mesure, et sans « libre », « rubato » ni « cadence » dans la commande ou les réponses, `insert_capture` refuse `free` et `cadenza` avec une erreur qui dit d'écrire dans la mesure choisie.
+- `npm run replay` a une option `--answer` pour répondre aux questions. Rejeu avec Haiku, réponse « 4/4 (noire ≈ 115) » : 6 sur 6 en 4/4, en 3 à 6 requêtes (quatre fois avec le refus puis l'écriture en 4/4), environ 0,2 centime chacun.
+
+Reste à voir : la vue a classé « free » une première partie qui sonne régulière (accompagnement à ♩ ≈ 115) ; à revoir dans `captureSections` avec cette prise (`prises/commande-001-c1.wav` de l'envoi).
+
 ### 14 déc. 2026 — Sauvegardes OneDrive : doublons et liste incomplète
 
 Premier essai d'André avec son vrai compte : des fichiers en double, « comme si chaque rechargement ajoutait les mêmes fichiers », et une liste des partitions incomplète. Le conteneur de développement n'atteint pas Microsoft Graph : causes trouvées dans le code, pas observées.

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 import { addStaff } from '../engine/ops/addStaff'
-import type { OpResult } from '../engine/ops/errors'
+import { EngineError, type OpResult } from '../engine/ops/errors'
 import { insertNotes } from '../engine/ops/insertNotes'
 import { insertPattern, PATTERNS, RHYTHMS } from '../engine/ops/insertPattern'
 import { setKeyTime } from '../engine/ops/setKeyTime'
@@ -340,8 +340,9 @@ const insertCaptureInput = z.strictObject({
     .optional()
     .describe(
       'Measures for a free part (from beat 1 of measure, on empty measures): "free" = measures of the lengths ' +
-        'played, 2 to 6 beats, a time signature each ("mesures libres", very free rubato); "cadenza" = one ' +
-        'measure as long as its notes, time signature not printed (a run or a passage without pulse). ' +
+        'played, 2 to 6 beats, a time signature each, only when the user asks for it ("mesures libres", ' +
+        '"rubato"); "cadenza" = one measure as long as its notes, time signature not printed (a run or a ' +
+        'passage without pulse, when the user asks for it). Neither after the user chose a time. ' +
         'Default: the time signature of the score',
     ),
 })
@@ -443,6 +444,28 @@ export interface ToolContext {
   origin: Score
   /** The user answered a question (ask_user) during this command. */
   confirmed: boolean
+  /** The command, and the user's answers to the questions of this command (optional for tests and scripts). */
+  command?: string
+  answers?: string[]
+}
+
+const ASKS_FREE = /libre|rubato|cadence|cadenza|free|sans mesure|ad lib/i
+const TIME_SIGNATURE = /\b\d{1,2}\/\d{1,2}\b/
+
+/**
+ * Free measures and a cadenza only when the user asks for them: once the user has chosen a time in answer
+ * to a question, Haiku still wrote free measures because the capture view called a section "free"
+ * (15 Dec. 2026), then looped on set_key_time.
+ */
+function freeTimeRefused(time: string | undefined, context: ToolContext | undefined): string | undefined {
+  if (!time || !context?.answers?.length) return undefined
+  const chosen = context.answers.find((answer) => TIME_SIGNATURE.test(answer))
+  if (!chosen) return undefined
+  if ([context.command ?? '', ...context.answers].some((text) => ASKS_FREE.test(text))) return undefined
+  return (
+    `The user chose a time ("${chosen}"): write the capture in that time, without time "${time}" ` +
+    `(free measures and a cadenza are only for a part the user asks to be free). Call insert_capture again without "time".`
+  )
 }
 
 function defineTool<S extends z.ZodType>(tool: ToolDefinition<S>): ToolDefinition {
@@ -621,8 +644,11 @@ export const TOOLS: ToolDefinition[] = [
       'Write a capture (what the user sang, played or tapped, or a MIDI take or file) on a staff: as played, its pitches only on one note value, ' +
       'or its rhythm on given pitches. Overwrites what was there; the rhythm is quantized by the engine.',
     schema: insertCaptureInput,
-    run: (score, input) =>
-      insertCapture(score, { ...input, pitches: inKey(input.pitches, fifthsAt(score, input.measure)) }),
+    run: (score, input, context) => {
+      const refused = freeTimeRefused(input.time, context)
+      if (refused) throw new EngineError(refused)
+      return insertCapture(score, { ...input, pitches: inKey(input.pitches, fifthsAt(score, input.measure)) })
+    },
   }),
   defineTool({
     name: 'apply_rhythm',

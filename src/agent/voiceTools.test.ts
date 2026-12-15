@@ -277,3 +277,45 @@ describe('agent tools and voices', () => {
     ).toThrow('(voice 2 has notes there: pass voice 2)')
   })
 })
+
+describe('insert_capture after the user chose a time', () => {
+  const free = (context: Parameters<NonNullable<ReturnType<typeof findTool>>['run']>[2]) => {
+    const score = createScore({
+      title: 'Libre',
+      key: { fifths: 0, mode: 'major' },
+      time: { beats: 4, beatType: 4 },
+      measureCount: 1,
+    })
+    const [right] = addInstrument(score, 'piano')
+    addCapture(score, performance('C4q D4q E4q F4q G4h G4h'))
+    const tool = findTool('insert_capture')!
+    const input = tool.schema.parse({
+      capture: 'c1',
+      staff: right.id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      voice: 1,
+      time: 'cadenza',
+    })
+    return () => tool.run(score, input, context)
+  }
+  const origin = createScore({
+    title: '',
+    key: { fifths: 0, mode: 'major' },
+    time: { beats: 4, beatType: 4 },
+    measureCount: 1,
+  })
+
+  it('refuses free measures once the user chose a time, unless the command or an answer asks for them', () => {
+    expect(free({ origin, confirmed: true, command: 'Transcrit', answers: ['4/4 (noire ≈ 115)'] })).toThrow(
+      /The user chose a time \("4\/4 \(noire ≈ 115\)"\): write the capture in that time, without time "cadenza"/,
+    )
+    expect(
+      free({ origin, confirmed: true, command: 'Transcrit en rubato', answers: ['4/4 (noire ≈ 115)'] }),
+    ).not.toThrow()
+    expect(free({ origin, confirmed: true, command: 'Transcrit', answers: ['mesures libres'] })).not.toThrow()
+    expect(free({ origin, confirmed: false, command: 'Transcrit', answers: [] })).not.toThrow()
+  })
+})

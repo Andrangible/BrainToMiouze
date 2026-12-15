@@ -80,6 +80,39 @@ describe('setKeyTime', () => {
     expect(() => setKeyTime(score, { time: { beats: 1, beatType: 4 } })).toThrow(/no longer fit/)
   })
 
+  it('names the later measures that keep their own time, and says when nothing changed', () => {
+    const score = setup()
+    insertNotes(score, {
+      staff: 'flute',
+      measure: 1,
+      notes: Array.from({ length: 6 }, () => ({ pitch: 'C5', duration: 'whole' })),
+    })
+    // Only the first quarter of each measure keeps a note, so that every measure fits 2/4.
+    for (let m = 1; m <= 6; m++) {
+      insertNotes(score, {
+        staff: 'flute',
+        measure: m,
+        notes: [
+          { pitch: 'C5', duration: 'quarter' },
+          { rest: true, duration: 'half' },
+          { rest: true, duration: 'quarter' },
+        ],
+      })
+    }
+    setKeyTime(score, { measure: 3, time: { beats: 3, beatType: 4 } })
+    setKeyTime(score, { measure: 4, time: { beats: 2, beatType: 4 } })
+    setKeyTime(score, { measure: 6, time: { beats: 3, beatType: 4 } })
+    const first = setKeyTime(score, { time: { beats: 4, beatType: 4 } })
+    expect(first.summary).toMatch(/^Nothing changed: from measure 1 the score already has this time/)
+    expect(first.summary).toContain('Later measures keep their own time m3 3/4, m4–5 2/4, m6 3/4')
+    expect(first.summary).toContain('delete its measures first')
+    const set = setKeyTime(score, { measure: 3, time: { beats: 4, beatType: 4 } })
+    expect(set.summary).toMatch(/^Set time 4\/4 from measure 3\. Later measures keep their own time m4–5 2\/4/)
+    expect(setKeyTime(score, { measure: 6, key: { tonic: 'D', mode: 'major' } }).summary).toBe(
+      'Set key D major (2 fifths) from measure 6',
+    )
+  })
+
   it('rejects invalid keys and times', () => {
     const score = setup()
     expect(() => setKeyTime(score, { key: { tonic: 'H', mode: 'major' } })).toThrow(EngineError)

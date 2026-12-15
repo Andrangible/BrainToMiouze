@@ -67,6 +67,7 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
   const parts: string[] = []
   const added = start === score.measures.length
   if (added) ensureMeasureCount(score, start + 1)
+  const before = JSON.stringify(score.measures.map((info) => [info.key, info.time, info.timeHidden]))
 
   if (params.key) {
     const key = keyFromTonic(params.key.tonic, params.key.mode)
@@ -101,9 +102,56 @@ export function setKeyTime(score: Score, params: SetKeyTimeParams): OpResult {
     parts.push(`time ${beats}/${beatType}`)
   }
 
+  const after = JSON.stringify(score.measures.map((info) => [info.key, info.time, info.timeHidden]))
+  const unchanged = !added && before === after
+  const later = laterChanges(score, start, params)
   return {
     changedIds: [],
     warnings: [],
-    summary: `Set ${parts.join(' and ')} from measure ${start + 1}${added ? ` (measure ${start + 1} added, empty)` : ''}`,
+    summary:
+      (unchanged
+        ? `Nothing changed: from measure ${start + 1} the score already has this ${parts.map((part) => part.split(' ')[0]).join(' and ')}`
+        : `Set ${parts.join(' and ')} from measure ${start + 1}${added ? ` (measure ${start + 1} added, empty)` : ''}`) +
+      later,
   }
+}
+
+/**
+ * The later measures that keep another time or key: set_key_time stops at the next change, which a model
+ * calling it again and again at measure 1 did not see (15 Dec. 2026: free measures written by mistake).
+ */
+function laterChanges(score: Score, start: number, params: SetKeyTimeParams): string {
+  const notes: string[] = []
+  const runs = (differs: (i: number) => boolean, label: (i: number) => string) => {
+    const found: string[] = []
+    for (let i = start + 1; i < score.measures.length; i++) {
+      if (!differs(i)) continue
+      let end = i
+      while (end + 1 < score.measures.length && differs(end + 1) && label(end + 1) === label(i)) end++
+      found.push(`m${i + 1}${end > i ? `–${end + 1}` : ''} ${label(i)}`)
+      i = end
+    }
+    return found
+  }
+  const first = score.measures[start]
+  if (params.time) {
+    const found = runs(
+      (i) => !sameTime(score.measures[i].time, first.time),
+      (i) => `${score.measures[i].time.beats}/${score.measures[i].time.beatType}`,
+    )
+    if (found.length) notes.push(`time ${found.join(', ')}`)
+  }
+  if (params.key) {
+    const found = runs(
+      (i) => !sameKey(score.measures[i].key, first.key),
+      (i) => `${score.measures[i].key.fifths} fifths ${score.measures[i].key.mode}`,
+    )
+    if (found.length) notes.push(`key ${found.join(', ')}`)
+  }
+  if (notes.length === 0) return ''
+  return (
+    `. Later measures keep their own ${notes.join('; ')}: set_key_time changes the measures up to the next ` +
+    `change only. Call it at each of those measures to change them; to write a capture again in one time, ` +
+    `delete its measures first (delete, what "measures"), then set the time and write it again`
+  )
 }

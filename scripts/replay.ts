@@ -5,6 +5,7 @@
  *   npm run replay -- projet.btm --entry 24 --model claude-opus-5-5 --runs 3 --show 11-12
  *   npm run replay -- projet.btm --entry 24 --journal journal.jsonl   (dictated readings and Whisper's, from a debug export)
  *   npm run replay -- projet.btm --entry 24 --command "…"   (another wording)
+ *   npm run replay -- projet.btm --entry 2 --answer "4/4 (noire ≈ 115)"   (the user's answer to ask_user)
  *
  * Prints, for each run, the tool calls, the summary and the measures of `--show` (default: those written).
  * Nothing is saved; the key comes from ANTHROPIC_API_KEY or BTM_ANTHROPIC_API_KEY (Claude), GEMINI_API_KEY…
@@ -32,6 +33,7 @@ const { values, positionals } = parseArgs({
     command: { type: 'string' },
     journal: { type: 'string' },
     show: { type: 'string' },
+    answer: { type: 'string' },
   },
 })
 
@@ -133,6 +135,14 @@ for (let run = 1; run <= Number(values.runs); run++) {
     history,
     selection: entry.selection,
     undid,
+    ...(values.answer
+      ? {
+          askUser: async (question: string) => {
+            console.log(`  ? ${question} → « ${values.answer} »`)
+            return values.answer
+          },
+        }
+      : {}),
     ...(journal
       ? { dictated: { alternatives: journal.alternatives, ...(late ? { later: Promise.resolve(late) } : {}) } }
       : {}),

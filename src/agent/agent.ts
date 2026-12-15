@@ -446,9 +446,12 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         options.onToolCall?.(log)
         continue
       }
+      const answers = questions.flatMap((question) => (question.answer === undefined ? [] : [question.answer]))
       const outcome = execute(draft, call, {
         origin: options.score,
-        confirmed: questions.some((question) => question.answer !== undefined),
+        confirmed: answers.length > 0,
+        command: options.command,
+        answers,
       })
       draft = outcome.score
       results.push(outcome.result)
