@@ -12,7 +12,7 @@ const notes = (page: Page) => page.getByTestId('score').locator('g.note')
 
 test('runs corpus commands 1 to 3 with the scripted provider', async ({ page }) => {
   await page.goto('/?provider=scripted')
-  await expect(page.getByTestId('agent-button')).toContainText('scripté')
+  await expect(page.getByTestId('agent-button')).toHaveAttribute('aria-label', /scripté/)
 
   await send(page, CORPUS[0].command)
   await expect(items(page)).toHaveCount(1)

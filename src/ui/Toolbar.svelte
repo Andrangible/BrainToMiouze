@@ -154,7 +154,6 @@
     >
       <span class="dot" class:ready={agentReady}></span>
       <span class="agent-icon">{@render icon(ICONS.settings)}</span>
-      <span class="agent-label">{agentLabel}</span>
     </button>
     <button
       type="button"
@@ -399,13 +398,19 @@
     padding: 0;
   }
 
+  /* The gear alone, on every screen: the provider and model are in its tooltip. */
   .agent {
+    position: relative;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 36px;
+    padding: 0 8px;
   }
 
   .agent-icon {
-    display: none;
+    display: inline-flex;
   }
 
   .menu {
@@ -474,20 +479,6 @@
       justify-content: space-between;
     }
 
-    .agent {
-      width: 52px;
-      height: 36px;
-      padding: 0 8px;
-      justify-content: center;
-    }
-
-    .agent-label {
-      display: none;
-    }
-
-    .agent-icon {
-      display: inline-flex;
-    }
   }
 
   button {
