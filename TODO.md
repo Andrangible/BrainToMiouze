@@ -4,7 +4,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 - Quand une idée est faite, elle sort de ce fichier : son récit va dans `docs/journal.md`, ses règles durables dans `CLAUDE.md`.
 - Les limites actuelles sont décrites dans `CLAUDE.md` (« Limites connues ») ; on ne note ici que ce qu'on veut vraiment faire.
-- **(André)** : essai à faire par André sur ses appareils (téléphone Android, Surface Pro, Galaxy Tab).
+- **(André)** : essai à faire par André sur ses appareils (Pixel 9 Pro, Surface Pro, Galaxy Tab S9).
 
 ## À essayer (André)
 
@@ -97,7 +97,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Chrome perd parfois le début de la phrase en dictée continue (séance du 7 déc. : seul « en noir mesure 3 piano main droite » gardé). Regarder `trail` (textes intermédiaires de l'événement `end`) dans le journal de la prochaine séance.
 - Mode mains libres : le micro se rouvre après une question lue à voix haute.
 - Délai d'envoi réglable en mode automatique (1,5 s fixe aujourd'hui).
-- Whisper comme reconnaissance principale derrière `SpeechInput` (privée, hors ligne, et la dictée dans Firefox) sur les appareils assez rapides : 3 à 4 s par phrase sur la Surface et le Lenovo, 9 s sur la Galaxy Tab.
+- Whisper comme reconnaissance principale derrière `SpeechInput` (privée, hors ligne, et la dictée dans Firefox) sur les appareils assez rapides : 3 à 4 s par phrase sur la Surface et le Lenovo, 9 s sur la Galaxy Tab S9.
 - Gemini écoute la prise entière, si l'usage en montre le besoin (paroles et musique d'une seule traite, sans la pause du relais). Constats du 29 nov. 2026 : Claude n'accepte pas l'audio ; Gemini accepte un WAV par l'API compatible OpenAI déjà branchée (`input_audio`), mais ses temps sont approximatifs (0–4,0 s annoncés pour un motif joué de 0,5 à 3,2 s). Approche prévue : une seule prise ; Gemini rend la transcription des paroles avec des repères « (musique) » ; les bornes sont recalées localement sur les creux de niveau, puis `analyzeRecording` transcrit chaque passage joué. Demande une clé Gemini (quota gratuit limité) et envoie la prise chez Google. Alternative locale : Whisper (horodatage des mots).
 
 ## Agent et modèles
@@ -132,7 +132,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - **Mesure d'une prise** : estimée depuis le 13 déc. (`capture/time.ts`, question si incertaine ; `docs/journal.md`). Reste : l'essayer sur d'autres vraies prises (seuils réglés sur des exemples synthétiques, la ballade et le prélude) ; 2/4, 2/2, 9/8 et 12/8 pas proposés ; une levée lue comme premier temps (pas encore de prise d'essai qui en ait une : le prélude commence sur le premier temps) ; changements de mesure dans une prise.
 - **Modèle de piano** : Onsets & Frames (ci-dessous) prend tout son intérêt avec les prises au micro de pièces polyphoniques (pédale, accords répétés).
 - Partager une prise de piano entre les deux mains.
-- Essayer **Onsets & Frames** (Magenta, piano seulement, Apache 2.0, existe en TensorFlow.js dans `@magenta/music`) à côté de Basic Pitch sur les vraies prises de piano d'André : meilleur sur la polyphonie du piano (attaques, accords, fins de notes), mais modèle bien plus lourd (dizaines de Mo) et paquet Magenta plus maintenu ; à mesurer avant de l'adopter (notes justes, accords, temps de calcul au téléphone).
+- Essayer **Onsets & Frames** (Magenta, piano seulement, Apache 2.0, existe en TensorFlow.js dans `@magenta/music`) à côté de Basic Pitch sur les vraies prises de piano d'André : meilleur sur la polyphonie du piano (attaques, accords, fins de notes), mais modèle bien plus lourd (dizaines de Mo) et paquet Magenta plus maintenu ; à mesurer avant de l'adopter (notes justes, accords, temps de calcul sur la Galaxy Tab S9 et le Pixel 9 Pro). Plutôt que `@magenta/music` (peu maintenu, sa propre version de TensorFlow.js et Tone.js), reprendre les poids (Apache 2.0) et les convertir en ONNX pour ONNX Runtime Web, déjà servi pour Whisper : TensorFlow (Python) est en maintenance depuis la 2.22 (déc. 2026) et Google présente LiteRT.js comme le successeur de TensorFlow.js pour le web. Basic Pitch pourrait suivre en ONNX, et TensorFlow.js quitterait le projet. Premier essai sous Node sur la prise double du 13 déc. (`scripts/compare-take.ts`). En attente (16 déc. : André attend de voir son usage restant).
 - Traits rapides : notes de moins de 0,13 s ignorées par Basic Pitch (la grille `auto` a les triples croches depuis le 13 déc.).
 - Garder les sons des prises dans le `.btm`, en option (le fichier grossit).
 - Vérifier l'enregistrement dans Firefox.

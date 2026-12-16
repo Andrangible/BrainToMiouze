@@ -414,6 +414,8 @@ Cette section décrit l'état réel du dépôt et les règles pour y travailler.
 - `TODO.md` : idées d'améliorations, essais à faire par André, questions ouvertes. Une idée faite en sort.
 - `docs/corpus-runs/README.md` : la liste des passages du corpus gardés comme référence.
 
+**Appareils d'André** : Surface Pro (Windows), tablette Samsung Galaxy Tab S9 et téléphone Google Pixel 9 Pro (Android), piano numérique Roland FP-7. Mesurer sur la Tab S9 et le Pixel 9 Pro ce qui pèse au téléphone (modèles chargés dans la page, temps de calcul).
+
 **État** (détail dans `docs/journal.md`)
 
 - **Jalons 1 à 4 validés, MVP terminé** (28 nov. 2026) : les 21 commandes du corpus (22 entrées) réussissent avec Claude Haiku 5.5 et Opus 5.5 ; MusicXML ouvert et joué dans MuseScore Studio ; application installée et essayée par André sur son téléphone Android (voix, écoute, export, sélection au doigt, hors ligne). Publiée sur GitHub Pages.
