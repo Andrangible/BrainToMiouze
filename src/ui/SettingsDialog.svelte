@@ -94,6 +94,8 @@
   let uploadKind = $state<DestinationKind | ''>('')
   let uploadNotice = $state<{ text: string; error: boolean } | undefined>()
   let checking = $state(false)
+  /** The upload token shown in clear, to check what was pasted; hidden again at each opening. */
+  let showToken = $state(false)
 
   function changeUploadKind(): void {
     if (!draft.debug) return
@@ -146,6 +148,7 @@
       debugNotice = undefined
       uploadKind = draft.debug.upload?.kind ?? ''
       uploadNotice = undefined
+      showToken = false
       ensure(draft.active)
       models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
       modelsError = undefined
@@ -733,13 +736,24 @@
               </label>
               <label>
                 Jeton d’accès
-                <input
-                  type="password"
-                  bind:value={draft.debug.upload.token}
-                  autocomplete="off"
-                  spellcheck="false"
-                  data-testid="upload-token"
-                />
+                <div class="row">
+                  <input
+                    type={showToken ? 'text' : 'password'}
+                    bind:value={draft.debug.upload.token}
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-testid="upload-token"
+                  />
+                  <button
+                    type="button"
+                    class="secondary"
+                    aria-pressed={showToken}
+                    onclick={() => (showToken = !showToken)}
+                    data-testid="upload-token-toggle"
+                  >
+                    {showToken ? 'Masquer' : 'Afficher'}
+                  </button>
+                </div>
               </label>
               <p class="help">
                 Un jeton « fine-grained » limité à ce dépôt, avec la seule permission « Contents : Read and write » :

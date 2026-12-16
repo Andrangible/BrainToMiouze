@@ -118,6 +118,13 @@ test('« Envoyer à l’analyse » writes the debug data to the GitHub repositor
   await page.getByTestId('upload-kind').selectOption('github')
   await page.getByTestId('upload-repo').fill('me/debug')
   await page.getByTestId('upload-token').fill('github_pat_e2e_secret')
+  // The token can be shown to check what was pasted, then hidden again.
+  await expect(page.getByTestId('upload-token')).toHaveAttribute('type', 'password')
+  await page.getByTestId('upload-token-toggle').click()
+  await expect(page.getByTestId('upload-token')).toHaveAttribute('type', 'text')
+  await expect(page.getByTestId('upload-token')).toHaveValue('github_pat_e2e_secret')
+  await page.getByTestId('upload-token-toggle').click()
+  await expect(page.getByTestId('upload-token')).toHaveAttribute('type', 'password')
   await page.getByRole('button', { name: 'Vérifier l’accès' }).click()
   await expect(page.getByTestId('upload-notice')).toContainText('Accès à me/debug vérifié')
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
