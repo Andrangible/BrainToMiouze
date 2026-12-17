@@ -542,7 +542,8 @@ corpus-audio/          vraies prises du corpus audio, avec leur mode d'emploi (R
 corpus-dictee/         12 dictées réelles d'André (m4a) et la mesure de Whisper (README)
 docs/                  journal.md (récit daté du développement), corpus-runs/ (passages de référence du corpus)
 TODO.md                idées, essais à faire par André, questions ouvertes
-scripts/               scripts Node (tsx) : export de la partition de test, corpus, rejeu, compare-take.ts (son contre MIDI)
+scripts/               scripts Node (tsx) : export de la partition de test, corpus, rejeu, compare-take.ts (son contre MIDI) ;
+                       oaf-to-onnx.py (Python : Onsets & Frames de Magenta converti en ONNX, essai du 17 déc.)
 .claude/skills/        skills de Claude Code pour le développement : add-tool (ajouter ou modifier un outil de l'agent),
                        add-notation (nouvelle notation, du modèle à l'import), run-corpus (passage du corpus avec un vrai
                        modèle), audio-take (analyser une vraie prise WAV sous Node : analyze-take.ts, réglage du nettoyage)
