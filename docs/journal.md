@@ -462,6 +462,22 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 17 déc. 2026 — Apprendre des corrections : premier essai hors ligne
+
+Demandé par André (idée notée dans `TODO.md`, « Apprendre des corrections d'André »). La séance du 15 déc. (`braintomiouze-debug/sessions/2026-12-15-012152-telephone`) n'a pas de correction (commande abandonnée) : l'essai porte sur la dernière séance où une prise a été corrigée, « Sursis » le 12 déc. (`corpus-dictee/braintomiouze-debug-202612121540.zip`, prise MIDI, 17 mesures, 61 commandes).
+
+- **Méthode.** `scripts/learn-corrections.ts` : la partition juste après `insert_capture` (instantané de la commande #3) comparée à la partition finale, attaque par attaque (portée, hauteur MIDI, position exacte ; une note liée compte pour une, avec la durée de toute sa chaîne), puis commande par commande sur les instantanés d'annulation ; chaque changement classé (enharmonie, durée, voix, n-olet, attaque déplacée, hauteur corrigée, note effacée ou ajoutée, silences cachés). Puis la même prise réécrite par le moteur d'aujourd'hui, avec les mêmes paramètres.
+- **Résultat.** 45 changements sur 199 notes :
+  - 26 enharmonies, presque toutes par « Écrire les accords et réécrire les notes » : G♭→F♯ et D♭→C♯ sous l'accord F♯7sus, la même correction refaite aux mesures 2, 6, 10 et 14 (l'harmonie revient toutes les 4 mesures ; armure de ré♭ majeur) ; deux enharmonies au menu qui s'annulent (m. 6) ;
+  - 4ᵉ temps réécrit en triolet de croches dans une seule voix aux m. 2 et 12 (6 durées, 3 notes passées de la voix 2 à la voix 1, 2 n-olets, 2 attaques déplacées) : c'est ce qui a coûté le plus, 10 commandes de l'agent (#46 à #61), dont 4 annulées et 1 abandonnée ;
+  - accord tenu jusqu'à la fin de la mesure (m. 11, 5 notes) et un la5 effacé (m. 11) : une fois chacun.
+- **Moteur d'aujourd'hui.** Il fait déjà une des corrections (le sol5 de la m. 11 en voix 1, fusion des couches du 13 déc.) et met 28 autres notes de la voix 2 en voix 1 (m. 3, 5, 8, 13…), qu'André n'avait pas touchées. Les autres corrections restent à faire : triolets des m. 2 et 12, accord de la m. 11, la5, enharmonies.
+- **Ce qu'on peut en apprendre.**
+  - Les deux corrections répétées sont mesurables sans modèle : enharmonie liée à un accord qui revient (une question après la 2ᵉ ou la 3ᵉ fois : « F♯7sus aussi à la mesure 14 ? »), et le 4ᵉ temps en triolet dans une voix. Mais ce même motif (une note d'une noire dans une voix du bas, et des attaques de la voix 1 dans le même temps) se trouve aussi aux m. 3, 5, 6 et 7, laissées telles quelles par André. Le généraliser sans demander aurait peut-être été faux : il faut demander avant d'en faire une règle.
+  - Une note qu'André n'a pas touchée ne prouve pas qu'il l'approuve (il a corrigé quelques mesures, pas relu toute la pièce) : ne compter que les corrections, pas ce qui reste.
+  - Les enharmonies coûtent un toucher (fiche des accords) ; le rythme et les voix coûtent des commandes longues et ratées. C'est là que l'apprentissage rapporterait le plus.
+  - Rien de cela ne demande un modèle plus fort : la comparaison et le classement sont déterministes ; le modèle n'aurait qu'à formuler la question.
+
 ### 15 déc. 2026 — Réglages et Mes partitions réorganisés
 
 Demandé par André : les deux fenêtres défilaient en entier, Annuler / Enregistrer et Fermer disparaissaient en bas, et les réglages s'empilaient en sept sections. Maquette d'abord (canevas « Réglages et Mes partitions » sur claude.ai), acceptée telle quelle.
