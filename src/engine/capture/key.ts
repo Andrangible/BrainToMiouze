@@ -25,6 +25,16 @@ const KEY_MARGIN = 0.1
  * pedal outweighed the rest, and André's phrase in Eb major (every note of its scale) read as G minor.
  */
 const MAX_WEIGHT = 1
+/**
+ * A key is a candidate only if the weight of the notes outside its scale is within this share of all the
+ * notes of the most fitting scale: by profile alone, "Vive le vent" in C major (C D E F G, mostly E) read as
+ * E minor, whose scale has no F natural (20 % of the notes; André, 18 Dec. 2026). A borrowed chord stays
+ * within the margin: the Gb major chord of André's phrase in Ab major (10 Dec.) is 12 % of its notes.
+ */
+const OUTSIDE_MARGIN = 0.15
+/** Pitch classes of a major scale, and of a minor one with its raised 6th and 7th (melodic, harmonic). */
+const MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11]
+const MINOR_SCALE = [0, 2, 3, 5, 7, 8, 9, 10, 11]
 
 export interface KeyEstimate {
   key: KeySignature
@@ -74,15 +84,26 @@ export function estimateKey(capture: Capture): KeyEstimate | undefined {
   let result: KeyEstimate | undefined
   if (count >= MIN_NOTES && capture.kind !== 'rhythm') {
     const fit = (key: KeySignature) => correlation(histogram, key.mode === 'major' ? MAJOR : MINOR, tonicOf(key))
+    const total = histogram.reduce((a, b) => a + b, 0)
+    const outside = (tonic: number, mode: 'major' | 'minor') => {
+      const scale = mode === 'major' ? MAJOR_SCALE : MINOR_SCALE
+      return histogram.reduce((sum, weight, pc) => (scale.includes((pc - tonic + 12) % 12) ? sum : sum + weight), 0)
+    }
+    const modes = ['major', 'minor'] as const
+    const tonics = [...Array(12).keys()]
+    const fewest = Math.min(...modes.flatMap((mode) => tonics.map((tonic) => outside(tonic, mode))))
     let best: { key: KeySignature; correlation: number } | undefined
-    for (const mode of ['major', 'minor'] as const) {
-      for (let tonic = 0; tonic < 12; tonic++) {
-        const key = keyOf(tonic, mode)
+    // Whether the music is tonal at all is judged on every key; the key itself among those whose scale fits.
+    let clearest = -1
+    for (const mode of modes) {
+      for (const tonic of tonics) {
         const value = correlation(histogram, mode === 'major' ? MAJOR : MINOR, tonic)
-        if (!best || value > best.correlation) best = { key, correlation: value }
+        clearest = Math.max(clearest, value)
+        if (outside(tonic, mode) > fewest + OUTSIDE_MARGIN * total) continue
+        if (!best || value > best.correlation) best = { key: keyOf(tonic, mode), correlation: value }
       }
     }
-    if (best && best.correlation >= MIN_CORRELATION) result = { ...best, fit }
+    if (best && clearest >= MIN_CORRELATION) result = { ...best, fit }
   }
   estimates.set(capture, result ?? null)
   return result

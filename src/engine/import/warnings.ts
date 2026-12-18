@@ -118,9 +118,6 @@ export const W = {
   extraStaves: (staff: string, count: number): WarningKind => ({
     message: () => `« ${staff} » a ${count} portées : seules les deux premières sont gardées.`,
   }),
-  addedLeftHand: (staff: string): WarningKind => ({
-    message: () => `« ${staff} » n’avait qu’une portée : main gauche vide ajoutée.`,
-  }),
   keyMismatch: (): WarningKind => ({
     message: (_n, where) =>
       `Armures ou chiffrages différents selon les parties${where} : ceux de la première partie sont gardés.`,

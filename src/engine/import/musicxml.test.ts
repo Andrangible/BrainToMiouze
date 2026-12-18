@@ -239,7 +239,7 @@ describe('MusicXML import: other files', () => {
     ])
   })
 
-  it('makes a piano of a two-staff part, and adds a left hand to a one-staff piano', () => {
+  it('makes a piano of a two-staff part, and keeps a one-staff piano on one staff', () => {
     const twoStaves =
       attributes(
         '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>',
@@ -259,8 +259,16 @@ describe('MusicXML import: other files', () => {
     expect(harp.warnings).toEqual(['« Harp » a plusieurs portées : importé comme un piano (main droite, main gauche).'])
 
     const solo = importXml(musicXml([{ name: 'Piano', measures: [attributes() + n('C5', 8, 'whole')] }]))
-    expect(solo.score.staves.length).toBe(2)
-    expect(solo.warnings).toEqual(['« Piano » n’avait qu’une portée : main gauche vide ajoutée.'])
+    expect(solo.score.staves.map((s) => [s.name, s.instrument, s.clef, s.part])).toEqual([
+      ['Piano', 'piano', 'treble', undefined],
+    ])
+    expect(solo.warnings).toEqual([])
+    // Exported again: one part of one staff, without <staves> or a brace.
+    const xml = toMusicXml(solo.score)
+    expect(xml).not.toContain('<staves>')
+    expect(importXml(xml).score.staves.map((s) => [s.name, s.instrument, s.part])).toEqual([
+      ['Piano', 'piano', undefined],
+    ])
   })
 
   it('reads dynamics, hairpins and slurs, and moves a dynamic between notes to the previous onset', () => {

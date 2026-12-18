@@ -320,9 +320,14 @@ const FP7_HELD_BASS: [number, number, number, number][] = [
   [50, 6.878, 1.461, 21],
 ]
 
-function fp7(notes: [number, number, number, number][], pedal: [number, number][], qpm = 60): Score {
+function fp7(
+  notes: [number, number, number, number][],
+  pedal: [number, number][],
+  qpm = 60,
+  oneStaff?: 'treble' | 'bass',
+): Score {
   const sc = createEmptyScore()
-  addStaff(sc, { instrument: 'piano' })
+  addStaff(sc, { instrument: 'piano', oneStaff })
   addCapture(sc, {
     kind: 'notes',
     duration: 24.6,
@@ -388,6 +393,30 @@ describe("André's first takes on the FP-7", () => {
     expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5q~/)
     expect(right).toContain('+mordent')
     expect(right).toMatch(/Eb5[a-z.]*~?tr/)
+  })
+})
+
+describe('a piano on one staff', () => {
+  it('takes the whole capture on its staff, in the voices of a hand, even with chords "split"', () => {
+    for (const chords of ['all', 'split'] as const) {
+      const sc = fp7(FP7_C1, FP7_C1_PEDAL, 60, 'treble')
+      expect(sc.staves.length).toBe(1)
+      const result = insertCapture(sc, {
+        capture: 'c1',
+        staff: sc.staves[0].id,
+        measure: 1,
+        grid: 'auto',
+        keep: 'both',
+        chords,
+      })
+      expect(validateScore(sc)).toEqual([])
+      expect(result.summary).not.toContain('shared between the hands')
+      expect(result.summary).not.toContain('right hand')
+      expect(result.summary).toContain('on p1 "Piano" (upper voice)')
+      // The melody above, the chords of both hands below.
+      expect(staffLine(sc, 0)).toMatch(/^m1: C5h Bb4e\. Ab4s~ Ab4e G4e & <Eb3 Ab3 C4 Eb4>h\.~/)
+      expect(staffLine(sc, 0)).toContain('| m2: zq Ab4q Bb4q Db5q~ & <Gb3 Bb3 Db4 Gb4>w~')
+    }
   })
 })
 
@@ -494,6 +523,46 @@ describe('rubato', () => {
     for (const [measure, note] of bass) expect(left[measure - 1]).toMatch(new RegExp(`^m${measure}: ${note}`))
     // Chromatic notes in Db major are spelled B and E, not Cb and Fb.
     expect(scoreView(sc)).not.toMatch(/\b[CF]b\d/)
+  })
+
+  it('writes the melody of the right hand in voice 1, over held chords, as André corrected it (« Sursis », 12 Dec.)', () => {
+    const sc = fixtureScore('fp7-rubato.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    const right = staffLine(sc, 0).split(' | ')
+    const voices = (measure: number) => right[measure - 1].replace(/^m\d+: /, '').split(' & ')
+    // M. 2: the last beat in triplets in the upper voice (D♭4 was a quarter in voice 2).
+    expect(voices(2)[0]).toMatch(/3\[Db4e E4e Gb4e\]$/)
+    // M. 12: the chord held in voice 2, ending where the melody strikes its notes again; F4 B4 E♭5 in voice 1.
+    expect(voices(12)[0]).toMatch(/^zh 3\[ze F5e Eb5e\] F4. B4. Eb5./)
+    expect(voices(12)[1]).toBe('<F4 B4 Eb5>h. xq')
+  })
+
+  it('writes the bass of the left hand in voice 2 only where the finger holds it (« Sursis »)', () => {
+    const sc = fixtureScore('fp7-rubato.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    const left = staffLine(sc, 1).split(' | ')
+    const measure = (n: number) => left[n - 1].replace(/^m\d+: /, '')
+    // G♭2 held three beats under the figuration: a voice of its own; the inner D♭3 no longer.
+    expect(measure(2)).toBe('ze Db3e Gb3e Gb3e~ Gb3h & Gb2h. xq')
+    // D♭2 released soon after A♭2: one voice.
+    expect(measure(4)).toBe('Db2e Ab2e <Db3 F3>h.')
+    expect(measure(13)).toBe('C2e G2e Eb3h.')
   })
 
   it('follows a tempo that breathes by 5 % over each phrase, with quarters and eighths', () => {

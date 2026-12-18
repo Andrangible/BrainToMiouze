@@ -15,8 +15,9 @@ export const PROJECT_FORMAT = 'braintomiouze-project'
  * 4: MIDI captures (`midi`, `velocity`), which version 3 apps would take for microphone recordings.
  * 5: chord symbols (`chords` of a staff measure), which version 4 apps would neither show nor export.
  * 6: double and final barlines (`barline` of a measure), hidden time signatures of free measures and grace notes, which version 5 apps would drop.
+ * 7: hidden staff names (`nameHidden` of a staff) and pianos on one staff, which version 6 apps would print or add a left hand to.
  */
-export const PROJECT_VERSION = 6
+export const PROJECT_VERSION = 7
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'
@@ -114,6 +115,7 @@ const scoreSchema = z.looseObject({
       instrument: z.string(),
       name: z.string(),
       abbreviation: z.string(),
+      nameHidden: z.literal(true).optional(),
       clef: z.enum(['treble', 'bass', 'alto', 'tenor']),
       measures: z.array(
         z.looseObject({

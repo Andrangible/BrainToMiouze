@@ -9,9 +9,10 @@ import { soundingNotes } from '../ops/captures'
 import { EngineError } from '../ops/errors'
 import type { NoteInput } from '../ops/insertNotes'
 import { groupOnsets, type Onset, type Voice } from './chords'
+import { bassLine, type LineOnset, melodyLine } from './line'
 import { estimateTime, estimateTimeOf } from './time'
 import { spellingKey } from './key'
-import { SIXTEENTH, SIXTEENTH_TRIPLET, type Timeline } from './meter'
+import { QUARTER, SIXTEENTH, SIXTEENTH_TRIPLET, type Timeline } from './meter'
 import { type Grid, GridPlan, type PlacedOnsets, placeOnsets, type TimedOnset, type TupletWindow } from './quantize'
 import { type Span, spell } from './spell'
 
@@ -33,6 +34,11 @@ export interface RenderOptions {
    * placement is the same for both hands, so that they stay together.
    */
   hand?: Hand
+  /**
+   * With `hand`: every note of the capture is this hand's, not shared (a piano on one staff), written
+   * in the voices of a hand (its line, held notes).
+   */
+  wholeHand?: boolean
   /**
    * With `hand`: the voice to write when the hand plays two (`Rendered.layers`): 1 the upper one, 2 the
    * lower one. Without it, the hand is written in one voice.
@@ -164,6 +170,9 @@ function handNotes(
   midisOf: (onset: Onset) => number[],
   plan: GridPlan,
   endOf: (entry: Onset['notes'][number]) => number = (entry) => entry.note.start + entry.note.duration,
+  simple = false,
+  /** With `simple`: ticks where a note may also end (the attacks of the hand's other voice). */
+  stops?: ReadonlySet<number>,
 ): TimedOnset[] {
   const all = placed.notes
   const own = all.flatMap((note, index) => (midisOf(note.onset).length ? [index] : []))
@@ -172,7 +181,17 @@ function handNotes(
     const next = own[k + 1]
     const midis = new Set(midisOf(note.onset))
     const played = note.onset.notes.filter((entry) => midis.has(entry.note.midi!))
-    const x = placed.tickAt(Math.max(...played.map(endOf)))
+    let x = placed.tickAt(Math.max(...played.map(endOf)))
+    if (simple) {
+      // Keys struck again (in the melody) end the notes they held: the accompaniment chord ends where half
+      // of its notes have been struck again (« Sursis » m. 12: F4 B4 E♭5 under the melody F4 B4 E♭5).
+      const struck = new Set<number>()
+      const again = all.slice(index + 1).find((other) => {
+        for (const midi of other.onset.midis) if (midis.has(midi)) struck.add(midi)
+        return struck.size * 2 >= midis.size
+      })
+      if (again && again.start < x) x = again.start
+    }
     const last = next ?? all.length - 1
     const candidates = new Set<number>([note.end])
     for (let m = index + 1; m <= last; m++) candidates.add(all[m].start)
@@ -185,11 +204,17 @@ function handNotes(
       }
     }
     const limit = next === undefined ? Infinity : all[next].start
-    const points = [...candidates].filter((tick) => tick > note.start && tick <= limit)
+    let points = [...candidates].filter((tick) => tick > note.start && tick <= limit)
+    // An accompaniment voice ends on a beat or on its next note: simple values, not the notes of the other voice.
+    const plain = points.filter((tick) => tick === limit || plan.window(tick).start === tick || stops?.has(tick))
+    if (simple && plain.length > 0) points = plain
     const end = points.reduce((best, tick) => (Math.abs(tick - x) < Math.abs(best - x) ? tick : best))
     return { ...note, end }
   })
 }
+
+/** A bass note held at least this long (ticks: a beat) past the next onset of its hand makes a voice of its own. */
+const BASS_HELD = QUARTER
 
 /** A note held at least this long (ticks: a sixteenth) past the next attack of its hand is held under or over it. */
 const SUSTAIN_TICKS = SIXTEENTH
@@ -269,6 +294,40 @@ function heldNotes(
     if (outer) notes.set(item.onset.notes, new Set(mine))
   })
   return { side, notes }
+}
+
+/**
+ * The line of a hand (`melodyLine`, or `bassLine` for the left hand): the note of each onset on it.
+ * Undefined when every onset of the hand is a single note on the line (one voice, nothing to separate).
+ * `release`: where a note stops sounding for the line (the key for the melody, the pedal for the bass).
+ */
+function lineNotes(
+  items: TimedOnset[],
+  midisOf: (onset: Onset) => number[],
+  placed: PlacedOnsets,
+  release: (entry: Onset['notes'][number]) => number,
+  find: (onsets: LineOnset[]) => (number | undefined)[] = melodyLine,
+): Map<Onset['notes'], number> | undefined {
+  const onsets: LineOnset[] = items.map((item) => {
+    const mine = new Set(midisOf(item.onset))
+    return {
+      start: item.start,
+      notes: item.onset.notes
+        .filter((entry) => entry.note.midi !== undefined && mine.has(entry.note.midi))
+        .map((entry) => ({
+          midi: entry.note.midi!,
+          ...(entry.note.velocity !== undefined ? { velocity: entry.note.velocity } : {}),
+          release: placed.tickAt(release(entry)),
+        })),
+    }
+  })
+  const line = find(onsets)
+  const notes = new Map<Onset['notes'], number>()
+  items.forEach((item, i) => {
+    if (line[i] !== undefined) notes.set(item.onset.notes, line[i])
+  })
+  const separate = items.some((item) => midisOf(item.onset).length > (notes.has(item.onset.notes) ? 1 : 0))
+  return separate ? notes : undefined
 }
 
 /**
@@ -401,7 +460,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   const keyAt = (tick: number) => spellingKey(capture, timeline.meter(timeline.locate(tick).index).key)
   if (options.hand && keep !== 'both')
     throw new EngineError('chords "split" keeps the notes as played: use keep "both"')
-  const hands = options.hand ? splitHands(onsets) : undefined
+  const hands = options.hand && !options.wholeHand ? splitHands(onsets) : undefined
   const handMidis = (onset: Onset) => hands?.get(onset.notes)?.[options.hand!] ?? onset.midis
   // The notes written: the hand's, then those of one of its voices.
   let layerMidis = handMidis
@@ -528,9 +587,61 @@ export function renderCapture(options: RenderOptions): Rendered {
         .filter(({ note }) => note.midi !== undefined && nearest(note.midi))
         .map(({ note }) => formatPitch(spellMidi(note.midi! + 12 * octave, keyAt(tick))))
     }
-    const held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
+    let held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
+    // Right hand, without a bass held under the others: its melodic line makes the upper voice.
+    const line =
+      options.hand === 'right' && held?.side !== 'lower' ? lineNotes(timed, handMidis, placed, keyEnd) : undefined
+    // Left hand, without a top note held over the others: its bass line, held by the finger, makes the
+    // lower voice; the notes above it (figuration, inner notes) the upper one, each until the next.
+    const bass =
+      options.hand === 'left' && held?.side !== 'upper'
+        ? lineNotes(timed, handMidis, placed, (entry) => entry.note.start + entry.note.duration, bassLine)
+        : undefined
     let written: Span[]
-    if (held && options.layer) {
+    if (bass && options.layer) {
+      const midisOf = (layer: 1 | 2) => (onset: Onset) =>
+        handMidis(onset).filter((midi) => (bass.get(onset.notes) === midi) === (layer === 2))
+      // A bass note held by the finger less than a beat past the next onset of the hand ends there: it
+      // needs no voice of its own (« Sursis » m. 4: D♭2 held a quarter under A♭2 on the second eighth).
+      const stops = new Set(timed.map((item) => item.start))
+      const ofLayer = (layer: 1 | 2) => {
+        let notes = handNotes(
+          placed,
+          midisOf(layer),
+          plan,
+          layer === 2 ? keyEnd : undefined,
+          true,
+          layer === 2 ? stops : undefined,
+        )
+        if (layer === 2) {
+          notes = notes.map((note) => {
+            const next = timed.find((item) => item.start > note.start)
+            const release = Math.max(
+              ...note.onset.notes.filter((entry) => bass.get(note.onset.notes) === entry.note.midi).map(keyEnd),
+            )
+            return next && placed.tickAt(release) < next.start + BASS_HELD ? { ...note, end: next.start } : note
+          })
+        }
+        return noteSpans(notes, midisOf(layer))
+      }
+      const [upper, lower] = mergeLayers(ofLayer(1), ofLayer(2))
+      if (lower.length > 0) {
+        layers = 2
+        heldLayer = 2
+      }
+      written = options.layer === 2 ? lower : upper
+    } else if (line && options.layer) {
+      const midisOf = (layer: 1 | 2) => (onset: Onset) =>
+        handMidis(onset).filter((midi) => (line.get(onset.notes) === midi) === (layer === 1))
+      const ofLayer = (layer: 1 | 2) =>
+        noteSpans(handNotes(placed, midisOf(layer), plan, undefined, layer === 2), midisOf(layer))
+      const [upper, lower] = mergeLayers(ofLayer(1), ofLayer(2))
+      if (lower.length > 0) {
+        layers = 2
+        heldLayer = 2
+      }
+      written = options.layer === 2 ? lower : upper
+    } else if (held && options.layer) {
       heldLayer = held.side === 'lower' ? 2 : 1
       const ofLayer = (layer: 1 | 2) => {
         const wantHeld = layer === heldLayer
@@ -544,7 +655,7 @@ export function renderCapture(options: RenderOptions): Rendered {
       written = options.layer === 2 ? lower : upper
     } else {
       // One voice for the hand (voice 4 is the last of the staff: the held notes stay in it).
-      if (held) layers = 2
+      if (held || line || bass) layers = 2
       written = noteSpans(timed, handMidis)
     }
     if (written.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
