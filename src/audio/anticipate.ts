@@ -35,6 +35,12 @@ const PLAY_VERBS = 'jouer|chanter|taper|fredonner|siffler'
 /** Not after an auxiliary or "déjà": "enregistré", without its accent, reads like "enregistre". */
 const NOT_DONE = "(?<!\\b(?:ai|as|a|avons|avez|ont|deja|ete|est|j'ai|l'ai|l'a|m'a|t'a)\\s)"
 const PLAYED_VERBS = 'joue|chante|tape|fredonne|siffle'
+/**
+ * Not before a clause that says the music was already played: "ces notes que je viens de jouer", "ce
+ * motif que j'ai joué", "ces notes jouées" point at a take made before (« Test O & F », 18 Dec.).
+ */
+const ALREADY_PLAYED =
+  "(?!\\s+(?:(?:que|qu')\\s?(?:je viens|j'?\\s?ai|on vient|on a|tu viens|tu as|vous venez|vous avez|nous venons|nous avons)\\b|deja\\b|(?:joue|chante|tape|fredonne|siffle|enregistre)(?:e|es|s)?\\b))"
 
 export const TRIGGERS: readonly Trigger[] = [
   { label: '« ceci »', pattern: /\bceci\b/, kind: 'deictic' },
@@ -54,8 +60,9 @@ export const TRIGGERS: readonly Trigger[] = [
   },
   {
     label: '« ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »…',
-    pattern:
-      /\b(ce|cet|cette|ces|this|these)\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\b/,
+    pattern: new RegExp(
+      `\\b(ce|cet|cette|ces|this|these)\\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\\b${ALREADY_PLAYED}`,
+    ),
     kind: 'deictic',
   },
   {

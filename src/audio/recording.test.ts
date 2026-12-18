@@ -110,6 +110,13 @@ describe('expectsRecording', () => {
     ['enregistre la suite', none, true],
     ['au début de la pièce les motifs suivants doivent être dans la même voix', none, true],
     ['les phrases suivantes à la flûte', none, true],
+    // The notes just played, a command later (an undo between them).
+    ['Au début de la pièce, ces notes que je viens de jouer doivent être à la même voix', none, false],
+    ["ce motif que j'ai joué tout à l'heure, à la flûte", none, false],
+    ['ces notes jouées avant à la main droite', none, false],
+    ['ces accords déjà enregistrés', none, false],
+    ['ces notes que je vais jouer à la flûte', none, true],
+    ['ajoute ces notes à la flûte', none, true],
   ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
 })
 

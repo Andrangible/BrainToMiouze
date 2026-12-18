@@ -19,6 +19,7 @@ import { transpose } from '../engine/ops/transpose'
 import { applyRhythm } from '../engine/ops/applyRhythm'
 import { insertCapture } from '../engine/ops/insertCapture'
 import { setBarline } from '../engine/ops/setBarline'
+import { revoice } from '../engine/ops/revoice'
 import { changeVoice } from '../engine/ops/manual'
 import { GRIDS } from '../engine/capture/quantize'
 import { CAPTURE_TIMES, KEEPS } from '../engine/capture/render'
@@ -292,6 +293,13 @@ const setVoiceInput = z.strictObject({
       'Ids of the notes (heads or events) to move, from get_score_view, the selection or "Already in the score" of a capture',
     ),
   voice: z.int().describe('Voice to put them in, 1 to 4 (1: the upper voice, stems up)'),
+  others: z
+    .int()
+    .optional()
+    .describe(
+      'Rewrite the measures of these notes in two voices: these notes (and the notes of their voice before and after them) ' +
+        'in `voice`, every other note of those measures in this voice (e.g. the melody in 1, the chords in 2)',
+    ),
 })
 
 const captureRef = z
@@ -668,17 +676,21 @@ export const TOOLS: ToolDefinition[] = [
       'Move existing notes to another voice of their staff, at the same place ("ces notes doivent être dans la même voix", ' +
       '"mets la basse dans la voix du bas"). A tied note moves with its ties, a note of a tuplet with its tuplet; where the ' +
       'other voice has notes of the same values at the same places they make chords, where it has rests the rests go. ' +
-      'Never rewrite notes with insert_notes or insert_capture only to change their voice.',
+      'With `others`, the measures are rewritten instead: these notes in `voice`, all the other notes of those measures in ' +
+      '`others`, each note until the next one of its voice ("la mélodie à la voix aiguë, les accords à la voix grave"); use it ' +
+      'when moving alone is refused. Never rewrite notes with insert_notes or insert_capture only to change their voice.',
     schema: setVoiceInput,
     notStrict: true,
     run: (score, input) => {
+      if (input.others !== undefined)
+        return revoice(score, { notes: input.notes, voice: input.voice, others: input.others })
       try {
         return changeVoice(score, { selection: { notes: input.notes }, voice: input.voice })
       } catch (error) {
         if (!(error instanceof EngineError)) throw error
         throw new EngineError(
           `Could not move these notes to voice ${input.voice} (message for the user: ${error.message}). ` +
-            'Move fewer notes, or first make room in the other voice (delete its notes there).',
+            'Move fewer notes, or rewrite these measures in two voices with `others` (the other notes in another voice).',
         )
       }
     },

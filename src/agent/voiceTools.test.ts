@@ -293,6 +293,20 @@ describe('set_voice', () => {
       /^Could not move these notes to voice 2 \(message for the user: .+\)\. Move fewer notes/,
     )
   })
+
+  it('rewrites the measures in two voices with others: the line above, the chords below', () => {
+    const { score, right } = piano()
+    // « Test O & F »: the melody spread over chords of voice 1 and notes of voice 2.
+    writeMeasure(score, right, 1, [note(['C4', 'E5'], 'half'), note('F5', 'quarter'), note('G5', 'quarter')])
+    writeMeasure(score, right, 1, [rest('half'), note('A4', 'half')], { voice: 2 })
+    const events = right.measures[0].events
+    const heads = events.flatMap((event) => (event.kind === 'note' ? event.heads : []))
+    const line = heads.filter((head) => ['E5', 'F5', 'G5'].includes(formatPitch(head.pitch))).map((head) => head.id)
+    const result = call(score, 'set_voice', { notes: line, voice: 1, others: 2 })
+    expect(voice(right, 1)).toEqual(['E5/half F5/quarter G5/quarter', 'C5/whole'])
+    expect(voice(right, 2)[0]).toBe('C4/half A4/half')
+    expect(result.summary).toMatch(/3 note\(s\) in voice 1, 2 other note\(s\) in voice 2/)
+  })
 })
 
 describe('insert_capture after the user chose a time', () => {

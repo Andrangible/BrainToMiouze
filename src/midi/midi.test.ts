@@ -562,6 +562,12 @@ describe('rubato', () => {
     // The motif André played again to show it (D5 E♭5 D5 C5 E♭5), then G4 A♭4 G4 F4 A♭4 G4: all in voice 1.
     expect(upper(2).match(/[A-G][#bn]?5/g)).toEqual(['D5', 'Eb5', 'D5', 'C5', 'Eb5'])
     expect(upper(4)).toMatch(/Ab4e G4e F4e Ab4e$/)
+    // Left hand: the figuration held by the pedal ends at the next bass, which stays in the same voice.
+    const left = staffLine(sc, 1).split(' | ')
+    const leftMeasure = (n: number) => left[n - 1].replace(/^m\d+: /, '')
+    expect(leftMeasure(4)).toBe('Ab2q Eb3h Eb3q')
+    expect(leftMeasure(19)).toBe('Bb2h Eb3q Bb2q')
+    expect(leftMeasure(20)).toBe('Gb2q Db3q Gb3q Db3q')
   })
 
   it('writes the bass of the left hand in voice 2 only where the finger holds it (« Sursis »)', () => {

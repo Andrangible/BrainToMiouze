@@ -605,21 +605,25 @@ export function renderCapture(options: RenderOptions): Rendered {
       // needs no voice of its own (« Sursis » m. 4: D♭2 held a quarter under A♭2 on the second eighth).
       const stops = new Set(timed.map((item) => item.start))
       const ofLayer = (layer: 1 | 2) => {
-        let notes = handNotes(
-          placed,
-          midisOf(layer),
-          plan,
-          layer === 2 ? keyEnd : undefined,
-          true,
-          layer === 2 ? stops : undefined,
-        )
-        if (layer === 2) {
+        let notes = handNotes(placed, midisOf(layer), plan, layer === 2 ? keyEnd : undefined, true, stops)
+        if (layer === 1) {
+          // The figuration, held by the pedal, ends at the next attack of the hand, the bass's too: it would
+          // otherwise cover the next bass (« Test O & F » m. 19: E♭3 over B♭2 on the fourth beat).
           notes = notes.map((note) => {
             const next = timed.find((item) => item.start > note.start)
-            const release = Math.max(
-              ...note.onset.notes.filter((entry) => bass.get(note.onset.notes) === entry.note.midi).map(keyEnd),
-            )
-            return next && placed.tickAt(release) < next.start + BASS_HELD ? { ...note, end: next.start } : note
+            return next && next.start < note.end ? { ...note, end: next.start } : note
+          })
+        } else {
+          notes = notes.map((note) => {
+            const next = timed.find((item) => item.start > note.start)
+            const midi = bass.get(note.onset.notes)!
+            const release = Math.max(...note.onset.notes.filter((entry) => midi === entry.note.midi).map(keyEnd))
+            // Nor does one under which the hand next plays lower: it is the next bass, the finger only
+            // left legato (« Test O & F » m. 19: B♭2 on the fourth beat, then G♭2).
+            const lower = next !== undefined && handMidis(next.onset).some((other) => other < midi)
+            return next && (lower || placed.tickAt(release) < next.start + BASS_HELD)
+              ? { ...note, end: next.start }
+              : note
           })
         }
         return noteSpans(notes, midisOf(layer))
