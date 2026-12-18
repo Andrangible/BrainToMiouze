@@ -516,6 +516,26 @@ describe('rubato', () => {
     expect(voices(12)[1]).toBe('<F4 B4 Eb5>h. xq')
   })
 
+  it('writes the bass of the left hand in voice 2 only where the finger holds it (« Sursis »)', () => {
+    const sc = fixtureScore('fp7-rubato.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    const left = staffLine(sc, 1).split(' | ')
+    const measure = (n: number) => left[n - 1].replace(/^m\d+: /, '')
+    // G♭2 held three beats under the figuration: a voice of its own; the inner D♭3 no longer.
+    expect(measure(2)).toBe('ze Db3e Gb3e Gb3e~ Gb3h & Gb2h. xq')
+    // D♭2 released soon after A♭2: one voice.
+    expect(measure(4)).toBe('Db2e Ab2e <Db3 F3>h.')
+    expect(measure(13)).toBe('C2e G2e Eb3h.')
+  })
+
   it('follows a tempo that breathes by 5 % over each phrase, with quarters and eighths', () => {
     // Four-measure phrases: quarter, two eighths, quarter, quarter; the tempo swells and relaxes.
     const keys = [60, 64, 67, 72, 67, 64, 62, 65, 69, 71]

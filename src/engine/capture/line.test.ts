@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LINE_WEIGHTS, type LineOnset, melodyLine } from './line'
+import { bassLine, DEFAULT_LINE_WEIGHTS, type LineOnset, melodyLine } from './line'
 
 /** Onsets a quarter (24 ticks) apart: [midis, release tick of each, velocities]. */
 function onsets(list: [number[], number?, number[]?][]): LineOnset[] {
@@ -47,5 +47,25 @@ describe('melodyLine', () => {
     ])
     expect(melodyLine(list)).toEqual([67, 69])
     expect(melodyLine(list, { ...DEFAULT_LINE_WEIGHTS, softer: 2 })).toEqual([64, 65])
+  })
+})
+
+describe('bassLine', () => {
+  it('takes the bottom notes of chords', () => {
+    expect(bassLine(onsets([[[36, 48, 55]], [[41, 53, 57]], [[43, 50, 55]]]))).toEqual([36, 41, 43])
+  })
+
+  it('leaves out the figuration struck over a bass that still sounds', () => {
+    // G♭2 under the pedal, then D♭3 G♭3 G♭3 (« Sursis » m. 2).
+    expect(bassLine(onsets([[[42], 96], [[49]], [[54]], [[54]]]))).toEqual([42, undefined, undefined, undefined])
+  })
+
+  it('follows a single line whose notes no longer sound', () => {
+    expect(bassLine(onsets([[[36]], [[43]], [[51]]]))).toEqual([36, 43, 51])
+  })
+
+  it('keeps a note struck below the line', () => {
+    // C3 held, then E♭2 under it: the bass goes down there.
+    expect(bassLine(onsets([[[48], 96], [[55]], [[39]]]))).toEqual([48, undefined, 39])
   })
 })

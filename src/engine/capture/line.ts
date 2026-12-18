@@ -13,7 +13,7 @@ export interface LineNote {
   midi: number
   /** Key velocity (MIDI takes), 1 to 127. */
   velocity?: number
-  /** Tick where the key was released (the pedal aside). */
+  /** Tick where the note stops sounding: the key released (melody), or the pedal lifted (bass). */
   release: number
 }
 
@@ -58,6 +58,32 @@ export const DEFAULT_LINE_WEIGHTS: LineWeights = {
   skip: 1.5,
   skipUnder: 0.1,
   skipAbove: 2,
+}
+
+/**
+ * The weights of the bass line (`bassLine`), the melody's mirrored: the bass is the lowest note, notes
+ * struck above it while it still sounds (the pedal too) are the figuration over it, not the line. No
+ * velocity and no held chord: the bass is the bottom of the chords.
+ */
+export const DEFAULT_BASS_WEIGHTS: LineWeights = {
+  ...DEFAULT_LINE_WEIGHTS,
+  softer: 0,
+  heldChord: 0,
+}
+
+/**
+ * The bass line of a hand: the melody line of the mirrored pitches (lowest for highest). Notes struck
+ * above a bass note that still sounds are left out of it (`underHeld`, `skipUnder` mirrored).
+ */
+export function bassLine(
+  onsets: readonly LineOnset[],
+  weights: LineWeights = DEFAULT_BASS_WEIGHTS,
+): (number | undefined)[] {
+  const mirrored = onsets.map((onset) => ({
+    start: onset.start,
+    notes: onset.notes.map((note) => ({ ...note, midi: -note.midi })),
+  }))
+  return melodyLine(mirrored, weights).map((midi) => (midi === undefined ? undefined : -midi))
 }
 
 /** A key held at least this long past an attack (ticks: a sixteenth) still sounds at that attack. */
