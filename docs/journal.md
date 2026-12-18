@@ -462,6 +462,21 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 18 déc. 2026 — Séance « Test O & F » : voix d'un motif legato, correction jouée qui a fait long feu
+
+Envoi à l'analyse `sessions/2026-12-18-213209-ordinateur` (prise MIDI au FP-7, la♭ majeur, 4/4 ≈ 121, 65 s). André : « Les voix ne sont pas bonnes, et la commande de correction a fait long feu ».
+
+- **Cmd 2, « transcrit ce que j'ai enregistré… »** : sans accent, « enregistré » se lit « enregistre », une tournure qui annonce de la musique. L'application a écouté (anticipation), Haiku a appelé `record_audio`, rien n'a été entendu, et la prise c1 a été oubliée. Corrigé : « enregistre » n'annonce plus rien après un auxiliaire ou « déjà » (`NOT_DONE` d'`anticipate.ts`). André a dû redire « la prise je l'ai déjà enregistrée avant » (cmd 3).
+- **Cmd 4, « au début de la pièce les motifs suivants doivent être dans la même voix »** : le pluriel « motifs suivants » n'était pas reconnu, donc rien n'a été enregistré ; la commande a été interrompue. Corrigé : pluriels des tournures « suivant » (motifs, phrases, thèmes, rythmes, accords, passages…). Elles déclenchent aussi juste après une prise, comme « je vais jouer » et « écoute » (`EXPLICIT`).
+- **Cmd 6, « …ces notes que je viens de jouer doivent être à la même voix »** (c2, 12 notes) : Haiku ne savait pas où étaient ces notes. Il a demandé, puis écrit c2 en voix 1 à la mesure 1, par-dessus le début de la pièce. Il manquait deux choses :
+  - **Retrouver les notes jouées dans la partition** (`capture/locate.ts`) : la ligne de la prise (la note du haut de chaque attaque) est alignée par programmation dynamique sur les attaques de chaque portée, toutes voix ensemble et à l'octave près. La vue de la capture le dit : « Already in the score … p1 m2–5, 12 of 12 played notes, in voice(s) 1, 2: n23 … ».
+  - **Un outil pour changer de voix** : `set_voice`, qui fait ce que fait le menu (`changeVoice`). Le prompt dit d'agir sur ces ids sans réécrire la prise.
+- **Voix** : le motif ré5 mi♭5 ré5 do5 mi♭5 ré5 (m. 2) et sol4 la♭4 sol4 fa4 la♭4 sol4 (m. 4) était coupé entre deux voix. Joué legato, mi♭5 restait enfoncé 0,18 s après ré5 : la ligne mélodique prenait ré5 pour une note jouée sous une note tenue. Désormais, dans `melodyLine`, une note seule que la note de la ligne ne dépasse pas au-delà de l'attaque suivante continue la ligne ; un accord frappé dessous reste de l'accompagnement (sinon « Sursis » empirait).
+  - Résultat : m. 2 `zq 3[ze Dn5q] Eb5e Dn5e 3[C5e Eb5q] & …` et m. 4 `… Ab4e G4e F4e Ab4e & zh <Ab3 C4>h`, chaque motif dans une voix. « Sursis » est inchangé dans l'ensemble (145 différences avec la correction d'André, comme avant).
+  - Le rythme du début de la m. 2 (`zq 3[ze …]`) reste étrange : c'est la quantification du début libre, pas les voix.
+- **Pas rejoué avec Haiku** : pas de clé dans le conteneur. À rejouer : `npm run replay -- projet.btm --entry 6 --journal journal.jsonl` (la partition de l'envoi a les voix d'avant ; Haiku doit appeler `set_voice` sur les ids donnés).
+- Tests : tournures (`recording.test.ts`), ligne legato (`line.test.ts`), motif de la prise (`midi.test.ts`, fixture `fp7-oaf.json`), `locateCapture` (`locate.test.ts`), `set_voice` (`voiceTools.test.ts`).
+
 ### 18 déc. 2026 — Ligne de basse de la main gauche, par coûts pondérés
 
 Demandé par André (« continue avec la ligne de basse de la main gauche »), suite de l'entrée précédente.

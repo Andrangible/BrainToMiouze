@@ -34,6 +34,11 @@ describe('melodyLine', () => {
     expect(line).toEqual([72, undefined, undefined, undefined])
   })
 
+  it('keeps in the line a note the previous one overlaps, legato', () => {
+    // C5 E♭5 D5 C5: E♭5 held past D5 but released before C5 (« Test O & F », 18 Dec.).
+    expect(melodyLine(onsets([[[72]], [[75], 58], [[74]], [[72]]]))).toEqual([72, 75, 74, 72])
+  })
+
   it('does not leave a note above the line in the lower voice', () => {
     // A high note after a leap: still the melody.
     expect(melodyLine(onsets([[[70]], [[72]], [[80]], [[58, 70]]]))).toEqual([70, 72, 80, 70])

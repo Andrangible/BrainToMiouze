@@ -545,6 +545,25 @@ describe('rubato', () => {
     expect(voices(12)[1]).toBe('<F4 B4 Eb5>h. xq')
   })
 
+  it('keeps a melody played legato in one voice (« Test O & F », 18 Dec.)', () => {
+    const sc = fixtureScore('fp7-oaf.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      tempo: 121,
+    })
+    expect(validateScore(sc)).toEqual([])
+    const right = staffLine(sc, 0).split(' | ')
+    const upper = (n: number) => right[n - 1].replace(/^m\d+: /, '').split(' & ')[0]
+    // The motif André played again to show it (D5 E♭5 D5 C5 E♭5), then G4 A♭4 G4 F4 A♭4 G4: all in voice 1.
+    expect(upper(2).match(/[A-G][#bn]?5/g)).toEqual(['D5', 'Eb5', 'D5', 'C5', 'Eb5'])
+    expect(upper(4)).toMatch(/Ab4e G4e F4e Ab4e$/)
+  })
+
   it('writes the bass of the left hand in voice 2 only where the finger holds it (« Sursis »)', () => {
     const sc = fixtureScore('fp7-rubato.json')
     insertCapture(sc, {

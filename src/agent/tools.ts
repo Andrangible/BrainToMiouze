@@ -19,6 +19,7 @@ import { transpose } from '../engine/ops/transpose'
 import { applyRhythm } from '../engine/ops/applyRhythm'
 import { insertCapture } from '../engine/ops/insertCapture'
 import { setBarline } from '../engine/ops/setBarline'
+import { changeVoice } from '../engine/ops/manual'
 import { GRIDS } from '../engine/capture/quantize'
 import { CAPTURE_TIMES, KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
@@ -282,6 +283,15 @@ const deleteInput = z.strictObject({
     .describe(
       'notes (default): erase the notes, leaving rests; measures: remove the measures from every staff; staff: remove the staff',
     ),
+})
+
+const setVoiceInput = z.strictObject({
+  notes: z
+    .array(z.string())
+    .describe(
+      'Ids of the notes (heads or events) to move, from get_score_view, the selection or "Already in the score" of a capture',
+    ),
+  voice: z.int().describe('Voice to put them in, 1 to 4 (1: the upper voice, stems up)'),
 })
 
 const captureRef = z
@@ -651,6 +661,27 @@ export const TOOLS: ToolDefinition[] = [
       'Erase notes (they become rests, with their dynamics and slurs), remove whole measures, or remove a staff ("efface la mesure 3").',
     schema: deleteInput,
     run: (score, input) => deleteSelection(score, input),
+  }),
+  defineTool({
+    name: 'set_voice',
+    description:
+      'Move existing notes to another voice of their staff, at the same place ("ces notes doivent être dans la même voix", ' +
+      '"mets la basse dans la voix du bas"). A tied note moves with its ties, a note of a tuplet with its tuplet; where the ' +
+      'other voice has notes of the same values at the same places they make chords, where it has rests the rests go. ' +
+      'Never rewrite notes with insert_notes or insert_capture only to change their voice.',
+    schema: setVoiceInput,
+    notStrict: true,
+    run: (score, input) => {
+      try {
+        return changeVoice(score, { selection: { notes: input.notes }, voice: input.voice })
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error
+        throw new EngineError(
+          `Could not move these notes to voice ${input.voice} (message for the user: ${error.message}). ` +
+            'Move fewer notes, or first make room in the other voice (delete its notes there).',
+        )
+      }
+    },
   }),
   defineTool({
     name: 'set_chord_symbols',

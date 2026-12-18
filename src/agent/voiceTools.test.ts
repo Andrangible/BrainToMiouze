@@ -278,6 +278,23 @@ describe('agent tools and voices', () => {
   })
 })
 
+describe('set_voice', () => {
+  it('moves notes to another voice at their place', () => {
+    const { score, right } = piano()
+    const id = right.measures[0].events[1].kind === 'note' ? right.measures[0].events[1].heads[0].id : ''
+    call(score, 'set_voice', { notes: [id], voice: 2 })
+    expect(voice(right, 1)[0]).toBe('E5/half r/half')
+    expect(voice(right, 2)[0]).toBe('r/half D5/half')
+  })
+
+  it('explains in English why notes cannot move', () => {
+    const { score } = piano()
+    expect(() => call(score, 'set_voice', { notes: ['n999'], voice: 2 })).toThrow(
+      /^Could not move these notes to voice 2 \(message for the user: .+\)\. Move fewer notes/,
+    )
+  })
+})
+
 describe('insert_capture after the user chose a time', () => {
   const free = (context: Parameters<NonNullable<ReturnType<typeof findTool>>['run']>[2]) => {
     const score = createScore({

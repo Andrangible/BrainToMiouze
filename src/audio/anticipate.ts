@@ -32,6 +32,8 @@ export interface Trigger {
 }
 
 const PLAY_VERBS = 'jouer|chanter|taper|fredonner|siffler'
+/** Not after an auxiliary or "déjà": "enregistré", without its accent, reads like "enregistre". */
+const NOT_DONE = "(?<!\\b(?:ai|as|a|avons|avez|ont|deja|ete|est|j'ai|l'ai|l'a|m'a|t'a)\\s)"
 const PLAYED_VERBS = 'joue|chante|tape|fredonne|siffle'
 
 export const TRIGGERS: readonly Trigger[] = [
@@ -60,12 +62,13 @@ export const TRIGGERS: readonly Trigger[] = [
     // Music to come, whatever is selected: "applique le rythme suivant" applies it to the selection.
     label: '« le rythme suivant », « les notes suivantes », « le motif qui suit »…',
     pattern:
-      /\b(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air)\s+(suivante?s?|qui suit|qui suivent)\b|\bthe following\s+(notes?|melody|rhythm|chords?|tune|motif|phrase)\b/,
+      /\b(motifs?|melodies?|phrases?|themes?|rythmes?|notes?|accords?|passages?|riffs?|airs?)\s+(suivante?s?|qui suit|qui suivent)\b|\bthe following\s+(notes?|melody|rhythm|chords?|tune|motifs?|phrases?)\b/,
     kind: 'playing',
   },
   {
     label: '« écoute », « écoutez », « enregistre »',
-    pattern: /\b(ecoute|ecoutez|enregistre|enregistrer|listen|record)\b/,
+    // Not the past participle: "transcris ce que j'ai enregistré" means the take already made (18 Dec.).
+    pattern: new RegExp(`\\b(ecoute|ecoutez|listen|record)\\b|${NOT_DONE}\\benregistrer?\\b`),
     kind: 'playing',
   },
   {
@@ -87,11 +90,14 @@ export interface AnticipationContext {
   justRecorded: boolean
 }
 
+/** After a recording, only an explicit announcement asks for a new one. */
+const EXPLICIT = new RegExp(`\\b(je vais|ecoute|suivante?s?|qui suit|following)\\b|${NOT_DONE}\\benregistre\\b`)
+
 /** Whether a trigger announces music to come in this context. */
 function announces(trigger: Trigger, text: string, context: AnticipationContext): boolean {
   if (trigger.kind === 'deictic') return !context.hasSelection && !context.justRecorded
   // After a recording, only an explicit announcement ("je vais…", "écoute", "suivant") asks for a new one.
-  return !context.justRecorded || /\b(je vais|ecoute|enregistre|suivante?s?|qui suit|following)\b/.test(text)
+  return !context.justRecorded || EXPLICIT.test(text)
 }
 
 /** A sent command announces music: anticipation starts recording at once. */
