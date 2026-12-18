@@ -16,6 +16,7 @@
     type WhisperState,
   } from './settings'
   import { lockPageScroll } from './scrollLock'
+  import { failureText } from './staleApp'
   import {
     DESTINATION_LABELS,
     emptyDestination,
@@ -85,7 +86,7 @@
     try {
       debugNotice = await onExportDebug()
     } catch (error) {
-      debugNotice = `Échec : ${error instanceof Error ? error.message : String(error)}`
+      debugNotice = failureText(error)
     } finally {
       debugBusy = false
     }

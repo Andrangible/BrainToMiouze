@@ -462,6 +462,14 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 18 déc. 2026 — « Envoyer à l'analyse » : module introuvable après une mise à jour
+
+André a eu « Échec : Failed to fetch dynamically imported module: …/assets/upload-Do1namkp.js ». Six publications sur GitHub Pages ce jour-là : la page ouverte avant la dernière tournait encore sur l'ancienne version. Le nouveau service worker s'est activé (`skipWaiting`, `clients.claim`) et a effacé du cache les fichiers des versions précédentes ; le module de l'envoi, chargé à la demande, n'était plus ni en cache ni sur GitHub Pages, qui ne garde que le dernier build.
+
+- **Service worker** : il garde les fichiers du build des 5 dernières versions (listes dans le cache `btm-versions`). À la première mise à jour par ce service worker, tout ce que le cache contient compte pour la version encore ouverte. Une page ouverte avant une mise à jour charge donc toujours ses modules (envoi, export de débogage, Verovio, Basic Pitch…).
+- **Page** : si un module manque malgré tout (page plus vieille que 5 versions), l'erreur dit de recharger la page (`src/ui/staleApp.ts`), avec un bouton « Recharger la page » dans la fenêtre de l'envoi (utile dans l'application installée, qui n'a pas de bouton de rechargement) ; le message tapé est rendu après le rechargement.
+- Test e2e (`pwa.spec.ts`) : un second service worker s'active pendant que la page reste ouverte ; le module de la version d'avant se charge encore et celui d'une version plus vieille que 5 est effacé. Avec l'ancien service worker, le test donne exactement l'erreur d'André.
+
 ### 18 déc. 2026 — Ligne de basse de la main gauche, par coûts pondérés
 
 Demandé par André (« continue avec la ligne de basse de la main gauche »), suite de l'entrée précédente.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { lockPageScroll } from './scrollLock'
+  import { failureText, isStaleAppError } from './staleApp'
 
   interface Props {
     open: boolean
@@ -15,10 +16,23 @@
 
   let dialog: HTMLDialogElement
   let unlockScroll: (() => void) | undefined
-  let note = $state('')
+  /** The message typed before « Recharger la page » (an out-of-date page), given back after the reload. */
+  const NOTE_KEY = 'btm.debugNote'
+  let note = $state(takeSavedNote())
   let busy = $state(false)
   let progress = $state<string | undefined>()
-  let result = $state<{ url?: string; text: string; error: boolean } | undefined>()
+  let result = $state<{ url?: string; text: string; error: boolean; stale?: boolean } | undefined>()
+
+  function takeSavedNote(): string {
+    const saved = sessionStorage.getItem(NOTE_KEY) ?? ''
+    sessionStorage.removeItem(NOTE_KEY)
+    return saved
+  }
+
+  function reload(): void {
+    if (note) sessionStorage.setItem(NOTE_KEY, note)
+    location.reload()
+  }
 
   $effect(() => {
     if (open && !dialog.open) {
@@ -52,7 +66,7 @@
       result = { ...sent, error: false }
       note = ''
     } catch (error) {
-      result = { text: `Échec : ${error instanceof Error ? error.message : String(error)}`, error: true }
+      result = { text: failureText(error), error: true, stale: isStaleAppError(error) }
     } finally {
       busy = false
       progress = undefined
@@ -81,6 +95,7 @@
         <p class="help" class:error={result.error} role="status" data-testid="debug-send-result">
           {result.text}
           {#if result.url}<a href={result.url} target="_blank" rel="noopener">Voir l’envoi</a>{/if}
+          {#if result.stale}<button type="button" class="link" onclick={reload}>Recharger la page</button>{/if}
         </p>
       {/if}
       <div class="actions">
@@ -144,6 +159,16 @@
 
   .help.error {
     color: var(--danger);
+  }
+
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
   }
 
   .actions {

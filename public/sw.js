@@ -24,12 +24,34 @@ self.addEventListener('install', (event) => {
   )
 })
 
+/**
+ * The build files of the last versions, newest last: a page opened before an update still runs the old
+ * version and loads its chunks on demand (« Envoyer à l'analyse », the debug export…). Deleted at once,
+ * they were gone from the cache and from GitHub Pages: « Failed to fetch dynamically imported module ».
+ */
+const VERSIONS = 'btm-versions'
+const VERSIONS_KEY = './versions.json'
+const KEPT_VERSIONS = 5
+
+async function storedVersions(cache) {
+  const meta = await caches.open(VERSIONS)
+  const stored = await meta.match(VERSIONS_KEY)
+  if (stored) return await stored.json()
+  // First update with this service worker: what the cache holds is the version still open.
+  return [(await cache.keys()).map((request) => request.url)]
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Drop the build files of older versions.
-      const keep = new Set(['./', ...(await precacheList())].map((path) => new URL(path, self.registration.scope).href))
       const cache = await caches.open(APP)
+      const current = ['./', ...(await precacheList())].map((path) => new URL(path, self.registration.scope).href)
+      const versions = await storedVersions(cache)
+      const same = (list) => list.length === current.length && list.every((url, i) => url === current[i])
+      const kept = [...versions.filter((list) => !same(list)), current].slice(-KEPT_VERSIONS)
+      await (await caches.open(VERSIONS)).put(VERSIONS_KEY, new Response(JSON.stringify(kept)))
+      // Drop the build files of older versions.
+      const keep = new Set(kept.flat())
       for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request)
       await self.clients.claim()
     })(),
