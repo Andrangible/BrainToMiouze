@@ -3,6 +3,7 @@
  * runtime validation of the LLM's arguments, and the JSON Schema sent to every provider.
  */
 import { z } from 'zod'
+import { setStaff } from '../engine/ops/setStaff'
 import { addStaff } from '../engine/ops/addStaff'
 import { EngineError, type OpResult } from '../engine/ops/errors'
 import { insertNotes } from '../engine/ops/insertNotes'
@@ -75,6 +76,22 @@ const addStaffInput = z.strictObject({
       .join(', ')}; piano_one_staff (piano on a single treble staff), piano_one_staff_bass (single bass staff)`,
   ),
   name: z.string().optional().describe('Name printed on the score; defaults to the French instrument name'),
+})
+
+const setStaffInput = z.strictObject({
+  staff: staffRef,
+  instrument: z
+    .enum(STAFF_CHOICES)
+    .optional()
+    .describe(
+      'New instrument, same choices as add_staff; notes and marks are kept. A staff becoming "piano" becomes a hand ' +
+        '(left hand in bass clef, else right) with the other hand added empty',
+    ),
+  name: z
+    .string()
+    .optional()
+    .describe('New printed name (for a piano, of the whole piano); with a new instrument, defaults to its name'),
+  show_name: z.boolean().optional().describe('false hides the name at the left of the systems, true shows it again'),
 })
 
 const setKeyTimeInput = z.strictObject({
@@ -494,6 +511,27 @@ export const TOOLS: ToolDefinition[] = [
       return oneStaff
         ? addStaff(score, { instrument: oneStaff.instrument, name: input.name, oneStaff: oneStaff.clef })
         : addStaff(score, input)
+    },
+  }),
+  defineTool({
+    name: 'set_staff',
+    description:
+      'Change an existing staff without touching its notes: rename it, hide or show its printed name, or change its ' +
+      'instrument (sound, range, clef), e.g. "c\'est une partition de piano", "renomme les violons en Violon solo", ' +
+      '"n\'affiche pas le nom de l\'instrument". Prefer it to adding a staff, copying and deleting.',
+    schema: setStaffInput,
+    notStrict: true,
+    run: (score, input) => {
+      const oneStaff = input.instrument
+        ? ONE_STAFF_CHOICES[input.instrument as keyof typeof ONE_STAFF_CHOICES]
+        : undefined
+      return setStaff(score, {
+        staff: input.staff,
+        instrument: oneStaff ? oneStaff.instrument : input.instrument,
+        oneStaff: oneStaff?.clef,
+        name: input.name,
+        showName: input.show_name,
+      })
     },
   }),
   defineTool({

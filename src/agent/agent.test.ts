@@ -33,6 +33,7 @@ describe('runCommand', () => {
     const first = provider.requests[0]
     expect(first.tools.map((t) => t.name)).toEqual([
       'add_staff',
+      'set_staff',
       'set_key_time',
       'insert_notes',
       'insert_pattern',

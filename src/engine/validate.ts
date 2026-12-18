@@ -118,8 +118,15 @@ export function validateScore(score: Score): string[] {
     if (index >= expected) problems.push(`${staff.id} has index ${index} in a ${expected}-staff part`)
     const members = score.staves.filter((other) => other.part?.id === id)
     if (members.length !== expected) problems.push(`part ${id} has ${members.length} staves, not ${expected}`)
-    if (members.some((other) => other.instrument !== staff.instrument || other.part?.name !== staff.part?.name)) {
-      problems.push(`part ${id} mixes instruments or names`)
+    if (
+      members.some(
+        (other) =>
+          other.instrument !== staff.instrument ||
+          other.part?.name !== staff.part?.name ||
+          other.nameHidden !== staff.nameHidden,
+      )
+    ) {
+      problems.push(`part ${id} mixes instruments, names or hidden names`)
     }
   })
   const staffIds = new Set(score.staves.map((staff) => staff.id))

@@ -164,6 +164,7 @@ interface RawPart {
   id: string
   name: string
   abbreviation?: string
+  nameHidden?: boolean
   instrumentNames: string[]
   sound?: string
   midiProgram?: number
@@ -302,13 +303,21 @@ function readTime(node: XmlNode, warnings: ImportWarnings, measure: number): Tim
 /** Reads one part into raw measures. */
 function readPart(
   partNode: XmlNode,
-  info: { name: string; abbreviation?: string; instrumentNames: string[]; sound?: string; midiProgram?: number },
+  info: {
+    name: string
+    abbreviation?: string
+    nameHidden?: boolean
+    instrumentNames: string[]
+    sound?: string
+    midiProgram?: number
+  },
   warnings: ImportWarnings,
 ): RawPart {
   const part: RawPart = {
     id: attr(partNode, 'id') ?? '',
     name: info.name,
     abbreviation: info.abbreviation,
+    nameHidden: info.nameHidden,
     instrumentNames: info.instrumentNames,
     sound: info.sound,
     midiProgram: info.midiProgram,
@@ -1001,6 +1010,10 @@ export function fromMusicXml(doc: XmlDocument, options: { fileName?: string } = 
       {
         name: partName && partName.toLowerCase() !== 'mvtpart' ? partName : `Partie ${index + 1}`,
         abbreviation: info ? text(info, 'part-abbreviation') : undefined,
+        nameHidden: (() => {
+          const nameNode = info && child(info, 'part-name')
+          return nameNode ? attr(nameNode, 'print-object') === 'no' : false
+        })(),
         instrumentNames: [partName, instrument && text(instrument, 'instrument-name')].filter((n): n is string => !!n),
         sound: instrument ? text(instrument, 'instrument-sound') : undefined,
         midiProgram: midi ? int(text(midi, 'midi-program')) : undefined,
@@ -1069,6 +1082,7 @@ export function fromMusicXml(doc: XmlDocument, options: { fileName?: string } = 
       instrument: key,
       name: layout.hand ? `${name} ${layout.hand}` : name,
       abbreviation: part.abbreviation ?? instrument.abbreviation,
+      ...(part.nameHidden ? { nameHidden: true as const } : {}),
       clef: part.clefs[index] ?? layout.clef,
       measures: [],
     }))

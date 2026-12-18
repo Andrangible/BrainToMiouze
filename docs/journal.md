@@ -472,6 +472,17 @@ Demandé par André (« continue avec la ligne de basse de la main gauche »), s
 - **Résultat.** « Sursis » : basse tenue en voix 2 aux m. 2, 3, 6, 7, 12, 15 (`ze Db3e Gb3e Gb3e~ Gb3h & Gb2h. xq`), une seule voix ailleurs (`Db2e Ab2e <Db3 F3>h.`, `C2e G2e Eb3h.`). Prise du 13 déc. : figuration des m. 13 à 22 en une voix. Reste mal écrit : les octaves et basses répétées de la partie rubato (m. 9, si♭1 dans les deux voix ; m. 3, fa3 pris pour la basse avant le mi♭2). Pas de référence : André n'a pas corrigé la main gauche de « Sursis », les poids sont réglés à l'œil.
 - Tests : `bassLine` seul (`line.test.ts`), main gauche de « Sursis » (`midi.test.ts`).
 
+### 18 déc. 2026 — Changer, renommer une portée, cacher son nom (`set_staff`)
+
+Suite de l'envoi `2026-12-18-161857-ordinateur` (« pouvoir enlever le nom de l'instrument, et le renommer ») et de la commande 7 (« c'est une partition de piano »), qui se faisait en trois appels (ajouter, `double`, effacer) et perdait les ids, nuances et accords de la portée.
+
+- **Un outil, `set_staff`** (`src/engine/ops/setStaff.ts`) : portée, puis `instrument` (les choix d'`add_staff`, piano à une portée compris), `name`, `show_name`, tous facultatifs. Marqué `notStrict` : la grammaire stricte et la liste des outils stricts ne changent pas (rien à revérifier par `check:strict`).
+- **Instrument** : la portée garde ses notes, ses ids et sa place ; elle prend la clé, l'abrégé et le nom de l'instrument (sauf nom donné), et le résultat dit les notes hors ambitus. Vers un piano à deux portées, la portée devient la main de sa clé (clé de fa : main gauche, ses accords chiffrés passés à la main droite) et l'autre main est ajoutée vide. Une main d'un piano à deux portées ne change pas d'instrument (refusé, avec la marche à suivre) : partager les notes entre les mains reste à faire (`TODO.md`).
+- **Nom** : d'une portée, ou d'un piano entier (« Clavier », « Clavier main droite »…) ; un nom pris est numéroté.
+- **Nom caché** (`Staff.nameHidden`, le même sur les deux portées d'un piano) : `<part-name print-object="no">` et `<part-abbreviation print-object="no">` à l'export, que Verovio respecte (vérifié : « Violons » disparaît du SVG, « Violoncelles » reste) ; relus à l'import ; « (name not printed) » dans la vue du modèle. Format `.btm` 7 (une application en version 6 imprimerait le nom, ou ajouterait une main gauche à un piano à une portée).
+- **Prompt** : changer une portée en un autre instrument par `set_staff`, plus par ajouter-copier-effacer.
+- Tests : `setStaff.test.ts` (renommer, cacher et relire, changer d'instrument, piano à une ou deux portées, accords passés à la main droite, refus, outil).
+
 ### 18 déc. 2026 — Piano à une portée
 
 Demandé par André dans l'envoi `2026-12-18-161857-ordinateur` (« Il faudra supporter le piano à une seule portée »). Haiku avait écrit la prise « sur une seule portée » aux violons, puis, pour « partition de piano, une main », ajouté un piano à deux portées avec une main gauche vide.

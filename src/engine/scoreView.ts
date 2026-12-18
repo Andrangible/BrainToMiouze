@@ -204,7 +204,7 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
         ? 'on a single staff (both hands), '
         : ''
     lines.push(
-      `  ${staff.id} "${staff.name}": ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
+      `  ${staff.id} "${staff.name}"${staff.nameHidden ? ' (name not printed)' : ''}: ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
         `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${staffLayout(staff).center}, ` +
         (last ? `last written measure ${last}` : 'no notes yet'),
     )
