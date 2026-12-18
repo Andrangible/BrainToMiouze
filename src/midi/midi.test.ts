@@ -496,6 +496,26 @@ describe('rubato', () => {
     expect(scoreView(sc)).not.toMatch(/\b[CF]b\d/)
   })
 
+  it('writes the melody of the right hand in voice 1, over held chords, as André corrected it (« Sursis », 12 Dec.)', () => {
+    const sc = fixtureScore('fp7-rubato.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+    })
+    expect(validateScore(sc)).toEqual([])
+    const right = staffLine(sc, 0).split(' | ')
+    const voices = (measure: number) => right[measure - 1].replace(/^m\d+: /, '').split(' & ')
+    // M. 2: the last beat in triplets in the upper voice (D♭4 was a quarter in voice 2).
+    expect(voices(2)[0]).toMatch(/3\[Db4e E4e Gb4e\]$/)
+    // M. 12: the chord held in voice 2, ending where the melody strikes its notes again; F4 B4 E♭5 in voice 1.
+    expect(voices(12)[0]).toMatch(/^zh 3\[ze F5e Eb5e\] F4. B4. Eb5./)
+    expect(voices(12)[1]).toBe('<F4 B4 Eb5>h. xq')
+  })
+
   it('follows a tempo that breathes by 5 % over each phrase, with quarters and eighths', () => {
     // Four-measure phrases: quarter, two eighths, quarter, quarter; the tempo swells and relaxes.
     const keys = [60, 64, 67, 72, 67, 64, 62, 65, 69, 71]

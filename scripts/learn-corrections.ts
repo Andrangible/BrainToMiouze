@@ -155,6 +155,14 @@ function summarize(title: string, changes: Change[]) {
   console.log(`\n### ${title} : ${changes.length} changements`)
   const by = new Map<string, Change[]>()
   for (const c of changes) by.set(c.kind, [...(by.get(c.kind) ?? []), c])
+  // Changes by measure, spelling aside (one line per staff): where the two scores differ in notes, rhythm or voices.
+  const perMeasure = new Map<string, number>()
+  for (const c of changes) {
+    const at = c.where.match(/^(\S+ m\d+)/)?.[1]
+    if (at && c.kind !== 'enharmonie') perMeasure.set(at, (perMeasure.get(at) ?? 0) + 1)
+  }
+  if (perMeasure.size)
+    console.log(`  par mesure (sans les enharmonies) : ${[...perMeasure].map(([m, n]) => `${m} ${n}`).join(', ')}`)
   for (const [k, cs] of [...by].sort((p, q) => q[1].length - p[1].length)) {
     console.log(
       `- ${k} (${cs.length}) : ${cs
