@@ -462,6 +462,10 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 18 déc. 2026 — Numéro de build dans les réglages
+
+Demandé par André : savoir quelle version tourne (la séance du téléphone tournait sur une version en cache). Réglages → Débogage → « Version » : « Build 57 · 18 déc. 2026, 23:41 · a9e3b6d ». Le numéro est celui du passage du workflow Pages (`GITHUB_RUN_NUMBER`), ajouté à `__APP_BUILD__` (donc aussi au journal de débogage et à l'export) ; l'heure est celle du build, dans le fuseau de l'appareil ; un build local affiche « Build local ».
+
 ### 18 déc. 2026 — Séance du téléphone (« Test O & F, fixes ») : mesures réécrites en deux voix
 
 Envoi `sessions/2026-12-18-223414-telephone` (« Travail sur les voix déficient »), la même prise qu'à 21 h 32 rejouée sur le téléphone.

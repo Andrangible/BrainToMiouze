@@ -199,6 +199,13 @@
   }
 
   /** The window's groups of settings, in order. */
+  /** « Build 42 · 18 déc. 2026, 23:41 · a9e3b6d », the time in the device's zone. */
+  const buildLabel = (() => {
+    const { number, commit, builtAt } = __APP_BUILD__
+    const time = new Date(builtAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+    return [number === null ? 'Build local' : `Build ${number}`, time, commit].join(' · ')
+  })()
+
   const SECTIONS = [
     { id: 'agent', label: 'Modèle d’IA' },
     { id: 'dictation', label: 'Dictée et envoi' },
@@ -767,6 +774,10 @@
             {#if uploadNotice}
               <p class="help" class:error={uploadNotice.error} data-testid="upload-notice">{uploadNotice.text}</p>
             {/if}
+          </div>
+          <div class="card">
+            <h4>Version</h4>
+            <p class="help" data-testid="build-info">{buildLabel}</p>
           </div>
         </section>
       </div>

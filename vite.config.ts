@@ -83,8 +83,10 @@ export default defineConfig({
   // Whisper en renfort's worker imports modules (transformers.js, ONNX Runtime): an ES module worker.
   worker: { format: 'es' },
   define: {
-    // For the debug export: which version of the app produced the data.
+    // Which version of the app produced the data (debug export), shown in the settings.
     __APP_BUILD__: JSON.stringify({
+      // The run number of the Pages workflow (GitHub Actions); none for a local build.
+      number: process.env.GITHUB_RUN_NUMBER ? Number(process.env.GITHUB_RUN_NUMBER) : null,
       commit: (process.env.GITHUB_SHA ?? 'local').slice(0, 7),
       builtAt: new Date().toISOString(),
     }),
