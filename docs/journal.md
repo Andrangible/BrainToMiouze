@@ -482,6 +482,7 @@ Suite de l'envoi `2026-12-18-161857-ordinateur` (« pouvoir enlever le nom de l'
 - **Nom caché** (`Staff.nameHidden`, le même sur les deux portées d'un piano) : `<part-name print-object="no">` et `<part-abbreviation print-object="no">` à l'export, que Verovio respecte (vérifié : « Violons » disparaît du SVG, « Violoncelles » reste) ; relus à l'import ; « (name not printed) » dans la vue du modèle. Format `.btm` 7 (une application en version 6 imprimerait le nom, ou ajouterait une main gauche à un piano à une portée).
 - **Prompt** : changer une portée en un autre instrument par `set_staff`, plus par ajouter-copier-effacer.
 - Tests : `setStaff.test.ts` (renommer, cacher et relire, changer d'instrument, piano à une ou deux portées, accords passés à la main droite, refus, outil).
+- **Rejeu avec Haiku 5.5** (machine d'André, lancé par sa session locale de Claude Code à la demande de la session cloud, 0,6 centime) : commande 7 (« c'est une partition de piano, une main (une seule portée) »), 3 sur 3 en un seul appel `set_staff {staff: p1, instrument: piano_one_staff}` (avec `name: "Piano"` au 2ᵉ passage), au lieu des trois appels d'avant ; commande 8 (« n'affiche pas le nom de l'instrument »), 3 sur 3, `set_staff {staff: p1, show_name: false}`. Résumés justes et en français.
 
 ### 18 déc. 2026 — Piano à une portée
 
