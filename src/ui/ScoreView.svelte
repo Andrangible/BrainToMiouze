@@ -139,10 +139,11 @@
   // browser like the zoom.
   let colorMode = $state<ColorMode>(loadColorMode())
 
-  const COLOR_MODES: Record<ColorMode, { label: string; next: string }> = {
-    changes: { label: 'dernière commande en bleu', next: 'voix en couleurs' },
-    voices: { label: 'voix en couleurs', next: 'partition sans couleurs' },
-    plain: { label: 'sans couleurs', next: 'dernière commande en bleu' },
+  /** Name and tooltip of the button: the current state only. */
+  const COLOR_LABELS: Record<ColorMode, string> = {
+    changes: 'Couleurs : dernière commande',
+    voices: 'Couleurs : voix',
+    plain: 'Couleurs : aucune',
   }
 
   function cycleColors(): void {
@@ -687,10 +688,8 @@
       class="marker colors"
       data-testid="score-colors"
       data-mode={colorMode}
-      aria-label="Couleurs : {COLOR_MODES[colorMode].label}"
-      title="Couleurs : {COLOR_MODES[colorMode].label} (voix 2 en vert, 3 en violet, 4 en brun). Toucher : {COLOR_MODES[
-        colorMode
-      ].next}."
+      aria-label={COLOR_LABELS[colorMode]}
+      title={COLOR_LABELS[colorMode]}
       onclick={cycleColors}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
