@@ -243,7 +243,7 @@
       ),
     ),
   )
-  /** Voices 2 to 4 of the score on the screen, for « Voix en couleurs ». */
+  /** Voices 2 to 4 of the score on the screen, for the voices in colors (button « Couleurs »). */
   const shownVoiceIds = $derived(voiceIds(previewed?.score ?? score))
   const measureIds = $derived(score.staves[0]?.measures.map((measure) => measure.id) ?? [])
   const staffIds = $derived(score.staves.map((staff) => staff.id))
@@ -1393,6 +1393,7 @@
           musicXml={shownXml}
           bind:selection
           highlightIds={previewed?.changedIds ?? session.lastChangedIds}
+          previewing={!!previewed}
           {hiddenIds}
           voiceIds={shownVoiceIds}
           {measureIds}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTestScore } from '../engine/fixtures/testScore'
 import { measureVoices } from '../engine/voices'
-import { loadVoiceColors, saveVoiceColors, voiceIds } from './voiceColors'
+import { loadColorMode, nextColorMode, saveColorMode, voiceIds } from './voiceColors'
 
 describe('voices in colors', () => {
   it('lists the note heads and rests of voices 2 to 4, not those of voice 1', () => {
@@ -17,17 +17,23 @@ describe('voices in colors', () => {
     expect(ids[2]).not.toContain(voice1Id)
   })
 
-  it('keeps the choice in the browser', () => {
+  it('cycles through three states, kept in the browser', () => {
+    expect(nextColorMode('changes')).toBe('voices')
+    expect(nextColorMode('voices')).toBe('plain')
+    expect(nextColorMode('plain')).toBe('changes')
     const store = new Map<string, string>()
     const storage = {
       getItem: (key: string) => store.get(key) ?? null,
-      setItem: (k: string, v: string) => store.set(k, v),
+      setItem: (key: string, value: string) => store.set(key, value),
     }
-    expect(loadVoiceColors(storage)).toBe(false)
-    saveVoiceColors(true, storage)
-    expect(loadVoiceColors(storage)).toBe(true)
-    saveVoiceColors(false, storage)
-    expect(loadVoiceColors(storage)).toBe(false)
-    expect(loadVoiceColors(undefined)).toBe(false)
+    expect(loadColorMode(storage)).toBe('changes')
+    // The on/off toggle of the first version.
+    store.set('btm.voiceColors', '1')
+    expect(loadColorMode(storage)).toBe('voices')
+    saveColorMode('plain', storage)
+    expect(loadColorMode(storage)).toBe('plain')
+    store.set('btm.scoreColors', 'rainbow')
+    expect(loadColorMode(storage)).toBe('voices')
+    expect(loadColorMode(undefined)).toBe('changes')
   })
 })

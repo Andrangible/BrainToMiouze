@@ -10,7 +10,7 @@
     TOUCH_MARKER_RADIUS,
     type Point,
   } from './strokes'
-  import { loadVoiceColors, saveVoiceColors, type VoiceIds } from './voiceColors'
+  import { type ColorMode, loadColorMode, nextColorMode, saveColorMode, type VoiceIds } from './voiceColors'
   import { canStep, clampZoom, effectiveZoom, loadZoom, saveZoom, scaleFor, stepZoom } from './zoom'
 
   interface Props {
@@ -18,6 +18,8 @@
     selection?: UISelection
     /** Elements written or modified by the last command. */
     highlightIds?: string[]
+    /** The highlights are a preview (the chord form's respelling): shown whatever the colors chosen. */
+    previewing?: boolean
     /** Hidden rests: drawn pale, as MuseScore shows invisible elements. */
     hiddenIds?: string[]
     /** Note heads and rests of voices 2 to 4, by voice: drawn in their voice's color when asked. */
@@ -42,6 +44,7 @@
     musicXml,
     selection = $bindable(),
     highlightIds = [],
+    previewing = false,
     hiddenIds = [],
     voiceIds = {},
     measureIds,
@@ -132,12 +135,19 @@
 
   const VOICE_CLASSES = ['voice-2', 'voice-3', 'voice-4']
 
-  // Voices in colors: a display choice, kept in this browser like the zoom.
-  let voiceColors = $state(loadVoiceColors())
+  // Colors of the score (last command in blue, voices, or neither): a display choice, kept in this
+  // browser like the zoom.
+  let colorMode = $state<ColorMode>(loadColorMode())
 
-  function toggleVoiceColors(): void {
-    voiceColors = !voiceColors
-    saveVoiceColors(voiceColors)
+  const COLOR_MODES: Record<ColorMode, { label: string; next: string }> = {
+    changes: { label: 'dernière commande en bleu', next: 'voix en couleurs' },
+    voices: { label: 'voix en couleurs', next: 'partition sans couleurs' },
+    plain: { label: 'sans couleurs', next: 'dernière commande en bleu' },
+  }
+
+  function cycleColors(): void {
+    colorMode = nextColorMode(colorMode)
+    saveColorMode(colorMode)
   }
 
   /** What a click, a tap or a stroke can select: Verovio's notes, rests and whole-measure rests. */
@@ -149,7 +159,7 @@
     for (const cls of ['selected', 'selected-range', 'changed', 'hidden-rest', ...VOICE_CLASSES]) {
       container.querySelectorAll(`.${cls}`).forEach((element) => element.classList.remove(cls))
     }
-    // Voice classes always, so that the toggle only changes a class of the score.
+    // Voice classes always, so that the colors button only changes a class of the score.
     for (const [voice, ids] of Object.entries(voiceIds)) {
       for (const id of ids) {
         const element = byId(id)
@@ -674,18 +684,37 @@
     </button>
     <button
       type="button"
-      class="marker voices"
-      class:active={voiceColors}
-      aria-pressed={voiceColors}
-      aria-label="Voix en couleurs"
-      title="Voix en couleurs : voix 1 en noir, voix 2 en vert, voix 3 en violet, voix 4 en brun"
-      onclick={toggleVoiceColors}
+      class="marker colors"
+      data-testid="score-colors"
+      data-mode={colorMode}
+      aria-label="Couleurs : {COLOR_MODES[colorMode].label}"
+      title="Couleurs : {COLOR_MODES[colorMode].label} (voix 2 en vert, 3 en violet, 4 en brun). Toucher : {COLOR_MODES[
+        colorMode
+      ].next}."
+      onclick={cycleColors}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <ellipse cx="7" cy="8" rx="3.4" ry="2.5" transform="rotate(-20 7 8)" fill="#1e9b4f" />
-        <path d="M9.9 7.2h1.3V1.5H9.9z" fill="#1e9b4f" />
-        <ellipse cx="16" cy="16" rx="3.4" ry="2.5" transform="rotate(-20 16 16)" fill="#8e3fb5" />
-        <path d="M12.8 16.2h1.3v5.8h-1.3z" fill="#8e3fb5" />
+        <ellipse
+          cx="7"
+          cy="8"
+          rx="3.4"
+          ry="2.5"
+          transform="rotate(-20 7 8)"
+          fill={colorMode === 'changes' ? 'var(--accent)' : colorMode === 'voices' ? '#1e9b4f' : 'currentColor'}
+        />
+        <path
+          d="M9.9 7.2h1.3V1.5H9.9z"
+          fill={colorMode === 'changes' ? 'var(--accent)' : colorMode === 'voices' ? '#1e9b4f' : 'currentColor'}
+        />
+        <ellipse
+          cx="16"
+          cy="16"
+          rx="3.4"
+          ry="2.5"
+          transform="rotate(-20 16 16)"
+          fill={colorMode === 'voices' ? '#8e3fb5' : 'currentColor'}
+        />
+        <path d="M12.8 16.2h1.3v5.8h-1.3z" fill={colorMode === 'voices' ? '#8e3fb5' : 'currentColor'} />
       </svg>
     </button>
     <div class="zoom" role="group" aria-label="Zoom de la partition">
@@ -727,7 +756,8 @@
     class:wide
     class:zooming={!!preview}
     class:drawing={markerMode || penNear}
-    class:voice-colors={voiceColors}
+    class:voice-colors={colorMode === 'voices'}
+    class:show-changes={colorMode === 'changes' || previewing}
     data-testid="score"
     data-scale={renderedScale}
     bind:this={container}
@@ -803,13 +833,6 @@
     background: var(--selected);
     border-color: var(--selected);
     color: #fff;
-  }
-
-  /* The voices' icon keeps its colors: only the border and a light background say it is on. */
-  .marker.voices.active {
-    background: #e6f4ea;
-    border-color: #1e9b4f;
-    border-width: 2px;
   }
 
   .zoom {
@@ -921,8 +944,8 @@
   }
 
   /*
-   * Voices in colors (voice 1 stays black). :where() keeps them as specific as the last change and the
-   * selection, written after them, which win.
+   * Voices in colors (voice 1 stays black). :where() keeps them less specific than a previewed change
+   * and the selection, written after them, which win.
    */
   .score-view.voice-colors :global(g:where(.voice-2)) {
     fill: #1e9b4f;
@@ -939,7 +962,8 @@
     color: #a0661b;
   }
 
-  .score-view :global(g.changed) {
+  /* The last command's notes, unless another color choice (a preview of the chord form always shows). */
+  .score-view.show-changes :global(g.changed) {
     fill: var(--accent);
     color: var(--accent);
   }
