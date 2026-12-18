@@ -139,6 +139,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           const silent = context.createGain()
           silent.gain.value = 0
           source.connect(node).connect(silent).connect(context.destination)
+          keepOutputAwake(context)
 
           // A sound card just woken up plays nothing for a while although the context's clock runs: clicks
           // scheduled then were heard late, after the beat marker (André, first take after a while).
@@ -191,18 +192,37 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           const monitor = new RecordingMonitor(rate, { ...DEFAULT_MONITOR, ...options.monitor })
           const chunks: Float32Array[] = []
           let kept = 0
+          // Against the page's clock: the first kept sample, the frames filled with silence, the last block.
+          let startedAt: number | undefined
+          let nextFrame: number | undefined
+          let filled = 0
+          let lastArrival = 0
           node.port.onmessage = (event: MessageEvent<{ frame: number; samples: Float32Array }>) => {
-            const { frame, samples } = event.data
-            if (clickFrames.length > 0 && frame < heardUntil) {
-              heardFrom ??= frame
+            const arrival = performance.now()
+            const { frame } = event.data
+            let { samples } = event.data
+            // Frames the worklet never saw (no input for a while) become silence, to keep the timing.
+            if (nextFrame !== undefined && frame > nextFrame && kept > 0) {
+              const gap = Math.min(frame - nextFrame, rate * 10)
+              const padded = new Float32Array(gap + samples.length)
+              padded.set(samples, gap)
+              filled += gap
+              samples = padded
+            }
+            nextFrame = frame + event.data.samples.length
+            const blockStart = frame + event.data.samples.length - samples.length
+            if (clickFrames.length > 0 && blockStart < heardUntil) {
+              heardFrom ??= blockStart
               heard.push(samples.slice())
             }
-            const skip = Math.max(0, keepFrom - frame)
+            const skip = Math.max(0, keepFrom - blockStart)
             if (skip >= samples.length) {
               options.onProgress?.({ ...monitor.status, phase: 'count-in' })
               return
             }
             const part = samples.subarray(skip)
+            startedAt ??= arrival - (part.length / rate) * 1000
+            lastArrival = arrival
             chunks.push(part.slice())
             kept += part.length
             monitor.push(part)
@@ -225,7 +245,12 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           if (cancelled() || kept === 0) return undefined
           const samples = concat(chunks, kept)
           const end: Recording['end'] = { by: monitor.end ?? 'button', floor: monitor.floorDb }
-          if (!options.countIn) return { samples, sampleRate: rate, end }
+          const clock: Recording['clock'] = {
+            startedAt: Math.round(startedAt ?? 0),
+            filled: round3(filled / rate),
+            short: round3((lastArrival - (startedAt ?? lastArrival)) / 1000 - kept / rate),
+          }
+          if (!options.countIn) return { samples, sampleRate: rate, end, clock }
           const measured =
             heardFrom === undefined ? undefined : measureClickLatency(concat(heard), rate, heardFrom, clickFrames)
           const latency = measured ?? reported
@@ -244,6 +269,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
               },
             },
             end,
+            clock,
           }
         } catch (error) {
           const name = error instanceof DOMException || error instanceof Error ? error.name : ''
@@ -259,6 +285,26 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
       return handle
     },
   }
+}
+
+/** A level far under the quietest sound a sound card can play (about -120 dBFS), but not zero. */
+const AWAKE_LEVEL = 1e-6
+
+/**
+ * Keeps the context's output from being silent: after about 30 s of zeros, Chrome moves a silent
+ * context to a fake output whose clock is not the sound card's, and the microphone then lost about 4 %
+ * of its samples, a little at a time (André's takes along MIDI on the Surface, 18 Dec. 2026).
+ */
+function keepOutputAwake(context: AudioContext): void {
+  if (typeof context.createConstantSource !== 'function') return
+  const source = context.createConstantSource()
+  source.offset.value = AWAKE_LEVEL
+  source.connect(context.destination)
+  source.start()
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000
 }
 
 export function outputStamp(context: AudioContext): OutputStamp | undefined {

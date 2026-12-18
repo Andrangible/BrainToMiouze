@@ -990,11 +990,18 @@
     if (!audio) return undefined
     const seconds = audio.samples.length / audio.sampleRate
     const origin = result.origin ?? result.take.firstNote()
-    const audioStart = (mic.stoppedAt ?? performance.now()) - seconds * 1000
+    // From the first sample when the recording knows it: sound lost on the way shortens the end.
+    const audioStart = audio.clock?.startedAt || (mic.stoppedAt ?? performance.now()) - seconds * 1000
     const offset = origin === undefined ? undefined : Math.round(origin - audioStart) / 1000
     return {
       wav: encodeWav(resample(audio.samples, audio.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE),
-      log: { seconds: Math.round(seconds * 1000) / 1000, sampleRate: audio.sampleRate, offset },
+      log: {
+        seconds: Math.round(seconds * 1000) / 1000,
+        sampleRate: audio.sampleRate,
+        offset,
+        filled: audio.clock?.filled,
+        short: audio.clock?.short,
+      },
     }
   }
 
@@ -1055,6 +1062,7 @@
           sampleRate: result.sampleRate,
           ...(result.latency ? { latency: result.latency } : {}),
           ...(result.end ? { end: result.end } : {}),
+          ...(result.clock ? { clock: { filled: result.clock.filled, short: result.clock.short } } : {}),
           analysisMs: Date.now() - started,
           capture: data,
         },

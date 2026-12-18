@@ -27,6 +27,13 @@ export interface Recording {
   }
   /** How the recording ended (debug log): by the monitor or « Terminer », and the room's level in dBFS. */
   end?: { by: 'silence' | 'held' | 'max' | 'button'; floor?: number }
+  /**
+   * The recording against the page's clock (debug log and takes recorded along a MIDI take): when its
+   * first sample was received (`performance.now()` ms, less the block's length), the samples missing from
+   * the worklet's frames and filled with silence, and how much shorter the recording is than the time
+   * that went by (seconds): sound the browser lost on the way.
+   */
+  clock?: { startedAt: number; filled: number; short: number }
 }
 
 /** Pitch transcription of 22 050 Hz mono audio (Basic Pitch, or a stand-in in tests). */
