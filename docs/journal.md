@@ -462,6 +462,25 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 18 déc. 2026 — Onsets & Frames et Basic Pitch sur deux nouvelles prises doubles
+
+André a envoyé deux prises doubles (MIDI du FP-7 et micro de l'ordinateur en même temps) : `sessions/2026-12-18-204900-ordinateur` (si mineur, 406 notes, 106 s) et `sessions/2026-12-18-213209-ordinateur` (la♭ majeur, 212 notes, 65 s) dans `braintomiouze-debug`.
+
+- **Le son du micro perd du temps sur le MIDI** dans les deux prises. Le décalage reste fixe pendant les 25 à 30 premières secondes de MIDI (3,53 s et 5,77 s), puis diminue régulièrement, d'environ 4 % du temps écoulé : 0,16 s à 100 s dans la première prise, 4,43 s à 60 s dans la seconde. Au total, il manque environ 3,4 s et 1,3 s de son. Le décalage noté dans le journal (`mic.offset` : -0,398 et 3,688) est calculé depuis la fin du son, en supposant qu'aucun son ne manque : il vaut pour la fin de la prise, pas pour le début. Cause probable, non vérifiée : des blocs du worklet perdus ou des trames sans entrée (`if (input)`), car `AudioInput` met les morceaux bout à bout sans regarder leur `frame`. La prise du téléphone du 13 déc. ne perdait rien.
+- **Comparaison alignée par morceaux** : décalage cherché toutes les 5 s de MIDI (médiane de trois voisins), puis interpolé. Sur la prise du 13 déc., cette méthode redonne exactement le résultat d'un seul décalage.
+
+| Prise               | Partie                  | O&F brut             | Basic Pitch brut     | Basic Pitch nettoyé  |
+| ------------------- | ----------------------- | -------------------- | -------------------- | -------------------- |
+| 18 déc., si mineur  | 0–28 s (avant la perte) | 90,4 / 92,6 (F 91,5) | 90,4 / 64,6 (F 75,3) | 86,4 / 80,0 (F 83,1) |
+|                     | toute la prise          | 75,1 / 54,2 (F 63,0) | 71,2 / 32,1 (F 44,2) | 66,5 / 42,1 (F 51,5) |
+| 18 déc., la♭ majeur | 0–25 s (avant la perte) | 93,8 / 91,9 (F 92,9) | 92,8 / 52,0 (F 66,7) | 89,7 / 81,3 (F 85,3) |
+|                     | toute la prise          | 84,4 / 66,8 (F 74,6) | 80,7 / 30,9 (F 44,7) | 80,2 / 47,4 (F 59,5) |
+
+(rappel / précision, en %)
+
+- Avant la perte de son, Onsets & Frames refait le résultat du 13 déc. (F 91 à 93 %), et dépasse Basic Pitch nettoyé de 8 points sur les deux prises. Après elle, les deux chutent : beaucoup de notes « répétées » en trop, sans doute des notes coupées par les trous du son. Ces parties ne mesurent pas la transcription.
+- Trois prises doubles donnent maintenant le même classement. Avant d'aller plus loin, il faut corriger l'enregistrement : remplir de zéros les trames manquantes (d'après `frame`), noter dans le journal combien il en manque et où, et calculer `mic.offset` depuis le début du son.
+
 ### 18 déc. 2026 — Ligne de basse de la main gauche, par coûts pondérés
 
 Demandé par André (« continue avec la ligne de basse de la main gauche »), suite de l'entrée précédente.
@@ -547,6 +566,7 @@ Demandé par André (idée notée dans `TODO.md`, « Apprendre des corrections d
   - Une note qu'André n'a pas touchée ne prouve pas qu'il l'approuve (il a corrigé quelques mesures, pas relu toute la pièce) : ne compter que les corrections, pas ce qui reste.
   - Les enharmonies coûtent un toucher (fiche des accords) ; le rythme et les voix coûtent des commandes longues et ratées. C'est là que l'apprentissage rapporterait le plus.
   - Rien de cela ne demande un modèle plus fort : la comparaison et le classement sont déterministes ; le modèle n'aurait qu'à formuler la question.
+
 ### 17 déc. 2026 — Essai d'Onsets & Frames sur la prise double du 13 déc.
 
 Demandé par André : essayer Onsets & Frames (Magenta, piano seulement, Apache 2.0) à côté de Basic Pitch, sur la prise du 13 déc. (son du téléphone, 98 s, contre les 424 notes du MIDI de la même exécution). Rien n'est encore branché dans l'application.
