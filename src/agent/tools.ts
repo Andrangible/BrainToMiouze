@@ -27,6 +27,15 @@ import { scoreView } from '../engine/scoreView'
 import { sanitizeSchema, type JsonSchema, type ToolSpec } from './provider'
 
 const INSTRUMENT_KEYS = Object.keys(INSTRUMENTS) as [string, ...string[]]
+/**
+ * Choices of add_staff that are not instruments of the table: the piano on a single staff, in treble
+ * or bass clef. An enum value rather than a parameter, to keep the strict grammar small.
+ */
+const ONE_STAFF_CHOICES = {
+  piano_one_staff: { instrument: 'piano', clef: 'treble' },
+  piano_one_staff_bass: { instrument: 'piano', clef: 'bass' },
+} as const
+const STAFF_CHOICES = [...INSTRUMENT_KEYS, ...Object.keys(ONE_STAFF_CHOICES)] as [string, ...string[]]
 const NOTE_VALUES = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd'] as const
 
 /**
@@ -60,10 +69,10 @@ const voiceInput = z
   )
 
 const addStaffInput = z.strictObject({
-  instrument: z.enum(INSTRUMENT_KEYS).describe(
+  instrument: z.enum(STAFF_CHOICES).describe(
     `Instrument: ${Object.entries(INSTRUMENTS)
       .map(([key, i]) => `${key} (${i.name})`)
-      .join(', ')}`,
+      .join(', ')}; piano_one_staff (piano on a single treble staff), piano_one_staff_bass (single bass staff)`,
   ),
   name: z.string().optional().describe('Name printed on the score; defaults to the French instrument name'),
 })
@@ -478,9 +487,14 @@ export const TOOLS: ToolDefinition[] = [
     description:
       'Add an instrument. It is placed in orchestral score order automatically. Call it once per ' +
       'instrument the user asks for. Returns the new staff id; a piano gets two braced staves, right hand ' +
-      '(treble clef) and left hand (bass clef), and returns both ids.',
+      '(treble clef) and left hand (bass clef), and returns both ids; piano_one_staff gets one staff.',
     schema: addStaffInput,
-    run: (score, input) => addStaff(score, input),
+    run: (score, input) => {
+      const oneStaff = ONE_STAFF_CHOICES[input.instrument as keyof typeof ONE_STAFF_CHOICES]
+      return oneStaff
+        ? addStaff(score, { instrument: oneStaff.instrument, name: input.name, oneStaff: oneStaff.clef })
+        : addStaff(score, input)
+    },
   }),
   defineTool({
     name: 'set_key_time',

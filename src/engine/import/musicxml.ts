@@ -1059,8 +1059,9 @@ export function fromMusicXml(doc: XmlDocument, options: { fileName?: string } = 
     if (part.staffCount > 2) warnings.add(`extra-staves-${part.id}`, W.extraStaves(part.name, part.staffCount))
     if (part.transposing) warnings.add(`transposing-${part.id}`, W.transposing(part.name))
     const instrument = getInstrument(key)
-    const layouts = instrument.staves ?? [{ clef: instrument.clef, center: instrument.center, hand: undefined }]
-    if (layouts.length > 1 && part.staffCount === 1) warnings.add(`left-hand-${part.id}`, W.addedLeftHand(part.name))
+    // A piano written on one staff stays on one staff, with the clef of the file.
+    const layouts: readonly { clef: Clef; hand?: string }[] =
+      instrument.staves && part.staffCount > 1 ? instrument.staves : [{ clef: instrument.clef }]
 
     const name = uniqueName(takenNames, part.name)
     const staves: Staff[] = layouts.map((layout, index) => ({

@@ -7,7 +7,7 @@ import { chordText } from './model/chord'
 import { beatText } from './ops/chordSymbols'
 import { measureLength } from './model/duration'
 import { equals, type Fraction } from './model/fraction'
-import { getInstrument, staffLayout } from './model/instruments'
+import { getInstrument, isOneStaffOfMany, staffLayout } from './model/instruments'
 import { keyName } from './model/key'
 import { formatPitchInKey } from './model/pitch'
 import type { Event, Score, Staff, Pitch } from './model/types'
@@ -200,7 +200,9 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
     const part = staff.part
       ? `${staff.part.index === 0 ? 'top' : 'bottom'} staff of the braced part "${staff.part.name}" ` +
         `(${staff.part.index === 0 ? 'right hand' : 'left hand'}), `
-      : ''
+      : isOneStaffOfMany(staff)
+        ? 'on a single staff (both hands), '
+        : ''
     lines.push(
       `  ${staff.id} "${staff.name}": ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
         `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${staffLayout(staff).center}, ` +

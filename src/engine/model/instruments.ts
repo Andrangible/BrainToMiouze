@@ -151,11 +151,24 @@ export const INSTRUMENTS = {
 
 export type InstrumentKey = keyof typeof INSTRUMENTS
 
-/** Clef, default register and hand of a staff, for one-staff and multi-staff instruments alike. */
+/**
+ * Clef, default register and hand of a staff, for one-staff and multi-staff instruments alike. A
+ * multi-staff instrument written on one staff (a piano on one staff) takes the register of the staff
+ * with its clef, without a hand.
+ */
 export function staffLayout(staff: Staff): { clef: Clef; center: string; hand?: string } {
   const instrument = getInstrument(staff.instrument)
-  const layout = staff.part ? instrument.staves?.[staff.part.index] : undefined
-  return layout ?? { clef: instrument.clef, center: instrument.center }
+  if (staff.part) {
+    const layout = instrument.staves?.[staff.part.index]
+    if (layout) return layout
+  }
+  const sameClef = instrument.staves?.find((layout) => layout.clef === staff.clef)
+  return { clef: staff.clef, center: sameClef?.center ?? instrument.center }
+}
+
+/** A multi-staff instrument written on a single staff (a piano on one staff). */
+export function isOneStaffOfMany(staff: Staff): boolean {
+  return !staff.part && (getInstrument(staff.instrument).staves?.length ?? 1) > 1
 }
 
 export function getInstrument(key: string): Instrument {

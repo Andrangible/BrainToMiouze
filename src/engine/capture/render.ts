@@ -35,6 +35,11 @@ export interface RenderOptions {
    */
   hand?: Hand
   /**
+   * With `hand`: every note of the capture is this hand's, not shared (a piano on one staff), written
+   * in the voices of a hand (its line, held notes).
+   */
+  wholeHand?: boolean
+  /**
    * With `hand`: the voice to write when the hand plays two (`Rendered.layers`): 1 the upper one, 2 the
    * lower one. Without it, the hand is written in one voice.
    */
@@ -455,7 +460,7 @@ export function renderCapture(options: RenderOptions): Rendered {
   const keyAt = (tick: number) => spellingKey(capture, timeline.meter(timeline.locate(tick).index).key)
   if (options.hand && keep !== 'both')
     throw new EngineError('chords "split" keeps the notes as played: use keep "both"')
-  const hands = options.hand ? splitHands(onsets) : undefined
+  const hands = options.hand && !options.wholeHand ? splitHands(onsets) : undefined
   const handMidis = (onset: Onset) => hands?.get(onset.notes)?.[options.hand!] ?? onset.midis
   // The notes written: the hand's, then those of one of its voices.
   let layerMidis = handMidis

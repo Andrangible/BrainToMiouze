@@ -472,6 +472,18 @@ Demandé par André (« continue avec la ligne de basse de la main gauche »), s
 - **Résultat.** « Sursis » : basse tenue en voix 2 aux m. 2, 3, 6, 7, 12, 15 (`ze Db3e Gb3e Gb3e~ Gb3h & Gb2h. xq`), une seule voix ailleurs (`Db2e Ab2e <Db3 F3>h.`, `C2e G2e Eb3h.`). Prise du 13 déc. : figuration des m. 13 à 22 en une voix. Reste mal écrit : les octaves et basses répétées de la partie rubato (m. 9, si♭1 dans les deux voix ; m. 3, fa3 pris pour la basse avant le mi♭2). Pas de référence : André n'a pas corrigé la main gauche de « Sursis », les poids sont réglés à l'œil.
 - Tests : `bassLine` seul (`line.test.ts`), main gauche de « Sursis » (`midi.test.ts`).
 
+### 18 déc. 2026 — Piano à une portée
+
+Demandé par André dans l'envoi `2026-12-18-161857-ordinateur` (« Il faudra supporter le piano à une seule portée »). Haiku avait écrit la prise « sur une seule portée » aux violons, puis, pour « partition de piano, une main », ajouté un piano à deux portées avec une main gauche vide.
+
+- **Modèle.** Une portée `piano` sans `part`, nommée « Piano », en clé de sol ou de fa : le modèle le permettait déjà (export d'une partie d'une portée, validation), seuls manquaient l'outil et le registre. `staffLayout` donne à une telle portée le registre de la portée du piano qui a sa clé (do5 en clé de sol, do3 en clé de fa) ; `isOneStaffOfMany` la reconnaît.
+- **Outil.** `add_staff` reçoit deux valeurs de plus dans son énumération `instrument`, `piano_one_staff` et `piano_one_staff_bass`, plutôt qu'un paramètre : les outils stricts ont déjà 23 paramètres optionnels sur 24, et `check:strict` ne peut pas tourner depuis un conteneur cloud (clé refusée). La liste des outils stricts ne change pas. **À vérifier hors du cloud : `npm run check:strict -- --margin`.**
+- **Prises.** Sur un piano à une portée, une prise s'écrit entière, avec `chords` `all` ou `split` (rien à partager), dans les voix d'une main : `wholeHand` de `renderCapture` saute `splitHands` et garde la ligne mélodique et les notes tenues. Prise du FP-7 du 10 déc. : `C5h Bb4e. Ab4s~ Ab4e G4e & <Eb3 Ab3 C4 Eb4>h.~ …`, la mélodie en voix 1 et les accords des deux mains en voix 2.
+- **Prompt.** Piano à une portée quand la commande demande une seule portée ou une main, et par défaut pour une prise d'un clavier MIDI écrite sur une seule portée sans instrument nommé ; pour faire d'une portée un piano : ajouter le piano, `double` à l'unisson, puis effacer l'ancienne portée.
+- **Import.** Un piano à une portée reste à une portée (une main gauche vide était ajoutée, avec un avertissement).
+- **Rejeu avec Gemini 3.5 Flash** (quota gratuit épuisé au 3ᵉ passage) : commande 7 (« c'est une partition de piano, une main (une seule portée) »), `add_staff piano_one_staff`, `double` à l'unisson, effacement des violons : la mélodie des 16 mesures sur une portée « Piano ». Commande 3 : `piano_one_staff`, puis la prise réécrite avec `chords: "all"` (après un `double` vers une portée inventée, refusé). Haiku reste à essayer.
+- Tests : `pianoOneStaff.test.ts` (outil, registre, vue, export), prise du FP-7 sur un piano à une portée (`midi.test.ts`), import (`musicxml.test.ts`).
+
 ### 18 déc. 2026 — Envoi à l'analyse : « Vive le vent » lu en mi mineur, transposé sans le demander
 
 Envoi `2026-12-18-161857-ordinateur` (dépôt `braintomiouze-debug`) : André joue « Vive le vent » en do majeur au FP-7, puis « transcrit, une seule portée ». Message : « La tonalité de départ était fausse. En spécifiant la tonalité, il a transposé, sans que je demande (il aurait dû au pire me poser la question). Il faudra supporter le piano à une seule portée, et pouvoir enlever le nom de l'instrument, et le renommer. »

@@ -9,6 +9,7 @@ import type { Grid } from '../capture/quantize'
 import { type CaptureTime, type Hand, type Keep, renderCapture, type Rendered, sectionText } from '../capture/render'
 import { measureLength } from '../model/duration'
 import { formatPitch, midiNumber, transposeOctaves } from '../model/pitch'
+import { isOneStaffOfMany } from '../model/instruments'
 import type { Score, Staff } from '../model/types'
 import { findCapture } from './captures'
 import { EngineError, type OpResult } from './errors'
@@ -196,7 +197,10 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   }
   const timeline = new Timeline(score, index + MAX_MEASURES)
   const anchor = timeline.start(index) + offset
-  const split = params.chords === 'split'
+  // A piano on one staff takes the whole capture, in the voices of a hand ("split" has nowhere to share).
+  const wholeHand =
+    isOneStaffOfMany(staff) && params.keep === 'both' && params.chords !== 'top' && params.chords !== 'bottom'
+  const split = params.chords === 'split' && !wholeHand
   const partStaves = staff.part ? score.staves.filter((other) => other.part?.id === staff.part!.id) : [staff]
   if (split && partStaves.length < 2) {
     throw new EngineError(
@@ -208,7 +212,9 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
         { staff: partStaves[0], hand: 'right' },
         { staff: partStaves[1], hand: 'left' },
       ]
-    : [{ staff }]
+    : wholeHand
+      ? [{ staff, hand: staff.clef === 'bass' ? 'left' : 'right' }]
+      : [{ staff }]
 
   const changedIds: string[] = []
   const warnings: string[] = []
@@ -222,8 +228,9 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       grid: params.grid,
       keep: params.keep,
       qpm: params.tempo,
-      voice: split ? 'all' : (params.chords as Voice | undefined),
+      voice: split || wholeHand ? 'all' : (params.chords as Voice | undefined),
       hand: target.hand,
+      wholeHand,
       layer,
       octave: params.keep === 'rhythm' ? 0 : octave,
       sequence: params.keep === 'rhythm' ? rhythmSequence(target.staff, params.pitches, octave) : undefined,
@@ -279,7 +286,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       warnings.push(...rangeWarnings(target.staff, placed))
       written.push(
         `on ${target.staff.id} "${target.staff.name}"${voiceText(layer.voice)}` +
-          `${target.hand ? ` (${target.hand} hand${layers.length > 1 ? (layer.voice === voice ? ', upper voice' : ', lower voice') : ''})` : ''}, ` +
+          `${handText(target.hand, wholeHand, layers.length > 1 ? (layer.voice === voice ? 'upper' : 'lower') : undefined)}, ` +
           `measures ${start.index + 1}–${lastMeasure + 1}: ${layer.rendered.count} note(s) or chord(s)${register}`,
       )
     }
@@ -310,6 +317,13 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
         ? `. A measure added after these would copy the time of the last one: before writing the next part, set its time with set_key_time at measure ${score.measures.length + 1} (this adds the measure)`
         : ''),
   }
+}
+
+/** " (right hand, upper voice)" after a staff written as a hand; a piano on one staff names only the voice. */
+function handText(hand: Hand | undefined, wholeHand: boolean, layer: 'upper' | 'lower' | undefined): string {
+  if (!hand) return ''
+  const parts = [wholeHand ? undefined : `${hand} hand`, layer && `${layer} voice`].filter(Boolean)
+  return parts.length ? ` (${parts.join(', ')})` : ''
 }
 
 /**

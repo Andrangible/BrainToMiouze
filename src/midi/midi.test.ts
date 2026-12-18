@@ -320,9 +320,14 @@ const FP7_HELD_BASS: [number, number, number, number][] = [
   [50, 6.878, 1.461, 21],
 ]
 
-function fp7(notes: [number, number, number, number][], pedal: [number, number][], qpm = 60): Score {
+function fp7(
+  notes: [number, number, number, number][],
+  pedal: [number, number][],
+  qpm = 60,
+  oneStaff?: 'treble' | 'bass',
+): Score {
   const sc = createEmptyScore()
-  addStaff(sc, { instrument: 'piano' })
+  addStaff(sc, { instrument: 'piano', oneStaff })
   addCapture(sc, {
     kind: 'notes',
     duration: 24.6,
@@ -388,6 +393,30 @@ describe("André's first takes on the FP-7", () => {
     expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5q~/)
     expect(right).toContain('+mordent')
     expect(right).toMatch(/Eb5[a-z.]*~?tr/)
+  })
+})
+
+describe('a piano on one staff', () => {
+  it('takes the whole capture on its staff, in the voices of a hand, even with chords "split"', () => {
+    for (const chords of ['all', 'split'] as const) {
+      const sc = fp7(FP7_C1, FP7_C1_PEDAL, 60, 'treble')
+      expect(sc.staves.length).toBe(1)
+      const result = insertCapture(sc, {
+        capture: 'c1',
+        staff: sc.staves[0].id,
+        measure: 1,
+        grid: 'auto',
+        keep: 'both',
+        chords,
+      })
+      expect(validateScore(sc)).toEqual([])
+      expect(result.summary).not.toContain('shared between the hands')
+      expect(result.summary).not.toContain('right hand')
+      expect(result.summary).toContain('on p1 "Piano" (upper voice)')
+      // The melody above, the chords of both hands below.
+      expect(staffLine(sc, 0)).toMatch(/^m1: C5h Bb4e\. Ab4s~ Ab4e G4e & <Eb3 Ab3 C4 Eb4>h\.~/)
+      expect(staffLine(sc, 0)).toContain('| m2: zq Ab4q Bb4q Db5q~ & <Gb3 Bb3 Db4 Gb4>w~')
+    }
   })
 })
 
