@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { runCommand } from '../src/agent/agent'
+import { expectsRecording } from '../src/audio/anticipate'
 import type { Dictation } from '../src/agent/prompt'
 import { addUsage, EMPTY_USAGE, type TokenUsage } from '../src/agent/provider'
 import { CLAUDE_MODELS, type ClaudeEffort, claudeCost } from '../src/agent/providers/claude'
@@ -112,6 +113,12 @@ const journal = values.journal ? dictation(values.journal, entry.command) : unde
 const late = journal?.later ? await journal.later : undefined
 
 console.log(`#${id} « ${command} »${entry.selection ? ` (selection: ${entry.selection})` : ''}`)
+// As the app does: a command announcing music starts the microphone, and the model is told so.
+const listening = expectsRecording(command, {
+  hasSelection: !!entry.selection,
+  justRecorded: earlier.at(-1)?.kind === 'capture',
+})
+if (listening) console.log('  the app would listen (anticipation): the model is told the microphone records')
 if (undid) console.log(`  undoes « ${undid} » first`)
 if (journal)
   console.log(`  dictated, ${journal.alternatives.length} other reading(s)${late ? `, Whisper: « ${late} »` : ''}`)
@@ -135,6 +142,7 @@ for (let run = 1; run <= Number(values.runs); run++) {
     history,
     selection: entry.selection,
     undid,
+    listening,
     ...(values.answer
       ? {
           askUser: async (question: string) => {
