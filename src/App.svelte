@@ -74,6 +74,7 @@
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
+  import { voiceIds } from './ui/voiceColors'
   import SettingsDialog from './ui/SettingsDialog.svelte'
   import {
     loadSettings,
@@ -242,6 +243,8 @@
       ),
     ),
   )
+  /** Voices 2 to 4 of the score on the screen, for « Voix en couleurs ». */
+  const shownVoiceIds = $derived(voiceIds(previewed?.score ?? score))
   const measureIds = $derived(score.staves[0]?.measures.map((measure) => measure.id) ?? [])
   const staffIds = $derived(score.staves.map((staff) => staff.id))
   const settings = $derived(settingsFor(stored))
@@ -1391,6 +1394,7 @@
           bind:selection
           highlightIds={previewed?.changedIds ?? session.lastChangedIds}
           {hiddenIds}
+          voiceIds={shownVoiceIds}
           {measureIds}
           {staffIds}
           fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}

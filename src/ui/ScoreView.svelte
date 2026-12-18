@@ -10,6 +10,7 @@
     TOUCH_MARKER_RADIUS,
     type Point,
   } from './strokes'
+  import { loadVoiceColors, saveVoiceColors, type VoiceIds } from './voiceColors'
   import { canStep, clampZoom, effectiveZoom, loadZoom, saveZoom, scaleFor, stepZoom } from './zoom'
 
   interface Props {
@@ -19,6 +20,8 @@
     highlightIds?: string[]
     /** Hidden rests: drawn pale, as MuseScore shows invisible elements. */
     hiddenIds?: string[]
+    /** Note heads and rests of voices 2 to 4, by voice: drawn in their voice's color when asked. */
+    voiceIds?: VoiceIds
     /** Id of each measure of the first staff, in order: Verovio keeps it on the measure group. */
     measureIds: string[]
     /** Staff ids from top to bottom, matching the order of the staff groups in each measure. */
@@ -40,6 +43,7 @@
     selection = $bindable(),
     highlightIds = [],
     hiddenIds = [],
+    voiceIds = {},
     measureIds,
     staffIds,
     fromStroke = (ids, previous) => ({
@@ -126,14 +130,34 @@
     }
   }
 
+  const VOICE_CLASSES = ['voice-2', 'voice-3', 'voice-4']
+
+  // Voices in colors: a display choice, kept in this browser like the zoom.
+  let voiceColors = $state(loadVoiceColors())
+
+  function toggleVoiceColors(): void {
+    voiceColors = !voiceColors
+    saveVoiceColors(voiceColors)
+  }
+
   /** What a click, a tap or a stroke can select: Verovio's notes, rests and whole-measure rests. */
   const PICKABLE = 'g.note, g.rest, g.mRest'
 
   // Selection and last-change highlights, applied after each render.
   $effect(() => {
     void pages
-    for (const cls of ['selected', 'selected-range', 'changed', 'hidden-rest']) {
+    for (const cls of ['selected', 'selected-range', 'changed', 'hidden-rest', ...VOICE_CLASSES]) {
       container.querySelectorAll(`.${cls}`).forEach((element) => element.classList.remove(cls))
+    }
+    // Voice classes always, so that the toggle only changes a class of the score.
+    for (const [voice, ids] of Object.entries(voiceIds)) {
+      for (const id of ids) {
+        const element = byId(id)
+        if (!element) continue
+        element.classList.add(`voice-${voice}`)
+        // Stems and dots of a chord, beams and tuplet brackets: a group of the same voice holds them.
+        for (const group of ['g.chord', 'g.beam', 'g.tuplet']) element.closest(group)?.classList.add(`voice-${voice}`)
+      }
     }
     for (const id of highlightIds) byId(id)?.classList.add('changed')
     for (const id of hiddenIds) byId(id)?.classList.add('hidden-rest')
@@ -648,6 +672,22 @@
         <path d="M3 20h18v2H3z" />
       </svg>
     </button>
+    <button
+      type="button"
+      class="marker voices"
+      class:active={voiceColors}
+      aria-pressed={voiceColors}
+      aria-label="Voix en couleurs"
+      title="Voix en couleurs : voix 1 en noir, voix 2 en vert, voix 3 en violet, voix 4 en brun"
+      onclick={toggleVoiceColors}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <ellipse cx="7" cy="8" rx="3.4" ry="2.5" transform="rotate(-20 7 8)" fill="#1e9b4f" />
+        <path d="M9.9 7.2h1.3V1.5H9.9z" fill="#1e9b4f" />
+        <ellipse cx="16" cy="16" rx="3.4" ry="2.5" transform="rotate(-20 16 16)" fill="#8e3fb5" />
+        <path d="M12.8 16.2h1.3v5.8h-1.3z" fill="#8e3fb5" />
+      </svg>
+    </button>
     <div class="zoom" role="group" aria-label="Zoom de la partition">
       <button
         type="button"
@@ -687,6 +727,7 @@
     class:wide
     class:zooming={!!preview}
     class:drawing={markerMode || penNear}
+    class:voice-colors={voiceColors}
     data-testid="score"
     data-scale={renderedScale}
     bind:this={container}
@@ -762,6 +803,13 @@
     background: var(--selected);
     border-color: var(--selected);
     color: #fff;
+  }
+
+  /* The voices' icon keeps its colors: only the border and a light background say it is on. */
+  .marker.voices.active {
+    background: #e6f4ea;
+    border-color: #1e9b4f;
+    border-width: 2px;
   }
 
   .zoom {
@@ -870,6 +918,25 @@
   /* Hidden rests: pale, like MuseScore's invisible elements (the exported file leaves them out). */
   .score-view :global(g.hidden-rest) {
     opacity: 0.3;
+  }
+
+  /*
+   * Voices in colors (voice 1 stays black). :where() keeps them as specific as the last change and the
+   * selection, written after them, which win.
+   */
+  .score-view.voice-colors :global(g:where(.voice-2)) {
+    fill: #1e9b4f;
+    color: #1e9b4f;
+  }
+
+  .score-view.voice-colors :global(g:where(.voice-3)) {
+    fill: #8e3fb5;
+    color: #8e3fb5;
+  }
+
+  .score-view.voice-colors :global(g:where(.voice-4)) {
+    fill: #a0661b;
+    color: #a0661b;
   }
 
   .score-view :global(g.changed) {

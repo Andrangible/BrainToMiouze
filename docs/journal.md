@@ -472,6 +472,15 @@ Demandé par André (« continue avec la ligne de basse de la main gauche »), s
 - **Résultat.** « Sursis » : basse tenue en voix 2 aux m. 2, 3, 6, 7, 12, 15 (`ze Db3e Gb3e Gb3e~ Gb3h & Gb2h. xq`), une seule voix ailleurs (`Db2e Ab2e <Db3 F3>h.`, `C2e G2e Eb3h.`). Prise du 13 déc. : figuration des m. 13 à 22 en une voix. Reste mal écrit : les octaves et basses répétées de la partie rubato (m. 9, si♭1 dans les deux voix ; m. 3, fa3 pris pour la basse avant le mi♭2). Pas de référence : André n'a pas corrigé la main gauche de « Sursis », les poids sont réglés à l'œil.
 - Tests : `bassLine` seul (`line.test.ts`), main gauche de « Sursis » (`midi.test.ts`).
 
+### 18 déc. 2026 — Voix en couleurs
+
+Demandé par André : un bouton bascule qui affiche les voix en couleurs, pour voir d'un coup d'œil ce que la séparation des voix d'une prise a écrit.
+
+- Bouton « Voix en couleurs » (deux notes, verte et violette) entre le marqueur et le zoom ; choix gardé dans le navigateur (`btm.voiceColors`, `src/ui/voiceColors.ts`), comme le zoom. Affichage seulement : rien dans le `Score`, le `.btm` ni l'export.
+- Voix 1 en noir, voix 2 en vert, 3 en violet, 4 en brun. Pas les couleurs de MuseScore (bleu, vert, orange, violet) : le bleu est celui de la dernière commande et l'orange celui de la sélection, qui restent prioritaires (règles en `:where()`, de même spécificité, écrites avant).
+- `App` donne à `ScoreView` les ids des têtes et silences des voix 2 à 4 de la partition affichée (`voiceIds`, aperçu des accords compris) ; `ScoreView` pose toujours les classes `voice-N` après chaque rendu (sur la note, et sur son accord, sa ligature et son n-olet, qui portent hampes, points et crochets), et le bouton ne change qu'une classe de la partition, sans nouveau rendu.
+- Tests : `voiceColors.test.ts`, `e2e/voice-colors.spec.ts` (couleur calculée, sélection prioritaire, choix gardé après rechargement). Reste : les liaisons de prolongation et d'expression restent noires (Verovio ne les relie pas à leurs notes dans le SVG).
+
 ### 18 déc. 2026 — Changer, renommer une portée, cacher son nom (`set_staff`)
 
 Suite de l'envoi `2026-12-18-161857-ordinateur` (« pouvoir enlever le nom de l'instrument, et le renommer ») et de la commande 7 (« c'est une partition de piano »), qui se faisait en trois appels (ajouter, `double`, effacer) et perdait les ids, nuances et accords de la portée.
