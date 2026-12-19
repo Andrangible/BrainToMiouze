@@ -260,7 +260,11 @@
         .join(' · '),
       recording: recording
         ? [
-            recording.source === 'midi' ? 'Clavier MIDI' : 'Micro',
+            recording.source === 'midi'
+              ? 'Clavier MIDI'
+              : recording.transcription === 'onsets-frames'
+                ? 'Micro (piano)'
+                : 'Micro',
             recording.countIn ? `décompte à ${recording.tempo}` : 'sans décompte',
             recording.relay && speechInput ? 'relais' : '',
           ]
@@ -545,8 +549,22 @@
                   Le micro (voix, piano, rythme tapé). Ce navigateur n’a pas d’accès aux claviers MIDI.
                 </p>
               {/if}
+              {#if draft.recording.source !== 'midi'}
+                <label class="field">
+                  Notes entendues au micro par
+                  <select bind:value={draft.recording.transcription} data-testid="recording-transcription">
+                    <option value="basic-pitch">Basic Pitch (voix, tout instrument)</option>
+                    <option value="onsets-frames">Onsets &amp; Frames (piano seulement, plus juste)</option>
+                  </select>
+                </label>
+              {/if}
               <details class="more">
                 <summary>En savoir plus</summary>
+                <p>
+                  Onsets &amp; Frames, un modèle fait pour le piano, se trompe beaucoup moins sur le piano (pédale,
+                  notes répétées, harmoniques) mais n’entend pas la voix ni les autres instruments ; il se télécharge
+                  (31 Mo) à la première prise, puis reste dans le navigateur.
+                </p>
                 <p>
                   Sans décompte, le tempo est estimé. Un fichier MIDI (.mid) s’ouvre aussi par « Ouvrir un fichier… » :
                   ses notes deviennent une prise à placer.

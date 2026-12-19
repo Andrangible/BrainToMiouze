@@ -2,6 +2,7 @@
  * Settings kept in this browser only: one entry per provider (so keys are not mixed up), and voice.
  */
 import { DEFAULT_SETTINGS, type ProviderKind, type ProviderSettings } from '../agent/providers/index'
+import type { TranscriptionModel } from '../audio/capture'
 import type { CloudDestination } from '../cloud/destinations'
 
 const STORAGE_KEY = 'braintomiouze.settings'
@@ -94,6 +95,11 @@ export interface RecordingSettings {
   relay: boolean
   /** Seconds of silence after the music that end it, in a relay (shorter: the command goes on). */
   relaySilence: number
+  /**
+   * The network that hears the notes of a microphone take: Basic Pitch (voice, any instrument) or
+   * Onsets & Frames (piano only, far fewer wrong notes; 31 MB downloaded the first time).
+   */
+  transcription: TranscriptionModel
 }
 
 export const DEFAULT_RECORDING: RecordingSettings = {
@@ -105,6 +111,7 @@ export const DEFAULT_RECORDING: RecordingSettings = {
   anticipate: true,
   relay: true,
   relaySilence: 1.2,
+  transcription: 'basic-pitch',
 }
 
 /** Tempos offered for the count-in (quarter notes per minute). */

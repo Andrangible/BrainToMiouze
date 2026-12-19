@@ -1,9 +1,15 @@
 """Builds an ONNX graph of Magenta's Onsets & Frames (onsets_frames_uni, the TF.js checkpoint).
 
-Input `mel`: [1, frames, 229] (log mel spectrogram as magenta computes it, 16 kHz, hop 512).
-Outputs: `onsets`, `frames` (probabilities), `velocities` (0..1, magenta maps them to 10..90), each [frames, 88].
-Same network as magenta's model.js, run on the whole sequence (no chunks: the LSTM state and the
-convolution context are the same). Checked against @magenta/music 1.23.1 on the 13 Dec. take: same notes.
+Inputs:
+- `mel`: [1, frames, 229], log mel spectrogram as magenta computes it (16 kHz, hop 512);
+- `range`: int64 [2], the frames [begin, end) of `mel` whose outputs are wanted: the frames around them only
+  give the convolutions their context (3 frames each side are enough);
+- `onsets_h`, `onsets_c`, `frame_h`, `frame_c`: [1, 1, 384], the states of the two LSTMs (zeros at the start).
+Outputs: `onsets_out`, `frames_out` (probabilities), `velocities` (0..1, magenta maps them to 10..90), each
+[end - begin, 88], and the LSTM states after the last frame (`*_h_out`, `*_c_out`), for the next chunk.
+Same network as magenta's model.js. Run in chunks with the states carried over, it gives the same outputs as
+on the whole sequence, with a bounded memory (about 260 MB for 90 s at once). Checked against
+@magenta/music 1.23.1 on the 13 Dec. take: same notes.
 
   pip install onnx numpy
   # checkpoint: weights_manifest.json and its 15 shards, from
@@ -61,6 +67,7 @@ def cnn(scope, final=None, act=None):
     x = node('MaxPool', [x], f'{scope}_p2', kernel_shape=[1, 2], strides=[1, 2])   # [1, 96, T, 57]
     x = node('Transpose', [x], f'{scope}_t', perm=[0, 2, 3, 1])                     # [1, T, 57, 96]
     x = node('Reshape', [x, const(f'{scope}_shape', np.array([1, -1, 57 * 96], np.int64))], f'{scope}_flat')
+    x = node('Slice', [x, 'begin', 'end', 'ax1'], f'{scope}_range')                  # the wanted frames
     x = dense(x, f'{scope}_fc', f'{scope}/fc_end', 'Relu')
     return dense(x, f'{scope}_out', f'{scope}/{final}', act) if final else x
 
@@ -77,12 +84,16 @@ def lstm(x, scope, dense_name):
     r_ = kk[n_in:].T[None].astype(np.float32)
     B = np.concatenate([bb, np.zeros(4 * H)])[None].astype(np.float32)
     xs = node('Transpose', [x], f'{scope}_seq', perm=[1, 0, 2])                       # [T, 1, in]
-    y = node('LSTM', [xs, const(f'{scope}_W', w_), const(f'{scope}_R', r_), const(f'{scope}_B', B)],
-             f'{scope}_y', hidden_size=H)                                               # [T, 1, 1, H]
-    y = node('Squeeze', [y, const(f'{scope}_ax', np.array([1, 2], np.int64))], f'{scope}_h')   # [T, H]
+    nodes.append(h.make_node('LSTM', [xs, const(f'{scope}_W', w_), const(f'{scope}_R', r_), const(f'{scope}_B', B),
+                                      '', f'{scope}_h', f'{scope}_c'],
+                             [f'{scope}_y', f'{scope}_h_out', f'{scope}_c_out'], hidden_size=H))   # [T, 1, 1, H]
+    y = f'{scope}_y'
+    y = node('Squeeze', [y, const(f'{scope}_ax', np.array([1, 2], np.int64))], f'{scope}_hs')  # [T, H]
     return dense(y, f'{scope}_probs', f'{scope}/{dense_name}', 'Sigmoid')
 
 nodes.append(h.make_node('Unsqueeze', ['mel', const('ax1', np.array([1], np.int64))], ['mel4']))
+node('Slice', ['range', const('i0', np.array([0], np.int64)), const('i1', np.array([1], np.int64))], 'begin')
+node('Slice', ['range', 'i1', const('i2', np.array([2], np.int64))], 'end')
 onsets = lstm(cnn('onsets'), 'onsets', 'onset_probs')
 activation = node('Squeeze', [cnn('frame', 'activation_probs', 'Sigmoid'), const('ax0', np.array([0], np.int64))], 'activation')
 frame_in = node('Concat', [onsets, activation], 'frame_in', axis=-1)
@@ -92,8 +103,12 @@ vel = node('Squeeze', [cnn('velocity', 'onset_velocities', None), 'ax0'], 'vel_r
 vel = node('Clip', [vel, const('zero', np.array(0, np.float32)), const('one', np.array(1, np.float32))], 'velocities')
 nodes.append(h.make_node('Identity', [onsets], ['onsets_out']))
 nodes.append(h.make_node('Identity', [frames], ['frames_out']))
-graph = h.make_graph(nodes, 'onsets_frames_uni', [h.make_tensor_value_info('mel', T.FLOAT, [1, 'T', 229])],
-    [h.make_tensor_value_info(n, T.FLOAT, ['T', 88]) for n in ['onsets_out', 'frames_out', 'velocities']], inits)
+STATES = ['onsets_h', 'onsets_c', 'frame_h', 'frame_c']
+graph = h.make_graph(nodes, 'onsets_frames_uni',
+    [h.make_tensor_value_info('mel', T.FLOAT, [1, 'T', 229]), h.make_tensor_value_info('range', T.INT64, [2])]
+    + [h.make_tensor_value_info(n, T.FLOAT, [1, 1, 384]) for n in STATES],
+    [h.make_tensor_value_info(n, T.FLOAT, ['N', 88]) for n in ['onsets_out', 'frames_out', 'velocities']]
+    + [h.make_tensor_value_info(n + '_out', T.FLOAT, [1, 1, 384]) for n in STATES], inits)
 model = h.make_model(graph, opset_imports=[h.make_opsetid('', 17)])
 model.ir_version = 8
 onnx.checker.check_model(model)

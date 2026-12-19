@@ -10,6 +10,7 @@
  *                                about two minutes for 90 s of sound, the cleaning a second)
  *     [--offset <seconds>]      (seconds the audio started before the MIDI; found if not given)
  *     [--list]                  (every error with its time in the MIDI take)
+ *     [--model oaf]             (Onsets & Frames, the piano model, instead of Basic Pitch: a few seconds)
  *
  * The audio can also be a fixture written by `analyze-take.ts --fixture` (src/audio/takeFixture.ts):
  * then only the cleaning runs. A capture.json is a fixture of src/midi/fixtures ([midi, start, duration…]).
@@ -21,6 +22,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { analyzeRecording } from '../src/audio/analyze'
 import { nodeModel } from '../src/audio/nodeModel'
+import { nodeOafSession, nodeTensor } from '../src/audio/oaf/node'
+import { transcribePiano } from '../src/audio/oaf/run'
 import { cleanNotesReport } from '../src/audio/postprocess'
 import { ANALYSIS_RATE } from '../src/audio/resample'
 import {
@@ -43,12 +46,13 @@ const { values, positionals } = parseArgs({
     outputs: { type: 'string', default: '' },
     offset: { type: 'string', default: '' },
     list: { type: 'boolean', default: false },
+    model: { type: 'string', default: 'basic-pitch' },
   },
 })
 const file = positionals[0]
 if (!file || !values.ref) {
   console.error(
-    'Usage: compare-take.ts <take.wav|mp3|fixture.json> --ref <take.mid|project.btm|capture.json> [--capture c1] [--outputs file.json] [--offset s] [--list]',
+    'Usage: compare-take.ts <take.wav|mp3|fixture.json> --ref <take.mid|project.btm|capture.json> [--capture c1] [--outputs file.json] [--offset s] [--list] [--model oaf]',
   )
   process.exit(2)
 }
@@ -99,6 +103,15 @@ async function transcribe(path: string): Promise<{ raw: PitchNote[]; notes: Time
     })
     return { raw, notes: notes as TimedNote[] }
   }
+  if (values.model === 'oaf') {
+    const capture = await analyzeRecording(decodeWav(readAudio(path)), {
+      kind: 'notes',
+      transcriber: () => Promise.reject(new Error('Basic Pitch is not used with --model oaf')),
+      piano: async (audio) => transcribePiano(await nodeOafSession(), nodeTensor, audio),
+    })
+    // Onsets & Frames' notes are used as they come: the raw notes are the capture's.
+    return { raw: capture.notes as TimedNote[] as PitchNote[], notes: capture.notes as TimedNote[] }
+  }
   const cache = values.outputs
   let raw: PitchNote[] = []
   const capture = await analyzeRecording(decodeWav(readAudio(path)), {
@@ -146,5 +159,8 @@ const { raw, notes } = await transcribe(file)
 const given = values.offset ? Number(values.offset) : undefined
 const cleaned = compareTake(ref, notes, given)
 console.log(`Reference: ${ref.length} notes; the audio starts ${cleaned.offset.toFixed(2)} s before the MIDI`)
-report("Basic Pitch's notes", raw.length, compareTake(ref, raw, cleaned.offset))
-report('Capture (cleaned)', notes.length, cleaned)
+if (values.model === 'oaf') report('Onsets & Frames', notes.length, cleaned)
+else {
+  report("Basic Pitch's notes", raw.length, compareTake(ref, raw, cleaned.offset))
+  report('Capture (cleaned)', notes.length, cleaned)
+}

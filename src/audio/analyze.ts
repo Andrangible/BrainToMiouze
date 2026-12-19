@@ -1,11 +1,13 @@
 /**
  * From a recording to a capture: resampled to 22 050 Hz, onsets by spectral flux, pitches by Basic
- * Pitch. A tapped rhythm (few pitched notes for many onsets) becomes a rhythm capture. Deterministic:
- * the same audio always gives the same capture; the model never hears it.
+ * Pitch, or by Onsets & Frames for the piano (16 kHz, notes used as they come: no cleaning). A tapped
+ * rhythm (few pitched notes for many onsets) becomes a rhythm capture. Deterministic: the same audio
+ * always gives the same capture; the model never hears it.
  */
 import type { CaptureData } from '../engine/model/types'
 import { detectOnsets, loudOnsets } from './onsets'
 import { cleanNotesReport } from './postprocess'
+import { OAF_RATE } from './oaf/mel'
 import { ANALYSIS_RATE, resample } from './resample'
 import type { PitchNote } from './transcribe'
 
@@ -39,11 +41,19 @@ export interface Recording {
 /** Pitch transcription of 22 050 Hz mono audio (Basic Pitch, or a stand-in in tests). */
 export type Transcriber = (audio: Float32Array) => Promise<PitchNote[]>
 
+/**
+ * Piano transcription of 16 kHz mono audio (Onsets & Frames, src/audio/oaf/): notes with the model's
+ * onset probability and an estimated key velocity (10 to 90).
+ */
+export type PianoTranscriber = (audio: Float32Array) => Promise<(PitchNote & { velocity: number })[]>
+
 export type CaptureKind = 'notes' | 'rhythm' | 'auto'
 
 export interface AnalyzeOptions {
   kind: CaptureKind
   transcriber: Transcriber
+  /** Given: the notes come from it instead of `transcriber` (the piano). */
+  piano?: PianoTranscriber
   monophonic?: boolean | 'auto'
 }
 
@@ -107,6 +117,19 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
     })),
   })
   if (options.kind === 'rhythm') return rhythm()
+  if (options.piano) {
+    // The network was trained on raw recordings: no high-pass, no gain.
+    const heard = await options.piano(resample(recording.samples, recording.sampleRate, OAF_RATE))
+    const notes = heard.map((note) => ({
+      midi: note.midi,
+      start: note.start,
+      duration: note.duration,
+      confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
+      velocity: Math.max(1, Math.min(127, note.velocity)),
+    }))
+    if (options.kind === 'auto' && taps.length >= 2 && notes.length < 0.5 * taps.length) return rhythm()
+    return { kind: 'notes', ...base, notes }
+  }
   const level = (start: number, end: number) => {
     const from = Math.max(0, Math.floor(start * ANALYSIS_RATE))
     const to = Math.min(audio.length, Math.ceil(end * ANALYSIS_RATE))

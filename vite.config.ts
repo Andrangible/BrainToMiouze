@@ -44,7 +44,8 @@ type Bundle = Rollup.OutputBundle
 
 /** Loaded only when a setting asks for it: kept out of the offline files. */
 // By chunk name: shared with the test page, the chunk has no single module behind it (facadeModuleId).
-const ON_DEMAND = new Set(['browserWhisper', 'whisperClient'])
+// Onsets & Frames (oafClient): its worker, ONNX Runtime and the model are cached on first use instead.
+const ON_DEMAND = new Set(['browserWhisper', 'whisperClient', 'oafClient'])
 const isOnDemand = (item: Bundle[string]) => item.type === 'chunk' && ON_DEMAND.has(item.name)
 
 /** An asset that only chunks of the Whisper test page or of on-demand modules use. */
@@ -82,6 +83,9 @@ export default defineConfig({
   plugins: [svelte(), precacheList()],
   // Whisper en renfort's worker imports modules (transformers.js, ONNX Runtime): an ES module worker.
   worker: { format: 'es' },
+  // Found in the piano model's worker only when it starts: optimized up front, or the dev server would
+  // reload the page in the middle of the first transcription.
+  optimizeDeps: { include: ['onnxruntime-web/webgpu'] },
   define: {
     // Which version of the app produced the data (debug export), shown in the settings.
     __APP_BUILD__: JSON.stringify({

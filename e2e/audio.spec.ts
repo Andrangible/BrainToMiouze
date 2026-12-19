@@ -233,3 +233,23 @@ test('the count-in button: toggled by a click, its tempo changed by a right clic
   await expect(countIn).toBeDisabled()
   await expect(items(page).last()).toContainText(/c1 : \d+ notes en [\d,]+ s, décompte à 120/, { timeout: 60_000 })
 })
+
+test('the piano model (Onsets & Frames) transcribes a piano take in its worker', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/?provider=scripted')
+  await openTestScore(page)
+  await page.getByTestId('agent-button').click()
+  await page.getByTestId('recording-transcription').selectOption('onsets-frames')
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  // The first 16 s of André's FP-7 take of 13 Dec. 2026, recorded by his phone: 64 notes played.
+  await page.getByTestId('open-file').setInputFiles({
+    name: 'piano.wav',
+    mimeType: 'audio/wav',
+    buffer: readFileSync('src/audio/fixtures/fp7-two-parts-16k-16s.wav'),
+  })
+  const entry = items(page).last()
+  await expect(entry).toContainText(/c1 : fichier audio « piano\.wav », \d+ notes/, { timeout: 60_000 })
+  const count = Number((await entry.textContent())?.match(/(\d+) notes/)?.[1])
+  expect(count).toBeGreaterThan(50)
+  expect(count).toBeLessThan(75)
+})

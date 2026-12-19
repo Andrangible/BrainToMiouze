@@ -8,7 +8,7 @@
   import type { Dictation } from './agent/prompt'
   import type { CaptureKind, Recording } from './audio/analyze'
   import { endsWithTrigger, expectsRecording, PLAYED_MARK, relayOverrun } from './audio/anticipate'
-  import { preloadTranscription, transcribeRecording } from './audio/capture'
+  import { preloadTranscription, transcribeRecording, transcriptionInfo } from './audio/capture'
   import { decodeAudioFile, MAX_FILE_SECONDS } from './audio/file'
   import { type RecordingHandle, webAudioInput } from './audio/input'
   import { MANUAL_MONITOR } from './audio/monitor'
@@ -702,7 +702,7 @@
         return showNotice(`« ${name} » : le navigateur ne sait pas lire ce son.`, true)
       }
       const started = Date.now()
-      const data = await transcribeRecording(decoded.recording, 'auto')
+      const data = await transcribeRecording(decoded.recording, 'auto', recordingPrefs.transcription)
       const { samples, sampleRate } = decoded.recording
       void logEvent(
         'recording',
@@ -895,7 +895,7 @@
     if (useMidi && midiInput) return startMidiTake(midiInput, forAgent, endSilence)
     if (!audioInput) return undefined
     speechOutput?.cancel()
-    preloadTranscription()
+    preloadTranscription(recordingPrefs.transcription)
     const prefs = recordingPrefs
     recording = { phase: 'starting', seconds: 0, onsets: 0, level: 0, forAgent }
     const handle: TakeHandle = audioInput.start({
@@ -1053,7 +1053,8 @@
     if (recording) recording.phase = 'analyzing'
     try {
       const started = Date.now()
-      const data = await transcribeRecording(result, kind)
+      const data = await transcribeRecording(result, kind, recordingPrefs.transcription)
+      const piano = await transcriptionInfo(recordingPrefs.transcription)
       void logEvent(
         'recording',
         {
@@ -1063,6 +1064,8 @@
           ...(result.latency ? { latency: result.latency } : {}),
           ...(result.end ? { end: result.end } : {}),
           ...(result.clock ? { clock: { filled: result.clock.filled, short: result.clock.short } } : {}),
+          transcription: recordingPrefs.transcription,
+          ...(piano ? { piano } : {}),
           analysisMs: Date.now() - started,
           capture: data,
         },

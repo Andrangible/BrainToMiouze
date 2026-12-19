@@ -242,7 +242,7 @@ export interface CaptureNote {
   confidence: number
   /** Second most likely MIDI pitch, when the transcription hesitated. */
   alt?: number
-  /** Key velocity, 1 to 127: notes played on a MIDI keyboard or read from a .mid file. */
+  /** Key velocity, 1 to 127: played on a MIDI keyboard, read from a .mid file, or estimated by Onsets & Frames (10 to 90). */
   velocity?: number
 }
 

@@ -1,10 +1,17 @@
 // Service worker: the app works offline once opened (except the agent when its provider is remote).
 // - Pages: network first, the cached page when offline.
 // - Build files (precache.json, written by vite.config.ts) and sound samples: cache first.
+// - Models (models/, the piano's Onsets & Frames): cache first, kept apart from the build files.
 // API calls (Claude, Gemini, Ollama…) are never cached.
 const APP = 'btm-app'
 const SOUNDS = 'btm-sounds'
 const SOUND_HOSTS = ['gleitz.github.io']
+/**
+ * Transcription models served with the app (models/, tens of MB) and ONNX Runtime's WebAssembly (27 MB,
+ * named after its content): kept after their first use, not precached, and not dropped by an update.
+ */
+const MODELS = 'btm-models'
+const isModelFile = (url) => url.pathname.includes('/models/') || /\/ort-wasm[^/]*\.(wasm|mjs)$/.test(url.pathname)
 /** A file shared to the app, waiting for the page (see receiveSharedFile). Never part of the app cache. */
 const SHARED = 'btm-shared'
 const SHARED_KEY = './shared-file'
@@ -132,7 +139,7 @@ self.addEventListener('fetch', (event) => {
           return fetch(request)
         // A worker created by an isolated page must be isolated too, or Chrome refuses to run it
         // (Whisper en renfort's worker, and ONNX Runtime's threads).
-        const response = await cacheFirst(APP, request)
+        const response = await cacheFirst(isModelFile(url) ? MODELS : APP, request)
         return request.destination === 'worker' ? isolated(response) : response
       })(),
     )
