@@ -462,6 +462,14 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 19 déc. 2026 — Prise double vérifiée après la correction : plus de son perdu
+
+André a refait une prise double de 90 s sur la Surface avec la version corrigée (build `fbc8ab9`, application installée, `sessions/2026-12-19-003433-ordinateur` dans `braintomiouze-debug` : « transcrit ce qui suit », ré♭ majeur, 382 notes au MIDI).
+
+- **Plus de perte** : le journal donne `filled: 0` et `short: -0,001` (aucune trame manquante, son aussi long que le temps écoulé). Décalage mesuré toutes les 10 s : 2,634 s au début, 2,67 s à 80 s, soit 36 ms sur 80 s (0,05 %, l'écart normal entre l'horloge de la carte son et celle du MIDI), contre 4 % de perte après 30 s dans les prises du 18 déc. Hauteur juste sur toute la prise (-4 à -1 cents).
+- `mic.offset` noté : 2,555 s ; mesuré par la comparaison : 2,64 s. L'écart fixe de 85 ms est sans doute la latence d'entrée du micro, que le journal ne compte pas ; sans effet sur la comparaison, qui cherche son décalage.
+- **Toute la prise est maintenant mesurable** (rappel / précision, en %) : Onsets & Frames brut 93,2 / 99,7 (F 96,3) ; Basic Pitch nettoyé 85,3 / 80,5 (F 82,8) ; Basic Pitch brut 91,9 / 58,0 (F 71,1). O&F ne manque que 19 notes peu entendues, 5 octaves et 2 basses, avec une seule note en trop ; Basic Pitch nettoyé garde 35 harmoniques et 30 octaves en dessous. Quatrième prise double, même classement, l'écart le plus net (14 points).
+
 ### 18 déc. 2026 — Onsets & Frames et Basic Pitch sur deux nouvelles prises doubles
 
 André a envoyé deux prises doubles (MIDI du FP-7 et micro de l'ordinateur en même temps) : `sessions/2026-12-18-204900-ordinateur` (si mineur, 406 notes, 106 s) et `sessions/2026-12-18-213209-ordinateur` (la♭ majeur, 212 notes, 65 s) dans `braintomiouze-debug`.
