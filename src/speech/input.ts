@@ -88,6 +88,28 @@ export function otherReadings(results: readonly RecognitionResult[], best: strin
 }
 
 /**
+ * The results of a recognition without the ones that the next result repeats: in continuous mode,
+ * Chrome under Android adds each growing reading of a phrase as a new result (« mesure »,
+ * « mesure 14 », « mesure 14 ça »…) instead of replacing it, and joined they repeated every word
+ * (19 déc., Pixel 9 Pro). On a computer, the results of a phrase follow one another without
+ * repeating, and they are kept unless the next one starts with most of the same words.
+ */
+export function withoutRepeats(results: readonly RecognitionResult[]): RecognitionResult[] {
+  const text = (result: RecognitionResult) => clean(result[0]?.transcript ?? '').toLowerCase()
+  return results.filter((result, i) => {
+    const next = results[i + 1]
+    if (!next) return true
+    const mine = text(result).split(' ')
+    const theirs = text(next).split(' ')
+    if (mine[0] === '') return false
+    // The next reading starts with most of this one (it may have corrected a word: « voie », « voix »).
+    let common = 0
+    while (common < mine.length && mine[common] === theirs[common]) common++
+    return common < Math.max(1, Math.ceil(mine.length * 0.6))
+  })
+}
+
+/**
  * The browser's speech recognition (Chrome, Edge, Safari), or undefined where there is none
  * (Firefox): the phone keyboard's dictation is then the fallback. `scope` is for tests.
  */
@@ -128,7 +150,7 @@ export function webSpeechInput(lang = 'fr-FR', scope: object = globalThis): Spee
         recognition.maxAlternatives = MAX_ALTERNATIVES
         let session = ''
         recognition.onresult = (event) => {
-          const results = Array.from({ length: event.results.length }, (_, i) => event.results[i])
+          const results = withoutRepeats(Array.from({ length: event.results.length }, (_, i) => event.results[i]))
           session = clean(results.map((result) => result[0]?.transcript ?? '').join(' '))
           heard = clean(`${before} ${session}`)
           others = otherReadings(results, session).map((reading) => clean(`${before} ${reading}`))

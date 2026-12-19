@@ -109,6 +109,34 @@ describe('speech input', () => {
     ])
   })
 
+  it('drops the growing readings that Chrome under Android adds as new results in continuous mode', () => {
+    const { scope, instances } = fakeRecognition()
+    const input = webSpeechInput('fr-FR', scope)!
+    const { log, handlers } = recorder()
+    input.start(handlers, { continuous: true })
+    instances[0].hear([
+      ['mesure', true],
+      ['mesure 14', true],
+      ['mesure 14 ça va tout dans la même voie', true],
+      ['mesure 14 ça va tout dans la même voix à la main droite', false],
+    ])
+    input.stop()
+    expect(log).toEqual([
+      'interim:mesure 14 ça va tout dans la même voix à la main droite',
+      'final:mesure 14 ça va tout dans la même voix à la main droite',
+      'end',
+    ])
+    // On a computer, the results of a phrase follow one another and are all kept.
+    const other = recorder()
+    input.start(other.handlers, { continuous: true })
+    instances[1].hear([
+      ['mesure 3 en croches', true],
+      ['mesure 4 en noires', false],
+    ])
+    input.stop()
+    expect(other.log[0]).toBe('interim:mesure 3 en croches mesure 4 en noires')
+  })
+
   it('keeps what was heard when listening is stopped before the end of the phrase', () => {
     const { scope, instances } = fakeRecognition()
     const input = webSpeechInput('fr-FR', scope)!
