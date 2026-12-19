@@ -462,6 +462,14 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 19 déc. 2026 — OneDrive déconnecté à chaque nouvelle version
+
+André : « La sauvegarde OneDrive semble se déconnecter à chaque update ». Le journal du 18 déc. montre `Connectez-vous à OneDrive.` (aucun compte dans la page, pas un jeton expiré). Cause : MSAL 5 chiffre son cache dans `localStorage` avec une clé gardée dans un cookie de session (`msal.cache.encryption`, sans date d'expiration) ; fermer l'application, ce qu'André fait pour prendre une nouvelle version, efface le cookie, et le cache devient illisible (sauf si la personne a coché « Rester connecté » chez Microsoft).
+
+- La clé est copiée dans `localStorage` après le démarrage de MSAL et remise en cookie avant (`keepCacheKey`, `restoreCacheKey`) : le cache est alors aussi lisible que celui, non chiffré, des anciennes versions de MSAL ; acceptable pour un jeton limité au dossier de l'application.
+- Le jeton de renouvellement d'une page sans serveur dure 24 h, et le renouvellement par une fenêtre cachée est bloqué par l'isolation de la page : au démarrage, si le compte est perdu ou si le jeton ne se renouvelle plus, l'application passe une fois par la page de Microsoft sans question (`prompt: 'none'`, compte connu en `loginHint`), au plus toutes les 6 h, seulement en ligne et sans paramètres d'adresse (partage, tests). Refusé par Microsoft : message « reconnectez-vous » ; un compte perdu le dit aussi désormais (avant, rien).
+- Pas essayé avec le vrai compte (Graph et la page de Microsoft ne sont pas joignables depuis le conteneur) : à vérifier en fermant puis rouvrant l'application, et le lendemain.
+
 ### 19 déc. 2026 — Première prise Onsets & Frames au téléphone ; dictée continue répétée sous Android
 
 Séance `sessions/2026-12-19-164450-telephone` (Pixel 9 Pro, application installée, build `1d97e14`, note « Prise O & F »).
@@ -469,7 +477,8 @@ Séance `sessions/2026-12-19-164450-telephone` (Pixel 9 Pro, application install
 - **Onsets & Frames au téléphone.** Prise de 42,2 s à 48 kHz, finie au bouton, aucun son perdu (`filled: 0`). Premier chargement 15,0 s (téléchargement des 31 Mo compris), 4 fils (page isolée), modèle 2,8 s dans le worker, analyse entière 6,0 s : environ 7 fois plus vite que le temps réel, sans problème de mémoire. 178 notes, écrites par Haiku sur un piano à deux portées (do mineur, 4/4, ♩ ≈ 114, 20 mesures). Pas de MIDI pour cette prise : la justesse des notes reste à juger à l'oreille.
 - **Retouche dictée, m. 14 de la main droite** (« tout dans la même voix, la blanche pointée devient une croche ») : Haiku a demandé, André a précisé (« on garde toutes les notes… »), résultat juste : `D5e Eb5e F5e D5e C5q. F4e` en une voix.
 - **Dictée continue sous Android : mots répétés.** En mode manuel, Chrome sous Android ajoute chaque lecture grandissante d'une phrase comme un nouveau résultat (« mesure », « mesure 14 », « mesure 14 ça »…) au lieu de la remplacer ; joints, ils donnaient « mesure mesure 14 mesure 14 mesure 14 … ». Haiku l'a compris quand même, mais c'est fragile. Correction : `withoutRepeats` (`src/speech/input.ts`) retire un résultat quand le suivant commence par la plupart de ses mots (60 %, pour tenir compte d'un mot corrigé : « voie » → « voix ») ; sur ordinateur, les résultats d'une phrase se suivent sans se répéter et restent. Test dans `speech.test.ts`.
-- Trois erreurs de sauvegarde OneDrive (« Connectez-vous à OneDrive », jeton à renouveler) : sans rapport avec la prise.
+- Trois erreurs de sauvegarde OneDrive (« Connectez-vous à OneDrive ») : sans rapport avec la prise ; c'est la déconnexion à chaque nouvelle version, corrigée dans l'entrée ci-dessus.
+
 
 ### 19 déc. 2026 — Onsets & Frames intégré à l'application
 
