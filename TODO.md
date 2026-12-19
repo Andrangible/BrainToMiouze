@@ -163,6 +163,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Ouvrir un fichier depuis le système sur ordinateur (`file_handlers` du manifeste).
 - Import d'un MIDI comme partition entière (aujourd'hui des captures à placer), MEI, ABC.
 - Mes partitions : ne charger que le résumé des projets (la liste charge aujourd'hui les instantanés).
+- **Commandes sur plusieurs partitions** (demandé par André le 19 déc. 2026) : une commande qui lit ou écrit dans une autre partition que celle ouverte, par exemple « insère ces mesures avant la mesure 12 de la pièce xyz » (sélection de la partition ouverte copiée dans une autre de « Mes partitions »), ou « reprends le thème de la mesure 5 de xyz ». À préciser : retrouver la pièce par son titre (dicté, approché ; `ask_user` si plusieurs conviennent), outils qui nomment une partition (ou un outil pour ouvrir une autre partition en lecture : sa vue texte), insertion de mesures entières sur toutes les portées (portées et instruments différents d'une pièce à l'autre : correspondance par instrument, armure et chiffrage), annulation (une étape dans chaque projet touché, ou une transaction sur deux projets), et ce que voit la personne (ouvrir la pièce modifiée, ou un résumé avec un lien).
 
 ## Après le MVP
 
