@@ -303,6 +303,21 @@
   let driveItems = $state<RemoteItem[] | undefined>()
   let driveError = $state<string | undefined>()
 
+  /** Last silent renewal of the OneDrive sign-in (ms), and how often one may be tried. */
+  const RENEW_KEY = 'btm.onedriveRenew'
+  const RENEW_EVERY = 6 * 3600_000
+
+  /** No account in the page any more, or a token that only a new sign-in gives. */
+  async function needsRenewal(account: string | undefined): Promise<boolean> {
+    if (!account || !oneDrive) return true
+    try {
+      await oneDrive.token()
+      return false
+    } catch (error) {
+      return error instanceof CloudError && error.reason === 'signin'
+    }
+  }
+
   async function startBackups(): Promise<void> {
     if (backups) return
     oneDrive =
@@ -361,13 +376,36 @@
       },
     )
     let account: string | undefined
+    const returning = returnsFromSignIn(location.href)
+    const lastRenew = Number(localStorage.getItem(RENEW_KEY) ?? 0)
     try {
       account = await oneDrive.ready()
     } catch (error) {
       void logEvent('error', { type: 'onedrive-signin', message: String(error) })
-      showNotice(`Connexion à OneDrive : ${error instanceof Error ? error.message : String(error)}`, true)
+      // A silent renewal Microsoft refused: the reconnection notice below says what to do.
+      if (!returning || Date.now() - lastRenew > 5 * 60_000)
+        showNotice(`Connexion à OneDrive : ${error instanceof Error ? error.message : String(error)}`, true)
     }
     backupAccount = account
+    const known = stored.backup?.kind === 'onedrive' ? stored.backup.account : undefined
+    if (known && (!account || account === known) && !returning && (await needsRenewal(account))) {
+      // The account was lost, or its token can no longer be renewed in the page: once in a while, through
+      // Microsoft's page without a prompt, which signs in again while Microsoft still knows the person.
+      if (Date.now() - lastRenew > RENEW_EVERY && navigator.onLine && !location.search && !location.hash) {
+        localStorage.setItem(RENEW_KEY, String(Date.now()))
+        void logEvent('app', { onedrive: 'renew', lost: !account })
+        try {
+          await oneDrive.renew(known)
+          return
+        } catch (error) {
+          void logEvent('error', { type: 'onedrive-renew', message: String(error) })
+        }
+      }
+      if (!account) {
+        showNotice('OneDrive : reconnectez-vous pour reprendre les sauvegardes (⚙ → Sauvegarde en ligne).', true)
+        return
+      }
+    }
     if (!account) return
     if (stored.backup?.account !== account || stored.backup?.kind !== 'onedrive') {
       // A new sign-in: every project of this browser is backed up.

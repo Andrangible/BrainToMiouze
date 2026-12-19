@@ -462,6 +462,14 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 19 déc. 2026 — OneDrive déconnecté à chaque nouvelle version
+
+André : « La sauvegarde OneDrive semble se déconnecter à chaque update ». Le journal du 18 déc. montre `Connectez-vous à OneDrive.` (aucun compte dans la page, pas un jeton expiré). Cause : MSAL 5 chiffre son cache dans `localStorage` avec une clé gardée dans un cookie de session (`msal.cache.encryption`, sans date d'expiration) ; fermer l'application, ce qu'André fait pour prendre une nouvelle version, efface le cookie, et le cache devient illisible (sauf si la personne a coché « Rester connecté » chez Microsoft).
+
+- La clé est copiée dans `localStorage` après le démarrage de MSAL et remise en cookie avant (`keepCacheKey`, `restoreCacheKey`) : le cache est alors aussi lisible que celui, non chiffré, des anciennes versions de MSAL ; acceptable pour un jeton limité au dossier de l'application.
+- Le jeton de renouvellement d'une page sans serveur dure 24 h, et le renouvellement par une fenêtre cachée est bloqué par l'isolation de la page : au démarrage, si le compte est perdu ou si le jeton ne se renouvelle plus, l'application passe une fois par la page de Microsoft sans question (`prompt: 'none'`, compte connu en `loginHint`), au plus toutes les 6 h, seulement en ligne et sans paramètres d'adresse (partage, tests). Refusé par Microsoft : message « reconnectez-vous » ; un compte perdu le dit aussi désormais (avant, rien).
+- Pas essayé avec le vrai compte (Graph et la page de Microsoft ne sont pas joignables depuis le conteneur) : à vérifier en fermant puis rouvrant l'application, et le lendemain.
+
 ### 19 déc. 2026 — Onsets & Frames intégré à l'application
 
 Le modèle de piano de Magenta entend maintenant les prises au micro, au choix dans les réglages (Enregistrement → « Notes entendues au micro par » : Basic Pitch, par défaut, ou Onsets & Frames).
