@@ -545,6 +545,59 @@ describe('rubato', () => {
     expect(voices(12)[1]).toBe('<F4 B4 Eb5>h. xq')
   })
 
+  it('keeps a melody played legato in one voice (« Test O & F », 18 Dec.)', () => {
+    const sc = fixtureScore('fp7-oaf.json')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      tempo: 121,
+    })
+    expect(validateScore(sc)).toEqual([])
+    const right = staffLine(sc, 0).split(' | ')
+    const upper = (n: number) => right[n - 1].replace(/^m\d+: /, '').split(' & ')[0]
+    // The motif André played again to show it (D5 E♭5 D5 C5 E♭5), then G4 A♭4 G4 F4 A♭4 G4: all in voice 1.
+    expect(upper(2).match(/[A-G][#bn]?5/g)).toEqual(['D5', 'Eb5', 'D5', 'C5', 'Eb5'])
+    expect(upper(4)).toMatch(/Ab4e G4e F4e Ab4e$/)
+    // Left hand: the figuration held by the pedal ends at the next bass, which stays in the same voice.
+    const left = staffLine(sc, 1).split(' | ')
+    const leftMeasure = (n: number) => left[n - 1].replace(/^m\d+: /, '')
+    expect(leftMeasure(4)).toBe('Ab2q Eb3h Eb3q')
+    expect(leftMeasure(19)).toBe('Bb2h Eb3q Bb2q')
+    expect(leftMeasure(20)).toBe('Gb2q Db3q Gb3q Db3q')
+  })
+
+  it("keeps the left hand's melody in the left hand where it climbs into the chords (Chopin, prelude no. 6)", () => {
+    const sc = fixtureScore('fp7-prelude.json', [3, 4], 'B')
+    insertCapture(sc, {
+      capture: 'c1',
+      staff: sc.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      tempo: 45,
+    })
+    expect(validateScore(sc)).toEqual([])
+    const measures = (staff: number) =>
+      staffLine(sc, staff)
+        .split(' | ')
+        .map((m) => m.replace(/^m\d+: /, ''))
+    const [right, left] = [measures(0), measures(1)]
+    // D4 and C♯4, struck with the chords F♯4 B4, go on with the arpeggio B2 D3 F♯3 B3.
+    expect(left[0]).toBe('B2s D3s F#3s B3s D4q C#4e. D4s')
+    expect(right[0]).toBe('<D4 F#4 B4>e B4e <F#4 B4>e B4e <F#4 B4>e B4e')
+    // M. 2: D4 is the right hand's, in each chord; B3 the left hand's.
+    expect(left[1]).toBe('B3q. F#3e D3e C#3e')
+    expect(right[1]).toBe('<D4 F#4 B4>e B4e <D4 F#4 B4>e B4e <D4 F#4 B4>e B4e')
+    // M. 4: F♯4 stays in the right hand's chords; m. 6: the chromatic descent of the left hand.
+    expect(left[3]).toBe('D4q. B3e F#3e D3e')
+    expect(left[5]).toBe('F#4q Fn4q E4e D4e')
+  })
+
   it('writes the bass of the left hand in voice 2 only where the finger holds it (« Sursis »)', () => {
     const sc = fixtureScore('fp7-rubato.json')
     insertCapture(sc, {
@@ -678,14 +731,14 @@ describe('MIDI files', () => {
 })
 
 /** A take recopied from a debug export (`src/midi/fixtures/`), in a new score with a piano, from `from` to `to` s. */
-function fixtureScore(file: string, time?: [number, number]): Score {
+function fixtureScore(file: string, time?: [number, number], tonic = 'Bb'): Score {
   const take = JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as {
     duration: number
     notes: [number, number, number, number][]
     pedal: [number, number][]
   }
   const sc = createEmptyScore()
-  if (time) setKeyTime(sc, { key: { tonic: 'Bb', mode: 'minor' }, time: { beats: time[0], beatType: time[1] } })
+  if (time) setKeyTime(sc, { key: { tonic, mode: 'minor' }, time: { beats: time[0], beatType: time[1] } })
   addStaff(sc, { instrument: 'piano' })
   addCapture(sc, {
     kind: 'notes',

@@ -32,7 +32,15 @@ export interface Trigger {
 }
 
 const PLAY_VERBS = 'jouer|chanter|taper|fredonner|siffler'
+/** Not after an auxiliary or "déjà": "enregistré", without its accent, reads like "enregistre". */
+const NOT_DONE = "(?<!\\b(?:ai|as|a|avons|avez|ont|deja|ete|est|j'ai|l'ai|l'a|m'a|t'a)\\s)"
 const PLAYED_VERBS = 'joue|chante|tape|fredonne|siffle'
+/**
+ * Not before a clause that says the music was already played: "ces notes que je viens de jouer", "ce
+ * motif que j'ai joué", "ces notes jouées" point at a take made before (« Test O & F », 18 Dec.).
+ */
+const ALREADY_PLAYED =
+  "(?!\\s+(?:(?:que|qu')\\s?(?:je viens|j'?\\s?ai|on vient|on a|tu viens|tu as|vous venez|vous avez|nous venons|nous avons)\\b|deja\\b|(?:joue|chante|tape|fredonne|siffle|enregistre)(?:e|es|s)?\\b))"
 
 export const TRIGGERS: readonly Trigger[] = [
   { label: '« ceci »', pattern: /\bceci\b/, kind: 'deictic' },
@@ -52,20 +60,22 @@ export const TRIGGERS: readonly Trigger[] = [
   },
   {
     label: '« ce motif », « ces notes », « ce rythme », « ces accords », « cette mélodie », « ce thème »…',
-    pattern:
-      /\b(ce|cet|cette|ces|this|these)\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\b/,
+    pattern: new RegExp(
+      `\\b(ce|cet|cette|ces|this|these)\\s+(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air|melody|rhythm|chords?|tune)\\b${ALREADY_PLAYED}`,
+    ),
     kind: 'deictic',
   },
   {
     // Music to come, whatever is selected: "applique le rythme suivant" applies it to the selection.
     label: '« le rythme suivant », « les notes suivantes », « le motif qui suit »…',
     pattern:
-      /\b(motif|melodie|phrase|theme|rythme|notes?|accords?|passage|riff|air)\s+(suivante?s?|qui suit|qui suivent)\b|\bthe following\s+(notes?|melody|rhythm|chords?|tune|motif|phrase)\b/,
+      /\b(motifs?|melodies?|phrases?|themes?|rythmes?|notes?|accords?|passages?|riffs?|airs?)\s+(suivante?s?|qui suit|qui suivent)\b|\bthe following\s+(notes?|melody|rhythm|chords?|tune|motifs?|phrases?)\b/,
     kind: 'playing',
   },
   {
     label: '« écoute », « écoutez », « enregistre »',
-    pattern: /\b(ecoute|ecoutez|enregistre|enregistrer|listen|record)\b/,
+    // Not the past participle: "transcris ce que j'ai enregistré" means the take already made (18 Dec.).
+    pattern: new RegExp(`\\b(ecoute|ecoutez|listen|record)\\b|${NOT_DONE}\\benregistrer?\\b`),
     kind: 'playing',
   },
   {
@@ -87,11 +97,14 @@ export interface AnticipationContext {
   justRecorded: boolean
 }
 
+/** After a recording, only an explicit announcement asks for a new one. */
+const EXPLICIT = new RegExp(`\\b(je vais|ecoute|suivante?s?|qui suit|following)\\b|${NOT_DONE}\\benregistre\\b`)
+
 /** Whether a trigger announces music to come in this context. */
 function announces(trigger: Trigger, text: string, context: AnticipationContext): boolean {
   if (trigger.kind === 'deictic') return !context.hasSelection && !context.justRecorded
   // After a recording, only an explicit announcement ("je vais…", "écoute", "suivant") asks for a new one.
-  return !context.justRecorded || /\b(je vais|ecoute|enregistre|suivante?s?|qui suit|following)\b/.test(text)
+  return !context.justRecorded || EXPLICIT.test(text)
 }
 
 /** A sent command announces music: anticipation starts recording at once. */

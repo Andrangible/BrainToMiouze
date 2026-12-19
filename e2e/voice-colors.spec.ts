@@ -20,7 +20,7 @@ test('the colors button: last command in blue, then voices in colors, then no co
   const voice1 = score.locator('g.note:not(.voice-2)').first()
   const button = page.getByTestId('score-colors')
   await expect(button).toHaveAttribute('data-mode', 'changes')
-  await expect(button).toHaveAccessibleName('Couleurs : dernière commande en bleu')
+  await expect(button).toHaveAccessibleName('Couleurs : dernière commande')
   expect(await fill(voice2)).toBe(BLACK)
 
   // A change made by the menu (a semitone up) is blue.
@@ -43,12 +43,14 @@ test('the colors button: last command in blue, then voices in colors, then no co
   // Voices: the changed note shows its voice's color, voice 1 stays black.
   await button.click()
   await expect(button).toHaveAttribute('data-mode', 'voices')
+  await expect(button).toHaveAttribute('title', 'Couleurs : voix')
   await expect.poll(() => fill(changed)).toBe(GREEN)
   expect(await fill(score.locator('g.note:not(.voice-2):not(.selected)').first())).toBe(BLACK)
 
   // No colors.
   await button.click()
   await expect(button).toHaveAttribute('data-mode', 'plain')
+  await expect(button).toHaveAttribute('title', 'Couleurs : aucune')
   await expect.poll(() => fill(changed)).toBe(BLACK)
 
   await page.reload()

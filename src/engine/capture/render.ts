@@ -125,6 +125,10 @@ export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, nu
   let left = 48
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
   const single = (onset: Onset | undefined) => onset?.midis.length === 1
+  // The last single note of the left hand: a line it plays, which the bottom of a chord may continue.
+  let line: { midi: number; time: number } | undefined
+  // The last chord of the right hand: a note it holds in its chords stays its own.
+  let chord: number[] = []
   onsets.forEach((onset, i) => {
     const midis = onset.midis
     const split: Record<Hand, number[]> = { right: [], left: [] }
@@ -146,7 +150,22 @@ export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, nu
       if (top < 60 && Math.abs(top - left) < Math.abs(top - right)) split.left.push(...midis)
       else
         for (const midi of midis) split[midi === top || (midi >= top - 12 && midi >= 55) ? 'right' : 'left'].push(midi)
+      // A line of the left hand that climbs into the right hand's register goes on in the bottom of the chords
+      // (Chopin, prelude op. 28 no. 6: B2 D3 F♯3 B3, then D4 and C♯4 struck with the chords F♯4 B4):
+      // right after its last note, up to a fourth; later, by step, if the right hand's last chord did not have it.
+      const [lowest] = midis
+      const since = line ? onset.time - line.time : Infinity
+      const step = line ? Math.abs(lowest - line.midi) : Infinity
+      if (
+        split.left.length === 0 &&
+        ((since <= LINE_RECENT && step <= LINE_LEAP) ||
+          (since <= LINE_GAP && step <= LINE_STEP && !chord.includes(lowest)))
+      )
+        split.left.push(split.right.shift()!)
     }
+    if (split.right.length > 1) chord = split.right
+    if (split.left.length === 1) line = { midi: split.left[0], time: onset.time }
+    else if (split.left.length > 1) line = undefined
     if (!inRun) {
       if (split.right.length) right = mean(split.right)
       if (split.left.length) left = mean(split.left)
@@ -158,6 +177,12 @@ export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, nu
 
 /** Single notes closer than this (seconds) make a run, shared between the hands by the places before it. */
 const RUN_IOI = 0.15
+/** The bottom of a chord continues a line of the left hand up to a fourth this long (seconds) after its last note… */
+const LINE_RECENT = 0.6
+const LINE_LEAP = 5
+/** …or by step (a tone at most) up to this long, if the right hand's last chord did not have it. */
+const LINE_GAP = 2
+const LINE_STEP = 2
 /** A single note below this (D3) goes to the left hand. */
 const LEFT_BELOW = 50
 
@@ -605,21 +630,25 @@ export function renderCapture(options: RenderOptions): Rendered {
       // needs no voice of its own (« Sursis » m. 4: D♭2 held a quarter under A♭2 on the second eighth).
       const stops = new Set(timed.map((item) => item.start))
       const ofLayer = (layer: 1 | 2) => {
-        let notes = handNotes(
-          placed,
-          midisOf(layer),
-          plan,
-          layer === 2 ? keyEnd : undefined,
-          true,
-          layer === 2 ? stops : undefined,
-        )
-        if (layer === 2) {
+        let notes = handNotes(placed, midisOf(layer), plan, layer === 2 ? keyEnd : undefined, true, stops)
+        if (layer === 1) {
+          // The figuration, held by the pedal, ends at the next attack of the hand, the bass's too: it would
+          // otherwise cover the next bass (« Test O & F » m. 19: E♭3 over B♭2 on the fourth beat).
           notes = notes.map((note) => {
             const next = timed.find((item) => item.start > note.start)
-            const release = Math.max(
-              ...note.onset.notes.filter((entry) => bass.get(note.onset.notes) === entry.note.midi).map(keyEnd),
-            )
-            return next && placed.tickAt(release) < next.start + BASS_HELD ? { ...note, end: next.start } : note
+            return next && next.start < note.end ? { ...note, end: next.start } : note
+          })
+        } else {
+          notes = notes.map((note) => {
+            const next = timed.find((item) => item.start > note.start)
+            const midi = bass.get(note.onset.notes)!
+            const release = Math.max(...note.onset.notes.filter((entry) => midi === entry.note.midi).map(keyEnd))
+            // Nor does one under which the hand next plays lower: it is the next bass, the finger only
+            // left legato (« Test O & F » m. 19: B♭2 on the fourth beat, then G♭2).
+            const lower = next !== undefined && handMidis(next.onset).some((other) => other < midi)
+            return next && (lower || placed.tickAt(release) < next.start + BASS_HELD)
+              ? { ...note, end: next.start }
+              : note
           })
         }
         return noteSpans(notes, midisOf(layer))

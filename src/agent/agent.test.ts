@@ -43,6 +43,7 @@ describe('runCommand', () => {
       'add_ornament',
       'add_dynamic',
       'delete',
+      'set_voice',
       'set_chord_symbols',
       'set_barline',
       'get_score_view',

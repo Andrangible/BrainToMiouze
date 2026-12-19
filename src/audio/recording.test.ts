@@ -103,6 +103,20 @@ describe('expectsRecording', () => {
     ['transcris la mélodie qui suit à la flûte', none, true],
     ['ajoute les accords suivants', { hasSelection: false, justRecorded: true }, true],
     ['transpose les notes de la mesure suivante', none, false],
+    // André, 18 Dec.: the take already made, then a correction played after the command.
+    ["transcrit ce que j'ai enregistré mais attention il y a un bon ralentando à la fin", none, false],
+    ["transcrit ce que j'ai enregistré", { hasSelection: false, justRecorded: true }, false],
+    ["non la prise je l'ai déjà enregistrée avant", none, false],
+    ['enregistre la suite', none, true],
+    ['au début de la pièce les motifs suivants doivent être dans la même voix', none, true],
+    ['les phrases suivantes à la flûte', none, true],
+    // The notes just played, a command later (an undo between them).
+    ['Au début de la pièce, ces notes que je viens de jouer doivent être à la même voix', none, false],
+    ["ce motif que j'ai joué tout à l'heure, à la flûte", none, false],
+    ['ces notes jouées avant à la main droite', none, false],
+    ['ces accords déjà enregistrés', none, false],
+    ['ces notes que je vais jouer à la flûte', none, true],
+    ['ajoute ces notes à la flûte', none, true],
   ])('%s', (command, context, expected) => expect(expectsRecording(command, context)).toBe(expected))
 })
 

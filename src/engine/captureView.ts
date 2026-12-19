@@ -7,6 +7,7 @@ import { groupOnsets } from './capture/chords'
 import { estimateKey, keyLabel, spellingKey } from './capture/key'
 import { Timeline } from './capture/meter'
 import { renderCapture } from './capture/render'
+import { locateText } from './capture/locate'
 import { captureSections, sectionsText } from './capture/sections'
 import { inputsText } from './capture/spell'
 import { estimateTime, timeText } from './capture/time'
@@ -115,6 +116,7 @@ function previewText(capture: Capture, score: Score): string {
 export function captureDetails(score: Score, capture: Capture): string {
   const key = score.measures[score.measures.length - 1].key
   const sections = captureSections(capture)
+  const located = locateText(score, capture)
   return [
     header(capture, key),
     ...(sections
@@ -126,6 +128,7 @@ export function captureDetails(score: Score, capture: Capture): string {
       : []),
     `  ${onsetsText(capture, key)}`,
     `  ${previewText(capture, score)}`,
+    ...(located ? [`  ${located}`] : []),
   ].join('\n')
 }
 

@@ -37,6 +37,8 @@ test('the debug export holds the dictation, the exchanges with the model and the
 
   await page.getByRole('button', { name: /Agent/ }).first().click()
   await expect(page.getByRole('checkbox', { name: /son des commandes dictées/ })).toBeChecked()
+  // The build is shown: a local build has no number, but its time and commit.
+  await expect(page.getByTestId('build-info')).toHaveText(/^Build local · .+ · \w+$/)
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Exporter les données de débogage (.zip)' }).click()
   const file = await download

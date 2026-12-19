@@ -1,2 +1,2 @@
-/** Written by vite.config.ts: the commit and time of the build, for the debug export. */
-declare const __APP_BUILD__: { commit: string; builtAt: string }
+/** Written by vite.config.ts: the build number (Pages workflow run), commit and time of the build. */
+declare const __APP_BUILD__: { number: number | null; commit: string; builtAt: string }

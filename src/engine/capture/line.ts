@@ -108,12 +108,21 @@ export function melodyLine(
       return weights.below * above + weights.softer * softer + (held ? weights.heldChord : 0)
     })
   })
+  // Note j of onset i still held at onset k. A melody played legato overlaps its next note a little
+  // (« Test O & F », 18 Dec.: E♭5 released after D5, before C5): a single note whose attack the line
+  // note does not outlast past the attack after it continues the melody, it is not another voice under it.
+  // Chords struck under the line note are accompaniment however soon it ends (« Sursis »).
+  const heldAt = (i: number, j: number, k: number) => {
+    const release = onsets[i].notes[j].release
+    if (release <= onsets[k].start + HELD_TICKS) return false
+    const next = onsets[k + 1]
+    return onsets[k].notes.length > 1 || next === undefined || release > next.start
+  }
   // Cost of leaving out onset k when the line's last note is (i, j), held until its release.
   const skipCost = (k: number, i: number, j: number) => {
     if (i >= 0) {
       const last = onsets[i].notes[j]
-      if (last.release > onsets[k].start + HELD_TICKS && onsets[k].notes.every((note) => note.midi < last.midi))
-        return weights.skipUnder
+      if (heldAt(i, j, k) && onsets[k].notes.every((note) => note.midi < last.midi)) return weights.skipUnder
       if (onsets[k].notes.some((note) => note.midi > last.midi)) return weights.skip + weights.skipAbove
     }
     return weights.skip
@@ -123,7 +132,7 @@ export function melodyLine(
     const to = onsets[k].notes[l]
     const interval = Math.abs(to.midi - from.midi)
     let cost = (weights.leap * interval) / 12 + (interval > 12 ? weights.wideLeap : 0)
-    if (to.midi < from.midi && from.release > onsets[k].start + HELD_TICKS) cost += weights.underHeld
+    if (to.midi < from.midi && heldAt(i, j, k)) cost += weights.underHeld
     return cost
   }
   // best[k][l]: cheapest line over onsets 0..k whose last note is note l of onset k.
