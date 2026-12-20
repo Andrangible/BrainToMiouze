@@ -35,7 +35,7 @@ export interface Recording {
    * the worklet's frames and filled with silence, and how much shorter the recording is than the time
    * that went by (seconds): sound the browser lost on the way.
    */
-  clock?: { startedAt: number; filled: number; short: number }
+  clock?: { startedAt: number; filled: number; short: number; muted?: number }
 }
 
 /** Pitch transcription of 22 050 Hz mono audio (Basic Pitch, or a stand-in in tests). */
@@ -100,6 +100,17 @@ export function prepare(recording: Recording): Float32Array {
   return audio
 }
 
+/** The pitches of the count-in clicks (1320 and 1760 Hz, `click` of input.ts): E6 and A6. */
+const CLICK_PITCHES = [88, 93]
+
+/**
+ * A count-in click heard by Onsets & Frames (which has no cleaning): a short E6 or A6 that starts
+ * before the downbeat (20 déc., Pixel 9 Pro: the last click, heard 0.6 s late, written as a note).
+ */
+function countInClick(note: { midi: number; start: number; duration: number }, click?: Recording['click']): boolean {
+  return !!click && CLICK_PITCHES.includes(note.midi) && note.start < click.downbeat - 0.03 && note.duration < 0.25
+}
+
 export async function analyzeRecording(recording: Recording, options: AnalyzeOptions): Promise<CaptureData> {
   const audio = prepare(recording)
   const duration = Math.round((recording.samples.length / recording.sampleRate) * 1000) / 1000
@@ -120,13 +131,15 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
   if (options.piano) {
     // The network was trained on raw recordings: no high-pass, no gain.
     const heard = await options.piano(resample(recording.samples, recording.sampleRate, OAF_RATE))
-    const notes = heard.map((note) => ({
-      midi: note.midi,
-      start: note.start,
-      duration: note.duration,
-      confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
-      velocity: Math.max(1, Math.min(127, note.velocity)),
-    }))
+    const notes = heard
+      .filter((note) => !countInClick(note, recording.click))
+      .map((note) => ({
+        midi: note.midi,
+        start: note.start,
+        duration: note.duration,
+        confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
+        velocity: Math.max(1, Math.min(127, note.velocity)),
+      }))
     if (options.kind === 'auto' && taps.length >= 2 && notes.length < 0.5 * taps.length) return rhythm()
     return { kind: 'notes', ...base, notes }
   }

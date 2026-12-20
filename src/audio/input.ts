@@ -4,9 +4,10 @@
  * AudioWorklet that copies the samples, an optional count-in, and an automatic end after a silence.
  * The rest of the app only sees recordings.
  */
+import { holdScreen } from './wakeLock'
 import type { Recording } from './analyze'
 import { heardTime, type OutputStamp, outputRunning } from './beat'
-import { measureClickLatency } from './latency'
+import { MAX_LAG, measureClickLatency } from './latency'
 import { DEFAULT_MONITOR, type MonitorOptions, type MonitorStatus, RecordingMonitor } from './monitor'
 
 export interface RecordingProgress extends MonitorStatus {
@@ -124,6 +125,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
         let resync: ReturnType<typeof setInterval> | undefined
         let clockStart: number | undefined
         let lastStart: number | undefined
+        const releaseScreen = holdScreen(scope)
         try {
           stream = await mediaDevices.getUserMedia!({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
@@ -185,7 +187,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
           const clickFrames = options.countIn
             ? Array.from({ length: options.countIn.beats }, (_, k) => Math.round((clickStart + k * beat) * rate))
             : []
-          const heardUntil = Math.round((downbeat + 0.4) * rate)
+          const heardUntil = Math.round((downbeat + MAX_LAG + 0.1) * rate)
           const heard: Float32Array[] = []
           let heardFrom: number | undefined
 
@@ -249,6 +251,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             startedAt: Math.round(startedAt ?? 0),
             filled: round3(filled / rate),
             short: round3((lastArrival - (startedAt ?? lastArrival)) / 1000 - kept / rate),
+            muted: round3(mutedSeconds(samples, rate)),
           }
           if (!options.countIn) return { samples, sampleRate: rate, end, clock }
           const measured =
@@ -277,6 +280,7 @@ export function webAudioInput(scope: object = globalThis): AudioInput | undefine
             ERRORS[name] ?? `Enregistrement impossible : ${error instanceof Error ? error.message : String(error)}`
           return undefined
         } finally {
+          releaseScreen()
           clearInterval(resync)
           stream?.getTracks().forEach((track) => track.stop())
           void context?.close()
@@ -322,6 +326,25 @@ export async function waitForOutput(context: AudioContext, maxMs = 1500): Promis
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
   return performance.now() - started
+}
+
+/**
+ * Seconds of exact zeros in runs of half a second or more: a real microphone always hears a little
+ * noise, and Chrome under Android gives zeros once the screen is off (20 déc.: 35 s of a 99 s take).
+ */
+export function mutedSeconds(samples: Float32Array, rate: number): number {
+  const shortest = Math.round(rate / 2)
+  let muted = 0
+  let run = 0
+  for (let i = 0; i <= samples.length; i++) {
+    if (i < samples.length && samples[i] === 0) {
+      run++
+      continue
+    }
+    if (run >= shortest) muted += run
+    run = 0
+  }
+  return muted / rate
 }
 
 function concat(chunks: Float32Array[], length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)): Float32Array {

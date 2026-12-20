@@ -1047,6 +1047,9 @@
     nothing: 'Rien entendu : jouez, chantez ou tapez plus près du micro.',
     cancelled: 'Enregistrement annulé.',
   }
+  /** The microphone gave only zeros for a while (screen turned off on a phone). */
+  const mutedNotice = (seconds: number) =>
+    `Le micro n’a rien donné pendant ${Math.round(seconds)} s de la prise (écran éteint ?) : ce passage manque.`
   const MIDI_REASONS: Record<string, string> = {
     nothing: 'Aucune note jouée sur le clavier MIDI.',
     cancelled: 'Prise MIDI annulée.',
@@ -1101,7 +1104,9 @@
           sampleRate: result.sampleRate,
           ...(result.latency ? { latency: result.latency } : {}),
           ...(result.end ? { end: result.end } : {}),
-          ...(result.clock ? { clock: { filled: result.clock.filled, short: result.clock.short } } : {}),
+          ...(result.clock
+            ? { clock: { filled: result.clock.filled, short: result.clock.short, muted: result.clock.muted } }
+            : {}),
           transcription: recordingPrefs.transcription,
           ...(piano ? { piano } : {}),
           analysisMs: Date.now() - started,
@@ -1110,6 +1115,7 @@
         projectId,
       )
       const wav = encodeWav(resample(result.samples, result.sampleRate, ANALYSIS_RATE), ANALYSIS_RATE)
+      if ((result.clock?.muted ?? 0) >= 2) recordNotice = mutedNotice(result.clock!.muted!)
       return data.notes.length > 0 ? { data, wav } : { reason: RECORD_REASONS.nothing, wav }
     } catch (error) {
       void logEvent('recording', { kind, result: 'error', message: String(error) }, projectId)

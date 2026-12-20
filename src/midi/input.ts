@@ -4,6 +4,7 @@
  * optional count-in played by the speakers, and an automatic end after the last release. The rest of
  * the app only sees MIDI recordings, turned into captures by `midiCapture`.
  */
+import { holdScreen } from '../audio/wakeLock'
 import type { CaptureData } from '../engine/model/types'
 import { heardTime } from '../audio/beat'
 import { type BeatClock, click, outputStamp, PRE_ROLL, waitForOutput } from '../audio/input'
@@ -135,6 +136,7 @@ export async function webMidiInput(scope: object = globalThis): Promise<MidiInpu
 
       handle.done = (async (): Promise<MidiRecording | undefined> => {
         let context: AudioContext | undefined
+        const releaseScreen = holdScreen(scope)
         let timer: ReturnType<typeof setInterval> | undefined
         const listened = new Set<MIDIInput>()
         const heardFrom = new Set<string>()
@@ -228,6 +230,7 @@ export async function webMidiInput(scope: object = globalThis): Promise<MidiInpu
           handle.reason = `Prise MIDI impossible : ${error instanceof Error ? error.message : String(error)}`
           return undefined
         } finally {
+          releaseScreen()
           clearInterval(timer)
           access.removeEventListener('statechange', listen)
           for (const input of listened) input.removeEventListener('midimessage', onMessage)
