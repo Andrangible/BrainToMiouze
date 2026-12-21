@@ -119,7 +119,104 @@ export type Hand = 'right' | 'left'
  * reach (an octave below it, not under G3); the others to the left hand; a chord low and near the
  * left hand goes to it entirely. A single note: to the hand that played closest to it last.
  */
-export function splitHands(onsets: Onset[]): Map<Onset['notes'], Record<Hand, number[]>> {
+export function splitHands(onsets: Onset[], timing?: HandTiming): Map<Onset['notes'], Record<Hand, number[]>> {
+  const result = splitByRegister(onsets)
+  if (timing) melodyFirst(onsets, result, timing)
+  return result
+}
+
+/** The placed onsets: their ticks, and the tick where a note's key is released. */
+export interface HandTiming {
+  start: ReadonlyMap<Onset['notes'], number>
+  release: (entry: Onset['notes'][number]) => number
+}
+
+/** The widest span (semitones: a ninth) of the notes the left hand plays or holds at once. */
+const LEFT_REACH = 14
+const MIDDLE_C = 60
+/**
+ * A note moves to the left hand only near (semitones: a tone) a pitch of its last onsets: the figure of an
+ * accompaniment it repeats (G3 of the waltz's E3–G3), not the bottom of a chord or an octave of the right
+ * hand (« Sursis », « Test O & F »).
+ */
+const FAMILIAR = 2
+/** A chord of the right hand this close (semitones: a fifth) is played by it: never torn apart (« Sursis »: A♭3–B3). */
+const CLOSE_CHORD = 7
+const FIGURE_ONSETS = 4
+/** A key released this long (ticks: a sixteenth) after an attack is no longer held by the hand there. */
+const REACH_HELD = SIXTEENTH
+
+/**
+ * The melody first: the melodic line of the whole capture (`melodyLine`) stays in the right hand, and
+ * the other notes of each onset go to the left hand when it can play them, with the notes it still
+ * holds, within a ninth and under the melody; otherwise the onset keeps the split by register. André,
+ * 21 Dec. 2026 (a waltz played on the Surface's microphone: C3 then E3–G3 twice under F4 F♯4 G4): « when a
+ * melodic line is found and the rest, the accompaniment, can physically be played by the other hand,
+ * it goes together in that hand ». The split by register gave G3 to the right hand, under the melody.
+ */
+function melodyFirst(onsets: Onset[], split: Map<Onset['notes'], Record<Hand, number[]>>, timing: HandTiming) {
+  const placed = onsets.filter((onset) => timing.start.has(onset.notes) && onset.midis.length > 0)
+  if (placed.length < 2) return
+  const line = melodyLine(
+    placed.map((onset) => ({
+      start: timing.start.get(onset.notes)!,
+      notes: onset.notes
+        .filter((entry) => entry.note.midi !== undefined)
+        .map((entry) => ({
+          midi: entry.note.midi!,
+          ...(entry.note.velocity !== undefined ? { velocity: entry.note.velocity } : {}),
+          release: timing.release(entry),
+        })),
+    })),
+  )
+  // The left hand's notes so far, with the tick where their keys are released.
+  const held: { midi: number; release: number }[] = []
+  // The pitches of the left hand's last onsets: its accompaniment figure.
+  const figure: number[][] = []
+  let melody: number | undefined
+  placed.forEach((onset, i) => {
+    const start = timing.start.get(onset.notes)!
+    const holding = held.filter((note) => note.release > start + REACH_HELD).map((note) => note.midi)
+    const recent = figure.slice(-FIGURE_ONSETS).flat()
+    const span = (midis: number[]) => Math.max(...midis) - Math.min(...midis)
+    let top = line[i]
+    // Where the melody rests, the line may take a note of the accompaniment (G3 of the waltz): under
+    // middle C, with the notes the left hand plays or holds there, within its reach, it is the left hand's.
+    if (top !== undefined && top < MIDDLE_C) {
+      const others = [...onset.midis.filter((midi) => midi !== top), ...holding]
+      if (others.length > 0 && span([top, ...others]) <= LEFT_REACH) top = undefined
+    }
+    if (top !== undefined) melody = top
+    const rest = onset.midis.filter((midi) => midi !== top)
+    const own = split.get(onset.notes)!
+    // The left hand takes the lowest notes it can reach, with those it holds; the right hand the others.
+    let reach = 0
+    while (reach < rest.length && span([...rest.slice(0, reach + 1), ...holding]) <= LEFT_REACH) reach++
+    const right = [...rest.slice(reach), ...(top === undefined ? [] : [top])].sort((a, b) => a - b)
+    // Only towards the left hand (a chord too wide for it, a spread bass, keeps the split by register),
+    // only under middle C (a chord of the right hand alone stays there), near the left hand's figure, and
+    // only when the right hand is left with one note: a chord of the right hand under its melody stays whole.
+    const moved = rest.slice(0, reach).filter((midi) => !own.left.includes(midi))
+    if (
+      reach > 0 &&
+      melody !== undefined &&
+      rest[reach - 1] < melody &&
+      right.length <= 1 &&
+      !(own.right.length > 1 && span(own.right) <= CLOSE_CHORD && moved.some((midi) => own.right.includes(midi))) &&
+      moved.every((midi) => midi < MIDDLE_C && recent.some((other) => Math.abs(other - midi) <= FAMILIAR)) &&
+      right.every((midi) => !own.left.includes(midi))
+    ) {
+      own.left = rest.slice(0, reach)
+      own.right = right
+    }
+    if (own.left.length > 0) figure.push(own.left)
+    for (const entry of onset.notes)
+      if (own.left.includes(entry.note.midi!)) held.push({ midi: entry.note.midi!, release: timing.release(entry) })
+  })
+}
+
+/** Shares the onsets between the hands by register, onset by onset. */
+function splitByRegister(onsets: Onset[]): Map<Onset['notes'], Record<Hand, number[]>> {
   const result = new Map<Onset['notes'], Record<Hand, number[]>>()
   let right = 67
   let left = 48
@@ -485,7 +582,8 @@ export function renderCapture(options: RenderOptions): Rendered {
   const keyAt = (tick: number) => spellingKey(capture, timeline.meter(timeline.locate(tick).index).key)
   if (options.hand && keep !== 'both')
     throw new EngineError('chords "split" keeps the notes as played: use keep "both"')
-  const hands = options.hand && !options.wholeHand ? splitHands(onsets) : undefined
+  // Shared between the hands once the onsets are placed (the melody line is found in ticks).
+  let hands: Map<Onset['notes'], Record<Hand, number[]>> | undefined
   const handMidis = (onset: Onset) => hands?.get(onset.notes)?.[options.hand!] ?? onset.midis
   // The notes written: the hand's, then those of one of its voices.
   let layerMidis = handMidis
@@ -577,6 +675,11 @@ export function renderCapture(options: RenderOptions): Rendered {
     tempo = options.time === 'cadenza' && options.qpm === undefined ? 'estimated' : placed.tempo
     range = placed.range
     measures = placed.measures
+    if (options.hand && !options.wholeHand)
+      hands = splitHands(onsets, {
+        start: new Map(placed.notes.map((note) => [note.onset.notes, note.start])),
+        release: (entry) => placed.tickAt(keyEnd(entry)),
+      })
     const timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
     if (timed.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
     // The notes of a list of timed onsets, as spans (pitches from `midisOf`).

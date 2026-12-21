@@ -111,6 +111,70 @@ function countInClick(note: { midi: number; start: number; duration: number }, c
   return !!click && CLICK_PITCHES.includes(note.midi) && note.start < click.downbeat - 0.03 && note.duration < 0.25
 }
 
+/** Edge noises: at most this many notes, each at most this long (seconds), this far (seconds) from the music. */
+const STRAY_NOTES = 3
+const STRAY_LENGTH = 0.15
+const STRAY_GAP = 0.3
+/** A note of Onsets & Frames this short (seconds: one frame) with a weak attack is a click, not a note. */
+const FLICK_LENGTH = 0.05
+const FLICK_ONSET = 0.7
+
+/**
+ * Sounds before the music starts and after it ends, heard by Onsets & Frames as notes (21 Dec., Surface:
+ * D♯4 and D♯5 before the first bass, A♯6 F♯6 C7 two seconds after the last chord, each 30 to 130 ms,
+ * quieter than the music): a group of a few short notes at either end, separated from the rest by a
+ * silence, no louder than the music. They also moved the downbeat, which is the first note without a count-in.
+ */
+export function dropStrayEdges<T extends { start: number; duration: number; velocity?: number }>(notes: T[]): T[] {
+  let kept = [...notes].sort((a, b) => a.start - b.start)
+  // Groups of notes that overlap or follow each other closer than the gap.
+  const groups = () => {
+    const result: T[][] = []
+    let end = -Infinity
+    for (const note of kept) {
+      if (note.start - end >= STRAY_GAP || result.length === 0) result.push([])
+      result[result.length - 1].push(note)
+      end = Math.max(end, note.start + note.duration)
+    }
+    return result
+  }
+  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+  const stray = (group: T[], rest: T[]) => {
+    if (group.length > STRAY_NOTES || rest.length < 4 * group.length) return false
+    if (group.some((note) => note.duration > STRAY_LENGTH)) return false
+    const loud = rest.flatMap((note) => (note.velocity === undefined ? [] : [note.velocity]))
+    return loud.length === 0 || group.every((note) => note.velocity === undefined || note.velocity <= median(loud))
+  }
+  for (const edge of ['first', 'last'] as const) {
+    for (;;) {
+      const all = groups()
+      if (all.length < 2) break
+      const group = edge === 'first' ? all[0] : all[all.length - 1]
+      const rest = kept.filter((note) => !group.includes(note))
+      if (!stray(group, rest)) break
+      kept = rest
+    }
+  }
+  return kept
+}
+
+/** The notes of Onsets & Frames, which has no cleaning, without the count-in clicks and stray sounds heard. */
+export function pianoNotes(
+  heard: (Pick<PitchNote, 'midi' | 'start' | 'duration' | 'onset'> & { velocity: number })[],
+  click?: Recording['click'],
+): CaptureData['notes'] {
+  const kept = heard.filter(
+    (note) => !countInClick(note, click) && !(note.duration < FLICK_LENGTH && (note.onset ?? 1) < FLICK_ONSET),
+  )
+  return dropStrayEdges(kept).map((note) => ({
+    midi: note.midi,
+    start: note.start,
+    duration: note.duration,
+    confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
+    velocity: Math.max(1, Math.min(127, note.velocity)),
+  }))
+}
+
 export async function analyzeRecording(recording: Recording, options: AnalyzeOptions): Promise<CaptureData> {
   const audio = prepare(recording)
   const duration = Math.round((recording.samples.length / recording.sampleRate) * 1000) / 1000
@@ -131,15 +195,7 @@ export async function analyzeRecording(recording: Recording, options: AnalyzeOpt
   if (options.piano) {
     // The network was trained on raw recordings: no high-pass, no gain.
     const heard = await options.piano(resample(recording.samples, recording.sampleRate, OAF_RATE))
-    const notes = heard
-      .filter((note) => !countInClick(note, recording.click))
-      .map((note) => ({
-        midi: note.midi,
-        start: note.start,
-        duration: note.duration,
-        confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
-        velocity: Math.max(1, Math.min(127, note.velocity)),
-      }))
+    const notes = pianoNotes(heard, recording.click)
     if (options.kind === 'auto' && taps.length >= 2 && notes.length < 0.5 * taps.length) return rhythm()
     return { kind: 'notes', ...base, notes }
   }
