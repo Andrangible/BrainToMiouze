@@ -190,6 +190,17 @@ export function radialItems(
           title: 'Fusionner les hampes : les notes de même valeur en accords',
           action: { kind: 'merge' },
         },
+        // Only when the notes are all on one hand of a piano.
+        ...(durations.otherHand === undefined
+          ? []
+          : [
+              {
+                key: 'hand',
+                glyph: durations.otherHand === 'gauche' ? 'hand-down' : 'hand-up',
+                title: `Passer à la main ${durations.otherHand} (Ctrl+Maj+${durations.otherHand === 'gauche' ? '↓' : '↑'}) : dans la première voix où les notes ont leur place`,
+                action: { kind: 'hand' },
+              } satisfies RadialItem,
+            ]),
         // Only when the selection has rests; marked when they are all hidden (the button shows them).
         ...(durations.hiddenRests === undefined
           ? []
@@ -515,7 +526,7 @@ function globalStorage(): Storage | undefined {
 
 /** The manual command of a key press on the score, if any (desktop shortcuts). */
 export function shortcutAction(
-  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'> & { code?: string },
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'> & { code?: string; shiftKey?: boolean },
 ): ManualAction | undefined {
   // Ctrl+Alt+1 to 4, as in MuseScore: the selection goes to that voice (the code, since Alt changes the key).
   const digit =
@@ -523,6 +534,10 @@ export function shortcutAction(
   if (event.altKey && (event.ctrlKey || event.metaKey) && digit) return { kind: 'voice', voice: Number(digit) }
   if (event.altKey) return undefined
   const octave = event.ctrlKey || event.metaKey
+  // Ctrl+Shift+↑/↓, as in MuseScore: the notes go to the staff above or below (the other hand).
+  if (octave && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    return { kind: 'hand', direction: event.key === 'ArrowUp' ? -1 : 1 }
+  }
   if (event.key === 'ArrowUp') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: 1 }
   if (event.key === 'ArrowDown') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: -1 }
   if (!octave && (event.key === 'Delete' || event.key === 'Backspace')) return { kind: 'delete' }

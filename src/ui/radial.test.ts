@@ -145,6 +145,20 @@ describe('radial menu', () => {
     expect(key('Digit1', { ctrlKey: false })).toBeUndefined()
   })
 
+  it('moves notes to the other hand of the piano from the voice sub-menu, and with Ctrl+Shift+arrows', () => {
+    expect(radialItems('voice', DEFAULT_PREFS, { rests: false }).some((item) => item.key === 'hand')).toBe(false)
+    const hand = radialItems('voice', DEFAULT_PREFS, { rests: false, otherHand: 'gauche' }).find(
+      (item) => item.key === 'hand',
+    )
+    expect(hand).toMatchObject({ action: { kind: 'hand' }, glyph: 'hand-down' })
+    expect(hand?.title).toContain('main gauche')
+    const arrow = (key: string, shiftKey: boolean) =>
+      shortcutAction({ key, ctrlKey: true, metaKey: false, altKey: false, shiftKey })
+    expect(arrow('ArrowDown', true)).toEqual({ kind: 'hand', direction: 1 })
+    expect(arrow('ArrowUp', true)).toEqual({ kind: 'hand', direction: -1 })
+    expect(arrow('ArrowUp', false)).toEqual({ kind: 'pitch', by: 'octave', direction: 1 })
+  })
+
   it('hides or shows rests from the voice sub-menu, and with V', () => {
     expect(radialItems('voice', DEFAULT_PREFS, { rests: false }).some((item) => item.key === 'hide')).toBe(false)
     const hide = radialItems('voice', DEFAULT_PREFS, { rests: true, hiddenRests: false }).find(

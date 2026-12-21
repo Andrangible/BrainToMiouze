@@ -309,6 +309,22 @@ describe('set_voice', () => {
   })
 })
 
+describe('change_staff', () => {
+  it('moves notes to the other hand, and explains in English when they do not fit', () => {
+    const { score, right } = piano()
+    const left = score.staves[1]
+    const id = right.measures[0].events[1].kind === 'note' ? right.measures[0].events[1].heads[0].id : ''
+    const result = call(score, 'change_staff', { notes: [id], staff: left.id })
+    expect(voice(right, 1)[0]).toBe('E5/half r/half')
+    expect(voice(left, 1)[0]).toBe('r/half D5/half')
+    expect(result.summary).toMatch(/Moved 1 note head\(s\) to p\d+ "Piano main gauche", voice 1/)
+    expect(validateScore(score)).toEqual([])
+    expect(() => call(score, 'change_staff', { notes: [id], staff: left.id })).toThrow(
+      /^Could not move these notes to staff .+ \(message for the user: .+déjà sur la portée.+\)\./,
+    )
+  })
+})
+
 describe('insert_capture after the user chose a time', () => {
   const free = (context: Parameters<NonNullable<ReturnType<typeof findTool>>['run']>[2]) => {
     const score = createScore({

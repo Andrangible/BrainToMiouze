@@ -7,6 +7,7 @@ import { EngineError, type OpResult } from '../engine/ops/errors'
 import { deleteSelection } from '../engine/ops/delete'
 import {
   changeDuration,
+  changeStaff,
   changeVoice,
   type ChangeVoiceResult,
   insertEvent,
@@ -15,6 +16,7 @@ import {
   movePitches,
   respellEnharmonic,
   nudge,
+  otherHand,
   removeTuplet,
   selectionDurations,
   selectionTied,
@@ -61,6 +63,11 @@ export type ManualAction =
   | { kind: 'split' }
   /** Merges notes of the same value at the same place in several voices into chords. */
   | { kind: 'merge' }
+  /**
+   * Moves the selected notes to the other hand of the piano, in the first voice where they fit;
+   * `direction` (keyboard): only to the staff below (1) or above (-1).
+   */
+  | { kind: 'hand'; direction?: 1 | -1 }
   /** Hides the rests of the selection, or shows them again when they are all hidden. */
   | { kind: 'hide' }
   /** Chord symbols above the staff: named by the engine, written from the form, or erased. */
@@ -223,6 +230,8 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return 'Séparer les hampes'
     case 'merge':
       return 'Fusionner les hampes'
+    case 'hand':
+      return 'Passer à l’autre main'
     case 'hide':
       return 'Cacher ou montrer les silences'
     case 'chords-detect':
@@ -291,6 +300,8 @@ export interface SelectionInfo {
   hiddenRests?: boolean
   /** The chord form of the selection: a field per beat, and the symbols already there. */
   chords?: ChordFormInfo
+  /** The other hand of the piano the selected notes are on; absent: not all on one hand of a piano. */
+  otherHand?: 'droite' | 'gauche'
 }
 
 /**
@@ -308,6 +319,8 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
     const voices = [...new Set(inputs.flatMap((input) => selectionVoices(score, input)))].sort()
     const hiddenRests = restsHidden(score, inputs)
     const chords = chordFormInfo(score, selection)
+    const hands = inputs.map((input) => otherHand(score, input))
+    const hand = hands.length === 1 ? hands[0] : undefined
     return {
       rests: onlyRests(score, inputs),
       ...(shared ? { value: first.value, dotted: first.dots > 0 } : {}),
@@ -317,6 +330,7 @@ export function selectionDurationInfo(score: Score, selection: UISelection): Sel
       ...(voices.length > 0 ? { voices } : {}),
       ...(hiddenRests !== undefined ? { hiddenRests } : {}),
       ...(chords ? { chords } : {}),
+      ...(hand ? { otherHand: hand.part?.index === 0 ? 'droite' : 'gauche' } : {}),
     }
   } catch {
     return { rests: false }
@@ -534,6 +548,25 @@ function apply(
         results,
         selection: selection.kind === 'notes' ? { kind: 'notes', ids: moved } : selection,
         summary: `${what}${where ? ` (${where})` : ''}`,
+      }
+    }
+    case 'hand': {
+      const target = inputs.length === 1 ? otherHand(score, inputs[0]) : undefined
+      if (!target) throw new EngineError('Choisissez des notes d’une seule main du piano.')
+      const below = target.part?.index === 1
+      if (action.direction !== undefined && below !== (action.direction === 1)) {
+        throw new EngineError(`Ces notes sont déjà à la main ${below ? 'droite' : 'gauche'}.`)
+      }
+      const result = changeStaff(score, { selection: inputs[0], staff: target.id })
+      const where = whereText(score, result.moved)
+      const hand = target.part?.index === 0 ? 'droite' : 'gauche'
+      const count = capitalized(plural(result.moved.length, 'note'))
+      return {
+        command: `Passer à la main ${hand}`,
+        results: [result],
+        // The notes moved, on the other hand (a range of measures would stay on the hand they left).
+        selection: { kind: 'notes', ids: result.moved },
+        summary: `${count} à la main ${hand}${result.merged ? ', en accords avec les notes déjà là' : ''}${where ? ` (${where})` : ''}`,
       }
     }
     case 'chords-detect':

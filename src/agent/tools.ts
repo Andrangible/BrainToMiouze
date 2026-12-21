@@ -20,7 +20,7 @@ import { applyRhythm } from '../engine/ops/applyRhythm'
 import { insertCapture } from '../engine/ops/insertCapture'
 import { setBarline } from '../engine/ops/setBarline'
 import { revoice } from '../engine/ops/revoice'
-import { changeVoice } from '../engine/ops/manual'
+import { changeStaff, changeVoice } from '../engine/ops/manual'
 import { GRIDS } from '../engine/capture/quantize'
 import { CAPTURE_TIMES, KEEPS } from '../engine/capture/render'
 import { INSTRUMENTS } from '../engine/model/instruments'
@@ -300,6 +300,20 @@ const setVoiceInput = z.strictObject({
       'Rewrite the measures of these notes in two voices: these notes (and the notes of their voice before and after them) ' +
         'in `voice`, every other note of those measures in this voice (e.g. the melody in 1, the chords in 2)',
     ),
+})
+
+const changeStaffInput = z.strictObject({
+  notes: z
+    .array(z.string())
+    .describe(
+      'Ids of the notes (heads or events) to move, from get_score_view, the selection or "Already in the score" of a capture; ' +
+        'a head id moves that note of a chord only',
+    ),
+  staff: z.string().describe('Staff to move them to: id or name, e.g. the other hand of the piano'),
+  voice: z
+    .int()
+    .optional()
+    .describe('Voice of that staff, 1 to 4, only when the user names one. Default: the first voice where they fit'),
 })
 
 const captureRef = z
@@ -691,6 +705,32 @@ export const TOOLS: ToolDefinition[] = [
         throw new EngineError(
           `Could not move these notes to voice ${input.voice} (message for the user: ${error.message}). ` +
             'Move fewer notes, or rewrite these measures in two voices with `others` (the other notes in another voice).',
+        )
+      }
+    },
+  }),
+  defineTool({
+    name: 'change_staff',
+    description:
+      'Move existing notes to another staff at the same place, above all to the other hand of a piano ("ces notes vont à la ' +
+      'main gauche", "le sol est joué par la main droite"). A tied note moves with its ties, a note of a tuplet with its ' +
+      'tuplet; where the staff has notes of the same values at the same places they make chords, where it has rests the ' +
+      'rests go, in the first voice where they fit. Never rewrite notes with insert_notes or insert_capture only to change ' +
+      'their staff.',
+    schema: changeStaffInput,
+    notStrict: true,
+    run: (score, input) => {
+      try {
+        return changeStaff(score, {
+          selection: { notes: input.notes },
+          staff: input.staff,
+          ...(input.voice !== undefined ? { voice: input.voice } : {}),
+        })
+      } catch (error) {
+        if (!(error instanceof EngineError)) throw error
+        throw new EngineError(
+          `Could not move these notes to staff ${input.staff} (message for the user: ${error.message}). ` +
+            'Move fewer notes, or give a voice of that staff that has rests there.',
         )
       }
     },

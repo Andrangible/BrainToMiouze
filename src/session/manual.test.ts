@@ -332,6 +332,38 @@ describe('manual commands', () => {
     expect(selectionDurationInfo(state.score, selection).tied).toBe(true)
   })
 
+  it('moves notes to the other hand of the piano, as one step', () => {
+    const score = createEmptyScore()
+    addStaff(score, { instrument: 'piano' })
+    setKeyTime(score, { key: { tonic: 'C', mode: 'major' }, time: { beats: 4, beatType: 4 } })
+    insertNotes(score, {
+      staff: score.staves[0].id,
+      measure: 1,
+      notes: [{ chord: ['C3', 'C5'], duration: 'whole' }],
+    })
+    const state = newSession(score)
+    const [c3] = headIds(state.score, 0)
+    const selection: UISelection = { kind: 'notes', ids: [c3] }
+    expect(selectionDurationInfo(state.score, selection).otherHand).toBe('gauche')
+    // Not up from the right hand: a failed entry, the score unchanged.
+    const refused = runManualCommand(state, { kind: 'hand', direction: -1 }, selection)
+    expect(refused.state.entries.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: expect.stringContaining('déjà à la main droite'),
+    })
+    expect(refused.state.score).toBe(state.score)
+    const outcome = runManualCommand(state, { kind: 'hand', direction: 1 }, selection)
+    expect(outcome.state.entries.at(-1)).toMatchObject({
+      command: 'Passer à la main gauche',
+      status: 'done',
+      summary: '1 note à la main gauche (Piano main gauche, mesure 1)',
+    })
+    expect(headIds(outcome.state.score, 1)).toEqual([c3])
+    expect(selectionDurationInfo(outcome.state.score, outcome.selection!).otherHand).toBe('droite')
+    expect(canUndo(outcome.state)).toBe(true)
+    expect(headIds(undo(outcome.state).score, 0)).toContain(c3)
+  })
+
   it('moves notes to another voice, splits and merges stems, each as one step', () => {
     let state = start()
     // A chord on the cello: C3 Eb3 G3 in a half note.

@@ -143,13 +143,17 @@ const FAMILIAR = 2
 /** A chord of the right hand this close (semitones: a fifth) is played by it: never torn apart (« Sursis »: A♭3–B3). */
 const CLOSE_CHORD = 7
 const FIGURE_ONSETS = 4
-/** A key released this long (ticks: a sixteenth) after an attack is no longer held by the hand there. */
-const REACH_HELD = SIXTEENTH
+/**
+ * How fast the left hand moves (semitones per second: four octaves) from one onset to the next. With the
+ * pedal, a bass need not be held by the finger (André, 21 Dec. 2026): the notes struck together fit
+ * in its reach, and the hand has time to move from its last onset (an E2 bass, then E3–G3 a beat later).
+ */
+const LEFT_SPEED = 48
 
 /**
  * The melody first: the melodic line of the whole capture (`melodyLine`) stays in the right hand, and
- * the other notes of each onset go to the left hand when it can play them, with the notes it still
- * holds, within a ninth and under the melody; otherwise the onset keeps the split by register. André,
+ * the other notes of each onset go to the left hand when it can play them (within a ninth, and coming
+ * from its last onset in the time between them: the pedal holds the bass) and under the melody; otherwise the onset keeps the split by register. André,
  * 21 Dec. 2026 (a waltz played on the Surface's microphone: C3 then E3–G3 twice under F4 F♯4 G4): « when a
  * melodic line is found and the rest, the accompaniment, can physically be played by the other hand,
  * it goes together in that hand ». The split by register gave G3 to the right hand, under the melody.
@@ -169,49 +173,69 @@ function melodyFirst(onsets: Onset[], split: Map<Onset['notes'], Record<Hand, nu
         })),
     })),
   )
-  // The left hand's notes so far, with the tick where their keys are released.
-  const held: { midi: number; release: number }[] = []
-  // The pitches of the left hand's last onsets: its accompaniment figure.
+  // The pitches of the left hand's last onsets: its accompaniment figure; and its last onset.
   const figure: number[][] = []
+  let last: { midis: number[]; time: number } | undefined
   let melody: number | undefined
+  const span = (midis: number[]) => Math.max(...midis) - Math.min(...midis)
   placed.forEach((onset, i) => {
-    const start = timing.start.get(onset.notes)!
-    const holding = held.filter((note) => note.release > start + REACH_HELD).map((note) => note.midi)
     const recent = figure.slice(-FIGURE_ONSETS).flat()
-    const span = (midis: number[]) => Math.max(...midis) - Math.min(...midis)
+    // Notes the left hand can strike together, coming from its last onset: within its reach, and the
+    // hand moved (beyond its reach) no faster than it can in the time between them.
+    const playable = (midis: number[]) =>
+      span(midis) <= LEFT_REACH &&
+      (!last || span([...midis, ...last.midis]) - LEFT_REACH <= LEFT_SPEED * Math.max(0, onset.time - last.time))
     let top = line[i]
     // Where the melody rests, the line may take a note of the accompaniment (G3 of the waltz): under
-    // middle C, with the notes the left hand plays or holds there, within its reach, it is the left hand's.
+    // middle C, struck with other notes the left hand can play with it, or alone not above its figure (a
+    // bass: C3 after G♯2 and D♯3–G3).
     if (top !== undefined && top < MIDDLE_C) {
-      const others = [...onset.midis.filter((midi) => midi !== top), ...holding]
-      if (others.length > 0 && span([top, ...others]) <= LEFT_REACH) top = undefined
+      const others = onset.midis.filter((midi) => midi !== top)
+      const accompanies = others.length > 0 || (recent.length > 0 && top <= Math.max(...recent) + FAMILIAR)
+      if (accompanies && last && playable([top, ...others])) top = undefined
     }
     if (top !== undefined) melody = top
     const rest = onset.midis.filter((midi) => midi !== top)
     const own = split.get(onset.notes)!
-    // The left hand takes the lowest notes it can reach, with those it holds; the right hand the others.
+    // The left hand takes the lowest notes it can play, under middle C (unless it has them already); the
+    // right hand the others.
     let reach = 0
-    while (reach < rest.length && span([...rest.slice(0, reach + 1), ...holding]) <= LEFT_REACH) reach++
+    while (
+      reach < rest.length &&
+      (rest[reach] < MIDDLE_C || own.left.includes(rest[reach])) &&
+      playable(rest.slice(0, reach + 1))
+    )
+      reach++
     const right = [...rest.slice(reach), ...(top === undefined ? [] : [top])].sort((a, b) => a - b)
     // Only towards the left hand (a chord too wide for it, a spread bass, keeps the split by register),
-    // only under middle C (a chord of the right hand alone stays there), near the left hand's figure, and
-    // only when the right hand is left with one note: a chord of the right hand under its melody stays whole.
+    // only under middle C (a chord of the right hand alone stays there), near the left hand's figure and
+    // keeping a close chord of the right hand whole when the hands share the onset, and only when the right hand is
+    // left with one note: a chord of the right hand under its melody stays whole.
     const moved = rest.slice(0, reach).filter((midi) => !own.left.includes(midi))
+    // The whole onset moves (the hands do not share it): no octave under the melody, no chord torn.
+    const whole = right.length === 0 && own.left.length === 0
     if (
       reach > 0 &&
       melody !== undefined &&
       rest[reach - 1] < melody &&
       right.length <= 1 &&
-      !(own.right.length > 1 && span(own.right) <= CLOSE_CHORD && moved.some((midi) => own.right.includes(midi))) &&
-      moved.every((midi) => midi < MIDDLE_C && recent.some((other) => Math.abs(other - midi) <= FAMILIAR)) &&
+      !(
+        !whole &&
+        own.right.length > 1 &&
+        span(own.right) <= CLOSE_CHORD &&
+        moved.some((midi) => own.right.includes(midi))
+      ) &&
+      moved.every((midi) => midi < MIDDLE_C) &&
+      (whole || moved.every((midi) => recent.some((other) => Math.abs(other - midi) <= FAMILIAR))) &&
       right.every((midi) => !own.left.includes(midi))
     ) {
       own.left = rest.slice(0, reach)
       own.right = right
     }
-    if (own.left.length > 0) figure.push(own.left)
-    for (const entry of onset.notes)
-      if (own.left.includes(entry.note.midi!)) held.push({ midi: entry.note.midi!, release: timing.release(entry) })
+    if (own.left.length > 0) {
+      figure.push(own.left)
+      last = { midis: own.left, time: onset.time }
+    }
   })
 }
 

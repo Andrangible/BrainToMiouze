@@ -25,6 +25,7 @@ import {
   voiceEvents,
 } from '../voices'
 import { collapseRests } from './delete'
+import { findStaff } from './staves'
 
 /** An event of a staff with its measure index and its offset in the measure. */
 interface Placed {
@@ -1141,10 +1142,12 @@ function moveHeads(
   voice: number,
   picks: Map<Event, NoteHead[]>,
   target: number,
-  options: { mergeOnly?: boolean } = {},
+  options: { mergeOnly?: boolean; staff?: Staff } = {},
 ): { moved: string[]; merged: boolean } {
   const lane = { staff, voice }
-  const to = { staff, voice: target }
+  // The staff of the other voice: the same one, or another (the other hand of a piano).
+  const toStaff = options.staff ?? staff
+  const to = { staff: toStaff, voice: target }
   const flat = placedEvents(score, lane)
   // The heads that move, by index into the voice, tie chains included.
   const moving = new Map<number, Set<NoteHead>>()
@@ -1176,7 +1179,8 @@ function moveHeads(
   const moved: string[] = []
   let merged = false
   const touched = new Set(sorted.map((index) => flat[index].measure))
-  const where = (placed: Placed) => `${staff.name}, mesure ${placed.measure + 1}`
+  const where = (placed: Placed) => `${toStaff.name}, mesure ${placed.measure + 1}`
+  const voiceText = toStaff === staff ? `la voix ${target + 1}` : `${toStaff.name}, voix ${target + 1}`
   for (const run of runs) {
     const first = flat[run[0]]
     const from = startOf(score, first)
@@ -1189,11 +1193,11 @@ function moveHeads(
     const exact =
       pairs.every(Boolean) &&
       overlapping.length === run.length &&
-      overlapping.every((placed) => holder(staff, placed, target))
+      overlapping.every((placed) => holder(toStaff, placed, target))
     const notes = overlapping.some((placed) => placed.event.kind === 'note')
     if (!exact && notes) {
       throw new EngineError(
-        `Impossible de passer ces notes dans la voix ${target + 1} (${where(first)}) : ` +
+        `Impossible de passer ces notes dans ${voiceText} (${where(first)}) : ` +
           'elle a déjà des notes à cet endroit, d’autres valeurs. Effacez-les, ou choisissez une autre voix.',
       )
     }
@@ -1254,7 +1258,7 @@ function moveHeads(
         const copy = copies[k]
         if (copy.kind !== 'note') return
         const pair = pairs[k]!
-        const events = holder(staff, pair, target)!
+        const events = holder(toStaff, pair, target)!
         const there = pair.event
         if (there.kind === 'note') {
           const fresh = copy.heads.filter((head) => !there.heads.some((other) => samePitch(other.pitch, head.pitch)))
@@ -1268,7 +1272,7 @@ function moveHeads(
         void index
       })
     } else {
-      writeAt(score, to, from, copies, 'Changement de voix')
+      writeAt(score, to, from, copies, toStaff === staff ? 'Changement de voix' : 'Changement de portée')
       for (const copy of copies) if (copy.kind === 'note') moved.push(...copy.heads.map((head) => head.id))
     }
   }
@@ -1278,9 +1282,9 @@ function moveHeads(
   for (const index of touched) {
     const length = measureLength(score.measures[index].time)
     tidyRests(staff.measures[index], voice, length)
-    tidyRests(staff.measures[index], target, length)
+    tidyRests(toStaff.measures[index], target, length)
   }
-  for (const measure of staff.measures) {
+  for (const measure of new Set([...staff.measures, ...toStaff.measures])) {
     measureVoices(measure).forEach((events, index) => setVoiceEvents(measure, index, collapseRests(score, events)))
     trimVoices(measure)
   }
@@ -1414,6 +1418,89 @@ export function mergeStems(score: Score, params: { selection: SelectionInput }):
     throw new EngineError('Rien à fusionner : il faut des notes de même valeur au même endroit dans deux voix.')
   }
   return { moved, merged: true, changedIds: moved, warnings: [], summary: `Merged ${moved.length} note head(s)` }
+}
+
+/**
+ * The other hand of the piano the selected notes are on: the other staff of their part, when they are
+ * all on one staff of a part of two staves; undefined otherwise (another instrument, both hands).
+ */
+export function otherHand(score: Score, input: SelectionInput): Staff | undefined {
+  const notes = resolveSelection(score, input).events.filter((entry) => entry.event.kind === 'note')
+  const staves = new Set(notes.map((entry) => entry.staff))
+  if (staves.size !== 1) return undefined
+  const [staff] = staves
+  if (!staff.part) return undefined
+  const partId = staff.part.id
+  return score.staves.find((other) => other !== staff && other.part?.id === partId)
+}
+
+/**
+ * Moves the selected notes (or single heads of chords) to another staff, at the same place: the
+ * other hand of a piano (« ces notes vont à la main gauche »), or any staff. In `voice` (1-based)
+ * when given; otherwise in the first voice of that staff where they fit, as `changeVoice` places
+ * them: chords with notes of the same values at the same places, or in place of rests.
+ */
+export function changeStaff(
+  score: Score,
+  params: { selection: SelectionInput; staff: string; voice?: number },
+): ChangeVoiceResult {
+  const target = findStaff(score, params.staff)
+  if (
+    params.voice !== undefined &&
+    (!Number.isInteger(params.voice) || params.voice < 1 || params.voice > MAX_VOICES)
+  ) {
+    throw new EngineError(`La voix ${params.voice} n’existe pas : une portée a les voix 1 à ${MAX_VOICES}.`)
+  }
+  const first = picksOf(score, params.selection)
+  if (first.length === 0) throw new EngineError(NO_NOTES)
+  if (first.every(({ lane }) => lane.staff === target)) {
+    throw new EngineError(`Les notes choisies sont déjà sur la portée ${target.name}.`)
+  }
+  const voices = params.voice !== undefined ? [params.voice - 1] : Array.from({ length: MAX_VOICES }, (_, v) => v)
+  // Moves the notes of `into` to `voice` of the target staff.
+  const move = (into: Score, voice: number): ChangeVoiceResult => {
+    const staff = findStaff(into, target.id)
+    const moved: string[] = []
+    let merged = false
+    for (const { lane, picks } of picksOf(into, params.selection)) {
+      if (lane.staff === staff) continue
+      const result = moveHeads(into, lane.staff, lane.voice, picks, voice, { staff })
+      moved.push(...result.moved)
+      merged ||= result.merged
+    }
+    const heads = new Set(moved)
+    const events = staff.measures.flatMap((measure) =>
+      measureVoices(measure).flatMap((list) =>
+        list.filter((event) => event.kind === 'note' && event.heads.some((head) => heads.has(head.id))),
+      ),
+    )
+    return {
+      moved,
+      merged,
+      changedIds: moved,
+      warnings: rangeWarnings(staff, events),
+      summary: `Moved ${moved.length} note head(s) to ${staff.id} "${staff.name}", voice ${voice + 1}`,
+    }
+  }
+  let refusal: unknown
+  for (const voice of voices) {
+    // Tried on a copy: a refusal may come after part of the notes moved.
+    try {
+      move(structuredClone(score), voice)
+    } catch (error) {
+      if (!(error instanceof EngineError)) throw error
+      refusal ??= error
+      continue
+    }
+    return move(score, voice)
+  }
+  if (params.voice === undefined) {
+    throw new EngineError(
+      `Impossible de passer ces notes sur ${target.name} : aucune de ses voix n’a de place pour elles ` +
+        '(des notes d’autres valeurs aux mêmes endroits dans les voix 1 à 4).',
+    )
+  }
+  throw refusal
 }
 
 /** The voices (1-based) of the selected notes. */

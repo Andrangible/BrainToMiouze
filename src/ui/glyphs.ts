@@ -38,6 +38,8 @@ export type GlyphName =
   | 'split'
   | 'merge'
   | 'hide-rest'
+  | 'hand-up'
+  | 'hand-down'
   | 'chords'
   | 'chords-detect'
   | 'chords-write'
@@ -172,6 +174,14 @@ const stemDown = (x: number, y: number, bottom: number) => stem(x - 4.1, y + 0.8
 const stemUp = (x: number, y: number, top: number) => stem(x + 2.7, top, y - 0.8)
 const rightArrow = (x: number, y: number) =>
   `<path d="M${x} ${y}h4.4M${x + 2.2} ${y - 2.3}l2.3 2.3-2.3 2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+/** Two staves (three lines each) and a note going from one to the other: down (1) or up (-1). */
+const handMove = (direction: 1 | -1) => {
+  const lines = (y: number) =>
+    [0, 3, 6].map((dy) => `<rect x="2" y="${y + dy}" width="20" height="0.9" opacity="0.55"/>`).join('')
+  const [from, to] = direction === 1 ? [4.5, 18.5] : [18.5, 4.5]
+  const arrow = `<path d="M15 ${from}V${to - 3.2 * direction}M12.6 ${to - 4.6 * direction}l2.4 ${2.8 * direction} 2.4 ${-2.8 * direction}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+  return lines(1.5) + lines(15.5) + head(8, from) + arrow
+}
 /** Drawn at 80 % around the center, for the symbols with two figures. */
 const smaller = (body: string) => `<g transform="translate(12 12) scale(0.8) translate(-12 -12)">${body}</g>`
 /** Two notes on one beat, as two voices: the upper one stem up, the lower one stem down. */
@@ -195,6 +205,9 @@ Object.assign(OTHERS, {
     `<g opacity="0.5">${RESTS.quarter}</g>` +
     `<path d="M5 20L19 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
   merge: smaller(twoVoices(2.6) + rightArrow(9.3, 11.5) + chord(19.3)),
+  // A note leaving one staff for the other, under or over it: the other hand of the piano.
+  'hand-down': handMove(1),
+  'hand-up': handMove(-1),
 })
 
 /** A chord symbol written above a line of the staff (fixed texts of this module only). */

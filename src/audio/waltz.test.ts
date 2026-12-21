@@ -80,3 +80,39 @@ describe('hands of a waltz: the melody first', () => {
     expect(first.kind === 'note' && first.heads.map((head) => midiNumber(head.pitch))).toEqual([48])
   })
 })
+
+describe('hands: the pedal holds the bass', () => {
+  it('gives the left hand a chord far above its bass, when it has the time to move', () => {
+    // Three measures at quarter = 120 (0.5 s): E2 sounding a whole measure (the pedal, or the
+    // microphone, which hears no key), then G3–B3 on beats 2 and 3, under B4 in the right hand.
+    const notes = [0, 1.5, 3].flatMap((bar) => [
+      { midi: 40, start: bar, duration: 1.4, confidence: 1 },
+      { midi: 71, start: bar, duration: 1.4, confidence: 1 },
+      ...[0.5, 1].flatMap((beat) =>
+        [55, 59].map((midi) => ({ midi, start: bar + beat, duration: 0.4, confidence: 1 })),
+      ),
+    ])
+    const score = createEmptyScore()
+    setKeyTime(score, { key: { tonic: 'E', mode: 'minor' }, time: { beats: 3, beatType: 4 } })
+    addStaff(score, { instrument: 'piano' })
+    addCapture(score, { kind: 'notes', duration: 4.5, notes })
+    insertCapture(score, {
+      capture: 'c1',
+      staff: score.staves[0].id,
+      measure: 1,
+      grid: 'auto',
+      keep: 'both',
+      chords: 'split',
+      tempo: 120,
+    })
+    expect(validateScore(score)).toEqual([])
+    const pitches = (staff: number) =>
+      score.staves[staff].measures.flatMap((measure) =>
+        measureEvents(measure).flatMap((event) =>
+          event.kind === 'note' ? event.heads.map((head) => midiNumber(head.pitch)) : [],
+        ),
+      )
+    expect(new Set(pitches(0))).toEqual(new Set([71]))
+    expect(new Set(pitches(1))).toEqual(new Set([40, 55, 59]))
+  })
+})

@@ -16,6 +16,7 @@ import { deleteSelection } from './ops/delete'
 import { double } from './ops/double'
 import {
   changeDuration,
+  changeStaff,
   changeVoice,
   insertEvent,
   mergeStems,
@@ -252,6 +253,47 @@ describe('several voices per staff', () => {
     expect(voice(right, 3).slice(0, 2)).toEqual(['r/half A4~/half', 'A4/half r/half'])
     expect(voice(right, 2).slice(0, 2)).toEqual(['r/quarter G4/quarter r/half', 'r/half G4/half'])
     expect(validateScore(score)).toEqual([])
+  })
+
+  it('moves notes to the other hand, in the first voice where they fit', () => {
+    const { score, right, left } = piano()
+    // The inner voice of the right hand, measure 2, goes to the empty left hand: its voice 1.
+    const inner = ids(voiceEvents(right.measures[1], 1))
+    const result = changeStaff(score, { selection: { notes: inner }, staff: left.id })
+    expect(voice(left, 1)[1]).toBe('A4/half G4/half')
+    // The A4 tied into measure 2 goes with the note it is tied to.
+    expect(voice(left, 1)[0]).toBe('r/half A4~/half')
+    expect(voice(right, 2).slice(0, 2)).toEqual(['r/quarter G4/quarter r/half', undefined])
+    expect(voice(right, 1)[1]).toBe('C5/whole')
+    expect(result.moved).toEqual(
+      [...ids(voiceEvents(left.measures[0], 0)), ...inner].filter((id) => id.startsWith('n')),
+    )
+    expect(result.summary).toContain('voice 1')
+    expect(validateScore(score)).toEqual([])
+  })
+
+  it('makes chords with the notes of the other hand, or takes another voice', () => {
+    const { score, right, left } = piano()
+    writeMeasure(score, left, 3, [note(['C3', 'E3'], 'half'), note('G2', 'half')])
+    writeMeasure(score, right, 3, [note(['G3', 'E5'], 'half'), note('D5', 'quarter'), note('G3', 'quarter')])
+    const [chord, , low] = voiceEvents(right.measures[2], 0)!
+    const g3 = chord.kind === 'note' ? chord.heads.find((head) => formatPitch(head.pitch) === 'G3')!.id : ''
+    // G3 of the chord joins C3–E3 in the left hand; the lone G3 on beat 4 needs voice 2 there.
+    expect(changeStaff(score, { selection: { notes: [g3] }, staff: left.id }).merged).toBe(true)
+    changeStaff(score, { selection: { notes: ids([low]) }, staff: left.id })
+    expect(voice(left, 1)[2]).toBe('C3+E3+G3/half G2/half')
+    expect(voice(left, 2)[2]).toBe('r/half r/quarter G3/quarter')
+    expect(voice(right, 1)[2]).toBe('E5/half D5/quarter r/quarter')
+    expect(validateScore(score)).toEqual([])
+    // In a voice given by the user, or nowhere: refused, the score unchanged.
+    const [e5, d5] = voiceEvents(right.measures[2], 0)!
+    const before = JSON.stringify(score)
+    // D5 on beat 3: voice 1 of the left hand holds G2 there, a half note.
+    expect(() => changeStaff(score, { selection: { notes: ids([d5]) }, staff: left.id, voice: 1 })).toThrow(
+      'Impossible de passer ces notes dans Piano main gauche, voix 1',
+    )
+    expect(JSON.stringify(score)).toBe(before)
+    expect(() => changeStaff(score, { selection: { notes: ids([e5]) }, staff: right.id })).toThrow('déjà sur la portée')
   })
 
   it('splits the stems of a chord and merges them back', () => {

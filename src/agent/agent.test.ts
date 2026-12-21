@@ -44,6 +44,7 @@ describe('runCommand', () => {
       'add_dynamic',
       'delete',
       'set_voice',
+      'change_staff',
       'set_chord_symbols',
       'set_barline',
       'get_score_view',
