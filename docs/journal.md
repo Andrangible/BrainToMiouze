@@ -462,6 +462,16 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 23 déc. 2026 — Troisième envoi : la retranscription qui ne change rien, note pointée sans hauteur
+
+Envoi `sessions/2026-12-23-014504-telephone` (build 120, sans message) : la même prise en 6/8 rouverte en `.mid`. « transcris en 6/8, 90 à la noire pointée » (Haiku) donne du premier coup la main gauche en croches et les duolets. « améliore la quantization, main gauche en croches, main droite en duolets » échoue avec Haiku (5 requêtes, 20 s), réussit avec Sonnet 5.6 (3 requêtes, 12 s).
+
+- **La retouche n'avait rien à changer** : sur cette prise, `auto` et `eighth_duplet` donnent la même partition, à la note près. L'outil ne le disait pas : Haiku a relu les mesures 1 à 6 et s'est mis à corriger à la main ; Sonnet a annoncé une nouvelle transcription. `insert_capture` dit maintenant que rien n'a changé, et de demander quelles mesures corriger.
+- **Trois fois le même appel sans hauteur** : `{duration: "quarter", dots: 1, …}`. En mode strict, les clés s'écrivent dans l'ordre du schéma : `dots` venait après `pitch`, donc une note commencée « noire, pointée » ne pouvait plus recevoir sa hauteur. `dots` passe juste après `duration`, et le message d'erreur le dit.
+- **M. 13 et 14** : la main gauche joue si♭2 la♭3 do4 la♭3 do4 la♭3, mais les do4 (et un la♭3 frappé avec la mélodie) allaient à la main droite. `fillEighths` exigeait que la croche d'après soit déjà à la main gauche : deux croches manquantes de suite se bloquaient. Il regarde maintenant jusqu'à trois croches plus loin, et passe par-dessus la même note rejouée seule. Les 47 autres mesures sont inchangées.
+- Le filtre du journal marche : plus aucun avertissement de Verovio depuis le build 119.
+- OneDrive demande toujours la reconnexion.
+
 ### 23 déc. 2026 — Une prise en 6/8 avec duolets : limite de Haiku ? Coût des commandes, modèles 5.6, O&F
 
 Envois `sessions/2026-12-23-004347-telephone` (prise MIDI et son du téléphone) et `…-005549-telephone` (la même prise ouverte en `.mid`) : 433 notes, si♭ mineur, 6/8, 49 mesures. Demandes d'André : est-ce la limite de Haiku ? essayer Sonnet 5.6 et l'ajouter aux choix (liste dynamique ?), ne plus imprimer le nom d'un instrument seul, vérifier Onsets & Frames, puis afficher le coût des commandes dans l'historique.

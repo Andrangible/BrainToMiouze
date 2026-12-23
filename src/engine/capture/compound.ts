@@ -29,6 +29,8 @@ const FILL_REACH = 5
 const FILL_VELOCITY = 15
 /** The left hand's last notes. */
 const FILL_RECENT = 4
+/** The left hand comes back at most this long after a missing eighth: two in a row may be missing. */
+const FILL_GAP = 3 * EIGHTH
 
 /** The onsets placed again, with the left hand's pitches in each. */
 export interface Tidied {
@@ -172,11 +174,12 @@ export function tidyCompound(entries: PlacedOnset[], options: CompoundOptions): 
 /**
  * Eighths missing from a steady left hand that the right hand was given: a soft note under the melody
  * around it, or the bottom of a chord that the left hand has just played (B♭2 A♭3 C4 A♭3 C4 A♭3 under a
- * held F4: both C4 went to the right hand, over middle C).
+ * held F4: every C4 went to the right hand, over middle C, and an A♭3 struck with the melody too).
  */
 function fillEighths(parts: Part[]): void {
   const lefts = parts.filter((part) => part.hand === 'left')
   const velocity = (notes: Notes) => Math.max(...notes.map((entry) => entry.note.velocity ?? Infinity))
+  const isAlone = (part: Part, midi: number) => part.notes.length === 1 && part.notes[0].note.midi === midi
   const top = (part: Part | undefined) => part && Math.max(...part.notes.map((entry) => entry.note.midi!))
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]
@@ -184,7 +187,7 @@ function fillEighths(parts: Part[]): void {
     const after = lefts.findIndex((other) => other.start >= part.start)
     if (after < 1 || lefts[after].start === part.start) continue
     const [previous, next] = [lefts[after - 1], lefts[after]]
-    if (part.start - previous.start !== EIGHTH || next.start - part.start > 2 * EIGHTH) continue
+    if (part.start - previous.start !== EIGHTH || next.start - part.start > FILL_GAP) continue
     const recent = lefts.slice(Math.max(0, after - FILL_RECENT), after).flatMap((other) => other.notes)
     const pitches = recent.map((entry) => entry.note.midi!)
     const [lowest, ...others] = part.notes
@@ -199,7 +202,8 @@ function fillEighths(parts: Part[]): void {
       i++
     } else {
       const before = top(parts.slice(0, i).findLast((other) => other.hand === 'right'))
-      const following = top(parts.slice(i + 1).find((other) => other.hand === 'right'))
+      // The melody after it: past the same note struck again alone, which may be missing from the left hand too.
+      const following = top(parts.slice(i + 1).find((other) => other.hand === 'right' && !isAlone(other, midi)))
       const under = before !== undefined && following !== undefined && midi < before && midi < following
       if (!under || midi > Math.max(...pitches) + FILL_REACH) continue
       moved = { ...part, hand: 'left' }

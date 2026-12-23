@@ -597,8 +597,26 @@ describe('rubato', () => {
       expect(right[36]).toBe('2:3[Ab4e Bb4e] 2:3[F4e Ab4e]')
       // C4, over middle C, stays in the figure of the left hand.
       expect(left[36]).toBe('Db3e Ab3e C4e Ab3e F3e Ab3e')
+      // Eighths missing one after the other, given to the right hand with the melody or over middle C.
+      expect(left.slice(12, 14)).toEqual(Array(2).fill('Bb2e Ab3e C4e Ab3e C4e Ab3e'))
       // Nearly every measure of the left hand is six eighths, without a tied sixteenth.
       expect(left.filter((m) => /\ds/.test(m)).length).toBeLessThanOrEqual(4)
+    })
+
+    it('says when writing the take again changes nothing', () => {
+      const { sc } = write('auto')
+      const again = (measure: number) =>
+        insertCapture(sc, {
+          capture: 'c1',
+          staff: sc.staves[0].id,
+          measure,
+          grid: 'eighth_duplet',
+          keep: 'both',
+          chords: 'split',
+          tempo: 135,
+        }).summary
+      expect(again(1)).toContain('Nothing changed')
+      expect(again(2)).not.toContain('Nothing changed')
     })
 
     it('exports the duplets as 2 in the time of 3, read back alike', () => {

@@ -125,8 +125,10 @@ const setKeyTimeInput = z.strictObject({
 
 const noteInput = z.strictObject({
   // Required key first: with strict tools, Claude writes the keys in schema order, so a note started with
-  // "duration" could no longer get its pitch or chord (corpus run of 9 Dec. 2026).
+  // "duration" could no longer get its pitch or chord (corpus run of 9 Dec. 2026). The dots come next, as they
+  // are said ("dotted quarter"): after the pitch, a note begun "duration, dots" had lost it (23 Dec. 2026).
   duration: z.enum(NOTE_VALUES).describe('Written note value'),
+  dots: z.int().optional().describe('0, 1 or 2 dots'),
   pitch: z
     .string()
     .optional()
@@ -140,7 +142,6 @@ const noteInput = z.strictObject({
       'Several pitches for a chord, instead of "pitch", written like "pitch". Without octaves, the first is placed near the central register and the next ones are stacked above it',
     ),
   rest: z.boolean().optional().describe('true for a rest instead of a note'),
-  dots: z.int().optional().describe('0, 1 or 2 dots'),
   tie: z
     .boolean()
     .optional()

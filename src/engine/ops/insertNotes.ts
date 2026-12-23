@@ -120,7 +120,10 @@ export function buildEvents(score: Score, staff: Staff, notes: NoteInput[], wher
     const base = { id: newId(score, 'e'), value: input.duration, dots, ...(refs[index] ? { tuplet: refs[index] } : {}) }
     const names = input.chord?.length ? input.chord : input.pitch ? [input.pitch] : []
     if (input.rest || names.length === 0) {
-      if (!input.rest) throw new EngineError(`Note ${index + 1} has no pitch: give "pitch", "chord", or rest: true`)
+      if (!input.rest)
+        throw new EngineError(
+          `Note ${index + 1} has no pitch: write "pitch", "chord" or rest: true right after its duration and dots`,
+        )
       return { kind: 'rest', ...base }
     }
     // A chord without octaves is stacked up from its first note, placed near the central register.

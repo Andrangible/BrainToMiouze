@@ -166,7 +166,23 @@ export function renderedText(
   return parts.join(', ')
 }
 
+/** What is written on the staves and the measures, whatever the ids. */
+const writtenText = (score: Score) =>
+  JSON.stringify([score.staves, score.measures], (_key, value: unknown) =>
+    typeof value === 'string' && /^[a-z]\d+$/.test(value) ? undefined : value,
+  )
+
+/**
+ * The same capture written over itself gives the same notes with many grids: told so, the model does not
+ * announce a new transcription, nor go over the notes by hand (23 Dec. 2026).
+ */
+const UNCHANGED =
+  '. Nothing changed: these are exactly the notes that were already written, this is how the engine reads the take. ' +
+  'Another call with the same tempo or a rewriting by hand would not make it cleaner: tell the user that the score is ' +
+  'the same as before, and ask which measures are wrong if the command does not say'
+
 export function insertCapture(score: Score, params: InsertCaptureParams): OpResult {
+  const before = writtenText(score)
   const capture = findCapture(score, params.capture)
   const staff = findStaff(score, params.staff)
   const voice = voiceIndex(params.voice)
@@ -315,7 +331,8 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
       (octave && params.keep !== 'rhythm' ? `; shifted ${octave > 0 ? '+' : ''}${octave} octave(s)` : '') +
       (params.time
         ? `. A measure added after these would copy the time of the last one: before writing the next part, set its time with set_key_time at measure ${score.measures.length + 1} (this adds the measure)`
-        : ''),
+        : '') +
+      (writtenText(score) === before ? UNCHANGED : ''),
   }
 }
 
