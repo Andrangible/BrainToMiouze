@@ -130,6 +130,9 @@
   let draft = $state<StoredSettings>({ active: 'gemini', byKind: {} })
   let models = $state<string[]>([])
   let modelsError = $state<string | undefined>()
+  /** « Autre… »: the model's name is typed instead of chosen in the list. */
+  let typedModel = $state(false)
+  const OTHER_MODEL = '…'
   let loadingModels = $state(false)
 
   const kinds = Object.keys(PROVIDER_LABELS) as ProviderKind[]
@@ -155,6 +158,7 @@
       modelsError = undefined
       page = undefined
       active = 'agent'
+      typedModel = false
       initial = JSON.stringify($state.snapshot(draft))
       dialog.showModal()
       // Claude's newest models, without a click; the ones known here stay when it fails.
@@ -181,8 +185,19 @@
       : OPENAI_PRESETS[draft.active].help,
   )
 
+  const defaultModel = $derived(
+    draft.active === 'claude'
+      ? CLAUDE_MODELS[0]
+      : draft.active === 'openai'
+        ? ''
+        : OPENAI_PRESETS[draft.active].defaultModel,
+  )
+  /** The models of the list, with the chosen one when it is not among them. */
+  const modelChoices = $derived(current?.model && !models.includes(current.model) ? [current.model, ...models] : models)
+
   function changeKind(): void {
     ensure(draft.active)
+    typedModel = false
     models = draft.active === 'claude' ? [...CLAUDE_MODELS] : []
     modelsError = undefined
   }
@@ -203,8 +218,10 @@
       const kind = draft.active
       const found = await availableModels($state.snapshot(current))
       if (kind !== draft.active) return
-      if (found.length > 0) models = found
-      else if (!quiet) modelsError = 'Aucun modèle renvoyé.'
+      if (found.length > 0) {
+        models = found
+        if (!quiet) typedModel = false
+      } else if (!quiet) modelsError = 'Aucun modèle renvoyé.'
     } catch (error) {
       if (!quiet) modelsError = error instanceof Error ? error.message : String(error)
     } finally {
@@ -412,32 +429,42 @@
               <label>
                 Modèle
                 <div class="row">
-                  <input
-                    bind:value={current.model}
-                    list="model-list"
-                    placeholder={draft.active === 'claude'
-                      ? CLAUDE_MODELS[0]
-                      : draft.active === 'openai'
-                        ? 'Choisir un modèle'
-                        : OPENAI_PRESETS[draft.active].defaultModel}
-                    spellcheck="false"
-                  />
+                  {#if models.length > 0 && !typedModel}
+                    <!-- A real list: a text field with suggestions only shows those that match its text. -->
+                    <select
+                      aria-label="Modèle"
+                      value={current.model}
+                      onchange={(event) => {
+                        const chosen = event.currentTarget.value
+                        if (chosen === OTHER_MODEL) typedModel = true
+                        else current.model = chosen
+                      }}
+                    >
+                      <option value="">{defaultModel ? `Par défaut (${defaultModel})` : 'Choisir un modèle'}</option>
+                      {#each modelChoices as model (model)}
+                        <option value={model}>{model}</option>
+                      {/each}
+                      <option value={OTHER_MODEL}>Autre…</option>
+                    </select>
+                  {:else}
+                    <input
+                      aria-label="Modèle"
+                      bind:value={current.model}
+                      placeholder={defaultModel || 'Choisir un modèle'}
+                      spellcheck="false"
+                    />
+                  {/if}
                   <button type="button" class="secondary" onclick={() => loadModels()} disabled={loadingModels}>
                     {loadingModels ? 'Chargement…' : 'Charger la liste'}
                   </button>
                 </div>
-                <datalist id="model-list">
-                  {#each models as model (model)}
-                    <option value={model}></option>
-                  {/each}
-                </datalist>
               </label>
               {#if modelsError}<p class="error">{modelsError}</p>{/if}
               {#if draft.active === 'claude'}
                 <p class="help">{priceText(current.model || CLAUDE_MODELS[0])}</p>
               {/if}
               {#if models.length > 0 && draft.active !== 'claude'}
-                <p class="help">{models.length} modèles disponibles : choisissez-en un dans la liste du champ.</p>
+                <p class="help">{models.length} modèles disponibles.</p>
               {/if}
 
               {#if draft.active === 'claude'}
@@ -1107,8 +1134,10 @@
     flex: 0 0 110px;
   }
 
-  .row input {
+  .row input,
+  .row select {
     flex: 1;
+    min-width: 0;
   }
 
   .help {

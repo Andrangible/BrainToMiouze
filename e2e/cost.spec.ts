@@ -44,7 +44,20 @@ test('the history shows what a command cost, and the settings list the models of
   await page.screenshot({ path: test.info().outputPath('history.png') })
 
   await page.getByRole('button', { name: /Agent/ }).first().click()
-  await expect(page.locator('#model-list option')).toHaveCount(2)
-  await expect(page.locator('#model-list option').nth(1)).toHaveAttribute('value', 'claude-sonnet-9')
+  // Every model is offered, whatever the one chosen now.
+  const list = page.getByRole('combobox', { name: 'Modèle' })
+  await expect(list).toHaveValue('claude-sonnet-5-6')
+  await expect(list.locator('option')).toHaveText([
+    'Par défaut (claude-haiku-5-5)',
+    'claude-sonnet-5-6',
+    'claude-haiku-5-5',
+    'claude-sonnet-9',
+    'Autre…',
+  ])
   await expect(page.getByText('2 $ US par million de jetons envoyés, 10 $ US')).toBeVisible()
+  await list.selectOption('claude-haiku-5-5')
+  await expect(page.getByText('0,1 $ US par million de jetons envoyés')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('settings.png') })
+  await list.selectOption('Autre…')
+  await expect(page.getByRole('textbox', { name: 'Modèle' })).toHaveValue('claude-haiku-5-5')
 })
