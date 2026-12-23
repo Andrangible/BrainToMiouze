@@ -3,40 +3,27 @@
  * The agent loop is ours (shared with the OpenAI-compatible adapter), so this is one request per turn.
  */
 import Anthropic from '@anthropic-ai/sdk'
+import { claudeLabel } from '../cost'
 import {
+  addUsage,
   type AgentMessage,
   type LLMProvider,
   ProviderError,
   type ProviderRequest,
   type ProviderResponse,
   type StopReason,
-  type TokenUsage,
 } from '../provider'
 
 /** The first one is the default: Haiku 5.5 passes the corpus for about 2 cents a run (Opus 5.5: 55 cents). */
-export const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'] as const
+export const CLAUDE_MODELS = [
+  'claude-haiku-5-5',
+  'claude-sonnet-5-6',
+  'claude-opus-5-6',
+  'claude-sonnet-5-5',
+  'claude-opus-5-5',
+] as const
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
-
-/** Claude prices in dollars per million tokens: input, output, cache read, cache write (corpus and replay). */
-export const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
-  'claude-opus-5-5': [4, 20, 0.2, 5],
-  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
-  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
-}
-
-/** Estimated cost of a usage in dollars, 0 for a model without a known price. */
-export function claudeCost(model: string, usage: TokenUsage): number {
-  const prices = CLAUDE_PRICES[model]
-  if (!prices) return 0
-  return (
-    (usage.inputTokens * prices[0] +
-      usage.outputTokens * prices[1] +
-      usage.cacheReadTokens * prices[2] +
-      usage.cacheWriteTokens * prices[3]) /
-    1e6
-  )
-}
 
 export interface ClaudeOptions {
   apiKey: string
@@ -163,6 +150,7 @@ const STOP_REASONS: Partial<Record<string, StopReason>> = {
   tool_use: 'tool_use',
   max_tokens: 'max_tokens',
   refusal: 'refusal',
+  schema_enforcement_failed: 'schema_failed',
 }
 
 export class ClaudeProvider implements LLMProvider {
@@ -174,7 +162,7 @@ export class ClaudeProvider implements LLMProvider {
   constructor(options: ClaudeOptions) {
     this.model = options.model || CLAUDE_MODELS[0]
     this.effort = options.effort ?? 'medium'
-    this.label = `Claude · ${this.model}`
+    this.label = claudeLabel(this.model)
     this.client = new Anthropic({
       apiKey: options.apiKey,
       baseURL: options.baseURL ?? 'https://api.anthropic.com',
@@ -183,13 +171,38 @@ export class ClaudeProvider implements LLMProvider {
     })
   }
 
+  /**
+   * Models the account can use, the ones known here first. Only those that take an effort, which every
+   * request sends.
+   */
+  async listModels(): Promise<string[]> {
+    const usable: string[] = []
+    try {
+      for await (const model of this.client.models.list({}, { maxRetries: 0 })) {
+        if (model.lifecycle !== 'retired' && model.capabilities?.effort?.supported) usable.push(model.id)
+      }
+    } catch (error) {
+      throw toProviderError(error)
+    }
+    const known: string[] = CLAUDE_MODELS.filter((model) => usable.includes(model))
+    return [...known, ...usable.filter((model) => !known.includes(model))]
+  }
+
   async send(request: ProviderRequest, signal?: AbortSignal): Promise<ProviderResponse> {
     const key = request.tools.map((tool) => tool.name).join(',')
     for (;;) {
       const drop = grammarDrops.get(key) ?? 0
       const strict = strictTools(request.tools, drop)
       try {
-        return await this.request(request, strict, signal)
+        const response = await this.request(request, strict, signal)
+        if (response.stopReason !== 'schema_failed') return response
+        // An answer that does not follow the strict schemas: none of its calls is run, and it is asked
+        // again once (the same request can succeed).
+        const second = await this.request(request, strict, signal)
+        if (second.stopReason === 'schema_failed') {
+          throw new ProviderError('other', 'Réponse du modèle mal formée, deux fois de suite : réessayez la commande.')
+        }
+        return { ...second, usage: addUsage(second.usage!, response.usage) }
       } catch (error) {
         // Too large a strict grammar: one strict tool less, and again (the score is not changed yet).
         if (!isGrammarRefusal(error) || !strict.some(Boolean)) throw toProviderError(error)

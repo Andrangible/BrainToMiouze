@@ -1082,7 +1082,8 @@ export function fromMusicXml(doc: XmlDocument, options: { fileName?: string } = 
       instrument: key,
       name: layout.hand ? `${name} ${layout.hand}` : name,
       abbreviation: part.abbreviation ?? instrument.abbreviation,
-      ...(part.nameHidden ? { nameHidden: true as const } : {}),
+      // The only instrument of a score has no printed name by default: nothing to keep.
+      ...(part.nameHidden && parts.length > 1 ? { nameHidden: true as const } : {}),
       clef: part.clefs[index] ?? layout.clef,
       measures: [],
     }))

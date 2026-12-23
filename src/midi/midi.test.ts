@@ -570,6 +570,44 @@ describe('rubato', () => {
     expect(leftMeasure(20)).toBe('Gb2q Db3q Gb3q Db3q')
   })
 
+  describe('a take in 6/8 with a steady left hand and duplets (23 Dec.)', () => {
+    const write = (grid: 'auto' | 'eighth_duplet') => {
+      const sc = fixtureScore('fp7-duplets.json', [6, 8], 'Bb')
+      insertCapture(sc, {
+        capture: 'c1',
+        staff: sc.staves[0].id,
+        measure: 1,
+        grid,
+        keep: 'both',
+        chords: 'split',
+        tempo: 135,
+      })
+      expect(validateScore(sc)).toEqual([])
+      const measures = (staff: number) =>
+        staffLine(sc, staff)
+          .split(' | ')
+          .map((m) => m.replace(/^m\d+: /, ''))
+      return { right: measures(0), left: measures(1), sc }
+    }
+
+    it.each(['auto', 'eighth_duplet'] as const)('writes duplets over eighths (%s)', (grid) => {
+      const { right, left } = write(grid)
+      // The melody released E♭4 after A♭4: legato, not a bass held under it.
+      expect(right[27]).toMatch(/^<Db4 F4>q\. 2:3\[Eb4e Ab4e\]/)
+      expect(right[36]).toBe('2:3[Ab4e Bb4e] 2:3[F4e Ab4e]')
+      // C4, over middle C, stays in the figure of the left hand.
+      expect(left[36]).toBe('Db3e Ab3e C4e Ab3e F3e Ab3e')
+      // Nearly every measure of the left hand is six eighths, without a tied sixteenth.
+      expect(left.filter((m) => /\ds/.test(m)).length).toBeLessThanOrEqual(4)
+    })
+
+    it('exports the duplets as 2 in the time of 3, read back alike', () => {
+      const xml = toMusicXml(write('auto').sc)
+      expect(xml).toContain('<actual-notes>2</actual-notes>')
+      expect(xml).toContain('<normal-notes>3</normal-notes>')
+    })
+  })
+
   it("keeps the left hand's melody in the left hand where it climbs into the chords (Chopin, prelude no. 6)", () => {
     const sc = fixtureScore('fp7-prelude.json', [3, 4], 'B')
     insertCapture(sc, {

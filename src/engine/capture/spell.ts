@@ -8,6 +8,7 @@ import { restValuesToFill } from '../measure'
 import type { NoteValue } from '../model/types'
 import type { NoteInput } from '../ops/insertNotes'
 import { EIGHTH, fromTicks, QUARTER, SIXTEENTH, THIRTY_SECOND, TICKS, type Timeline } from './meter'
+import { DOTTED_BEAT, DUPLET, isDuplet } from './compound'
 import type { TupletWindow } from './quantize'
 
 export interface Span {
@@ -64,7 +65,7 @@ interface Piece {
 interface Written {
   duration: NoteValue
   dots: number
-  tuplet?: boolean
+  tuplet?: { actual: number; normal: number }
 }
 
 function value(length: number): { duration: NoteValue; dots: number } {
@@ -168,6 +169,22 @@ function activeWindows(spans: Span[], windows: TupletWindow[]): TupletWindow[] {
   )
 }
 
+/** The dotted beats of compound time cut only at their middle: written as duplets. */
+function dupletWindows(spans: Span[], timeline: Timeline): TupletWindow[] {
+  const boundaries = new Set(spans.flatMap((span) => [span.start, span.end]))
+  const [from, to] = [spans[0].start, spans[spans.length - 1].end]
+  const windows: TupletWindow[] = []
+  for (const tick of boundaries) {
+    if (tick >= to) continue
+    const { start, length, index } = timeline.windowAt(tick)
+    if (tick !== start + DUPLET || length !== DOTTED_BEAT || !timeline.meter(index).compound) continue
+    // Whole beats only: a tuplet is written complete.
+    if (start >= from && start + length <= to && isDuplet(boundaries, start))
+      windows.push({ start, length, unit: DUPLET })
+  }
+  return windows
+}
+
 /**
  * Turns contiguous spans into note inputs. `tupletWindows` lists the windows written in triplets when
  * a span boundary falls inside them (eighth-note triplet grid, or auto windows chosen as ternary).
@@ -176,7 +193,7 @@ export function spell(spans: Span[], timeline: Timeline, tupletWindows: TupletWi
   if (spans.length === 0) return []
   const regionStart = spans[0].start
   const regionEnd = spans[spans.length - 1].end
-  const active = activeWindows(spans, tupletWindows)
+  const active = [...activeWindows(spans, tupletWindows), ...dupletWindows(spans, timeline)]
   const insideActive = (tick: number) => active.some((w) => tick > w.start && tick < w.start + w.length)
   for (const window of active) {
     for (const span of spans) {
@@ -225,8 +242,9 @@ export function spell(spans: Span[], timeline: Timeline, tupletWindows: TupletWi
     let written: Written[]
     let count = 1
     if (piece.tuplet) {
-      const length = ((piece.end - piece.start) * 3) / 2
-      written = [{ ...value(length), tuplet: true }]
+      const tuplet = piece.tuplet.unit === DUPLET ? { actual: 2, normal: 3 } : { actual: 3, normal: 2 }
+      const length = ((piece.end - piece.start) * tuplet.actual) / tuplet.normal
+      written = [{ ...value(length), tuplet }]
     } else {
       // Consecutive binary pieces of the same note (or of rests) in the same measure.
       while (
@@ -247,7 +265,7 @@ export function spell(spans: Span[], timeline: Timeline, tupletWindows: TupletWi
       const base = {
         duration: w.duration,
         ...(w.dots ? { dots: w.dots } : {}),
-        ...(w.tuplet ? { tuplet: { actual: 3, normal: 2 } } : {}),
+        ...(w.tuplet ? { tuplet: w.tuplet } : {}),
       }
       if (isRest) {
         notes.push({ rest: true, ...base })
@@ -316,9 +334,10 @@ export function inputsText(notes: NoteInput[], timeline: Timeline, start: number
       group.texts.push(text)
       group.written += written
       group.unit = Math.min(group.unit, written)
-      tick += (written * 2) / 3
-      if (group.written === 3 * group.unit) {
-        parts.push(`3[${group.texts.join(' ')}]`)
+      const { actual, normal } = input.tuplet
+      tick += (written * normal) / actual
+      if (group.written === actual * group.unit) {
+        parts.push(`${actual === 3 ? '3' : `${actual}:${normal}`}[${group.texts.join(' ')}]`)
         group = undefined
       }
     } else {

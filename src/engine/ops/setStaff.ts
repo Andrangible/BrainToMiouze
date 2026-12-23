@@ -3,6 +3,7 @@ import { getInstrument } from '../model/instruments'
 import type { Clef, Score, Staff } from '../model/types'
 import { EngineError, type OpResult } from './errors'
 import { rangeWarnings } from './pitches'
+import { onlyPart } from '../query'
 import { findStaff } from './staves'
 import { emptyMeasure, staffEvents } from './timeline'
 
@@ -88,8 +89,10 @@ export function setStaff(score: Score, params: SetStaffParams): OpResult {
 
   if (params.showName !== undefined) {
     for (const each of staves) {
-      if (params.showName) delete each.nameHidden
-      else each.nameHidden = true
+      delete each.nameHidden
+      delete each.nameShown
+      if (!params.showName) each.nameHidden = true
+      else if (onlyPart(score)) each.nameShown = true
       changedIds.add(each.id)
     }
     done.push(params.showName ? 'its name is printed' : 'its name is hidden')
@@ -153,6 +156,7 @@ function makeHands(score: Score, staff: Staff, instrument: string): Staff[] {
   const name = staff.name
   staves.forEach((each, position) => (each.part = { id: staves[0].id, index: position, name }))
   if (staff.nameHidden) staves.forEach((each) => (each.nameHidden = true))
+  if (staff.nameShown) staves.forEach((each) => (each.nameShown = true))
   // Chord symbols sit above the top staff of a part.
   if (index > 0) {
     staff.measures.forEach((measure, m) => {

@@ -123,7 +123,8 @@ export function validateScore(score: Score): string[] {
         (other) =>
           other.instrument !== staff.instrument ||
           other.part?.name !== staff.part?.name ||
-          other.nameHidden !== staff.nameHidden,
+          other.nameHidden !== staff.nameHidden ||
+          other.nameShown !== staff.nameShown,
       )
     ) {
       problems.push(`part ${id} mixes instruments, names or hidden names`)

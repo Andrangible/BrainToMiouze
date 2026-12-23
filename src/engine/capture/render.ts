@@ -362,6 +362,26 @@ function handNotes(
 /** A bass note held at least this long (ticks: a beat) past the next onset of its hand makes a voice of its own. */
 const BASS_HELD = QUARTER
 
+/** Share of the held onsets of the right hand kept down a beat (`BASS_HELD`) from which they are a held bass. */
+const HELD_SHARE = 0.25
+
+/** Whether the held notes of a hand (`heldNotes`) are often held a beat or more past its next onset. */
+function holdsBass(
+  items: TimedOnset[],
+  held: Map<Onset['notes'], Set<number>>,
+  placed: PlacedOnsets,
+  keyEnd: (entry: Onset['notes'][number]) => number,
+): boolean {
+  const long = items.filter((item, i) => {
+    const next = items[i + 1]
+    const midis = held.get(item.onset.notes)
+    if (!next || !midis) return false
+    const ends = item.onset.notes.filter((entry) => midis.has(entry.note.midi!)).map(keyEnd)
+    return placed.tickAt(Math.max(...ends)) >= next.start + BASS_HELD
+  })
+  return long.length >= HELD_SHARE * held.size
+}
+
 /** A note held at least this long (ticks: a sixteenth) past the next attack of its hand is held under or over it. */
 const SUSTAIN_TICKS = SIXTEENTH
 
@@ -692,6 +712,20 @@ export function renderCapture(options: RenderOptions): Rendered {
       time: section.windowed ? estimateTimeOf(onsets) : estimateTime(capture),
       taps: capture.kind === 'rhythm',
       label: (onset) => onsetLabel(capture, onset, firstName(onset)),
+      ...(options.hand && !options.wholeHand
+        ? {
+            left: (list, tickAt) => {
+              const split = splitHands(
+                list.map((entry) => entry.onset),
+                {
+                  start: new Map(list.map((entry) => [entry.onset.notes, entry.start])),
+                  release: (entry) => tickAt(keyEnd(entry)),
+                },
+              )
+              return (onset) => split.get(onset.notes)?.left ?? []
+            },
+          }
+        : {}),
     })
     warnings.push(...placed.warnings)
     qpm = placed.qpm
@@ -699,11 +733,20 @@ export function renderCapture(options: RenderOptions): Rendered {
     tempo = options.time === 'cadenza' && options.qpm === undefined ? 'estimated' : placed.tempo
     range = placed.range
     measures = placed.measures
-    if (options.hand && !options.wholeHand)
-      hands = splitHands(onsets, {
-        start: new Map(placed.notes.map((note) => [note.onset.notes, note.start])),
-        release: (entry) => placed.tickAt(keyEnd(entry)),
-      })
+    if (options.hand && !options.wholeHand) {
+      const { left } = placed
+      hands = left
+        ? new Map(
+            placed.notes.map(({ onset }) => {
+              const low = left.get(onset.notes) ?? []
+              return [onset.notes, { left: low, right: onset.midis.filter((midi) => !low.includes(midi)) }]
+            }),
+          )
+        : splitHands(onsets, {
+            start: new Map(placed.notes.map((note) => [note.onset.notes, note.start])),
+            release: (entry) => placed.tickAt(keyEnd(entry)),
+          })
+    }
     const timed = hands ? handNotes(placed, handMidis, plan) : placed.notes
     if (timed.length === 0) throw new EngineError(`${capture.id} has no note for the ${options.hand} hand`)
     // The notes of a list of timed onsets, as spans (pitches from `midisOf`).
@@ -740,9 +783,11 @@ export function renderCapture(options: RenderOptions): Rendered {
         .map(({ note }) => formatPitch(spellMidi(note.midi! + 12 * octave, keyAt(tick))))
     }
     let held = hands ? heldNotes(timed, handMidis, placed, keyEnd) : undefined
-    // Right hand, without a bass held under the others: its melodic line makes the upper voice.
-    const line =
-      options.hand === 'right' && held?.side !== 'lower' ? lineNotes(timed, handMidis, placed, keyEnd) : undefined
+    // Right hand, without a bass really held under the others: its melodic line makes the upper voice. Keys
+    // let go a little late are legato, not a bass (André, 23 Dec. 2026: E♭4 released after A♭4, taken for
+    // a held voice, left F4 written over it).
+    const heldUnder = held?.side === 'lower' && holdsBass(timed, held.notes, placed, keyEnd)
+    const line = options.hand === 'right' && !heldUnder ? lineNotes(timed, handMidis, placed, keyEnd) : undefined
     // Left hand, without a top note held over the others: its bass line, held by the finger, makes the
     // lower voice; the notes above it (figuration, inner notes) the upper one, each until the next.
     const bass =
@@ -789,8 +834,22 @@ export function renderCapture(options: RenderOptions): Rendered {
     } else if (line && options.layer) {
       const midisOf = (layer: 1 | 2) => (onset: Onset) =>
         handMidis(onset).filter((midi) => (line.get(onset.notes) === midi) === (layer === 1))
-      const ofLayer = (layer: 1 | 2) =>
-        noteSpans(handNotes(placed, midisOf(layer), plan, undefined, layer === 2), midisOf(layer))
+      const melody = new Map(handNotes(placed, midisOf(1), plan).map((note) => [note.onset.notes, note.end]))
+      const ofLayer = (layer: 1 | 2) => {
+        const notes = handNotes(placed, midisOf(layer), plan, undefined, layer === 2)
+        if (layer === 1) return noteSpans(notes, midisOf(1))
+        // Notes struck with a melody note and released by the next one are its chord, not a voice under it:
+        // only the pedal prolongs them (André, 23 Dec. 2026: D♭4 under E♭4, then D♭4 alone).
+        const joined = notes.map((note) => {
+          const end = melody.get(note.onset.notes)
+          if (end === undefined || end >= note.end) return note
+          const release = Math.max(
+            ...note.onset.notes.filter((entry) => midisOf(2)(note.onset).includes(entry.note.midi!)).map(keyEnd),
+          )
+          return placed.tickAt(release) < end + SUSTAIN_TICKS ? { ...note, end } : note
+        })
+        return noteSpans(joined, midisOf(2))
+      }
       const [upper, lower] = mergeLayers(ofLayer(1), ofLayer(2))
       if (lower.length > 0) {
         layers = 2

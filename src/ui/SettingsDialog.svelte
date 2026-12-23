@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { CLAUDE_PRICES } from '../agent/cost'
   import { CLAUDE_EFFORTS, CLAUDE_MODELS } from '../agent/providers/claude'
   import { availableModels, needsKey, PROVIDER_LABELS, type ProviderKind } from '../agent/providers/index'
   import { OPENAI_PRESETS } from '../agent/providers/openai'
@@ -156,6 +157,8 @@
       active = 'agent'
       initial = JSON.stringify($state.snapshot(draft))
       dialog.showModal()
+      // Claude's newest models, without a click; the ones known here stay when it fails.
+      if (draft.active === 'claude' && current?.apiKey) void loadModels(true)
       body?.scrollTo({ top: 0, behavior: 'instant' })
       unlockScroll ??= lockPageScroll()
     } else if (!open && dialog.open) {
@@ -174,7 +177,7 @@
   const current = $derived(draft.byKind[draft.active])
   const help = $derived(
     draft.active === 'claude'
-      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Haiku 5.5, le plus rapide et le moins cher ; Opus 5.5 pour les demandes difficiles.'
+      ? 'Clé créée sur platform.claude.com. Modèle par défaut : Claude Haiku 5.5, le plus rapide et le moins cher ; Sonnet 5.6 ou Opus 5.6 pour les demandes difficiles.'
       : OPENAI_PRESETS[draft.active].help,
   )
 
@@ -184,15 +187,26 @@
     modelsError = undefined
   }
 
-  async function loadModels(): Promise<void> {
+  /** Price of a Claude model, in US dollars. */
+  function priceText(model: string): string {
+    const prices = CLAUDE_PRICES[model.trim()]
+    if (!prices) return 'Prix de ce modèle inconnu de l’application : l’historique n’affichera que les jetons.'
+    const [input, output] = prices.map((price) => price.toLocaleString('fr-FR'))
+    return `${input} $ US par million de jetons envoyés, ${output} $ US par million de jetons reçus.`
+  }
+
+  async function loadModels(quiet = false): Promise<void> {
     if (!current) return
     loadingModels = true
     modelsError = undefined
     try {
-      models = await availableModels($state.snapshot(current))
-      if (models.length === 0) modelsError = 'Aucun modèle renvoyé.'
+      const kind = draft.active
+      const found = await availableModels($state.snapshot(current))
+      if (kind !== draft.active) return
+      if (found.length > 0) models = found
+      else if (!quiet) modelsError = 'Aucun modèle renvoyé.'
     } catch (error) {
-      modelsError = error instanceof Error ? error.message : String(error)
+      if (!quiet) modelsError = error instanceof Error ? error.message : String(error)
     } finally {
       loadingModels = false
     }
@@ -408,11 +422,9 @@
                         : OPENAI_PRESETS[draft.active].defaultModel}
                     spellcheck="false"
                   />
-                  {#if draft.active !== 'claude'}
-                    <button type="button" class="secondary" onclick={loadModels} disabled={loadingModels}>
-                      {loadingModels ? 'Chargement…' : 'Charger la liste'}
-                    </button>
-                  {/if}
+                  <button type="button" class="secondary" onclick={() => loadModels()} disabled={loadingModels}>
+                    {loadingModels ? 'Chargement…' : 'Charger la liste'}
+                  </button>
                 </div>
                 <datalist id="model-list">
                   {#each models as model (model)}
@@ -421,6 +433,9 @@
                 </datalist>
               </label>
               {#if modelsError}<p class="error">{modelsError}</p>{/if}
+              {#if draft.active === 'claude'}
+                <p class="help">{priceText(current.model || CLAUDE_MODELS[0])}</p>
+              {/if}
               {#if models.length > 0 && draft.active !== 'claude'}
                 <p class="help">{models.length} modèles disponibles : choisissez-en un dans la liste du champ.</p>
               {/if}

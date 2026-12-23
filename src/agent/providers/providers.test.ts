@@ -426,6 +426,68 @@ describe('Claude adapter', () => {
     expect(captured[0].body).toMatchObject({ model: 'claude-haiku-5-5', cache_control: { type: 'ephemeral' } })
   })
 
+  it('asks again when the answer breaks a strict schema, without running its calls', async () => {
+    const answer = (stop_reason: string, content: unknown[]) => ({
+      id: 'msg_4',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-sonnet-5-6',
+      content,
+      stop_reason,
+      usage: { input_tokens: 10, output_tokens: 5 },
+    })
+    const broken = answer('schema_enforcement_failed', [{ type: 'tool_use', id: 't', name: 'add_staff', input: {} }])
+    const claude = (answers: [number, unknown][]) =>
+      new ClaudeProvider({ apiKey: 'k', model: 'claude-sonnet-5-6', fetch: fakeFetch(answers).fn })
+    const good = answer('end_turn', [{ type: 'text', text: 'Fait.' }])
+    expect(
+      await claude([
+        [200, broken],
+        [200, good],
+      ]).send(request),
+    ).toMatchObject({ text: 'Fait.', toolCalls: [], usage: { inputTokens: 20, outputTokens: 10 } })
+    await expect(
+      claude([
+        [200, broken],
+        [200, broken],
+      ]).send(request),
+    ).rejects.toThrow(/mal formée/)
+  })
+
+  it('lists the models of the account that can be used, the known ones first', async () => {
+    const model = (id: string, effort: boolean, lifecycle = 'active') => ({
+      type: 'model',
+      id,
+      lifecycle,
+      capabilities: { effort: { supported: effort } },
+    })
+    const { fn, captured } = fakeFetch([
+      [
+        200,
+        {
+          data: [
+            model('claude-sonnet-7', true),
+            model('claude-sonnet-5-6', true),
+            model('claude-haiku-5-5', true),
+            model('claude-haiku-4-5', false),
+            model('claude-old', true, 'retired'),
+          ],
+          has_more: false,
+          first_id: 'claude-sonnet-7',
+          last_id: 'claude-old',
+        },
+      ],
+    ])
+    expect(await availableModels({ ...DEFAULT_SETTINGS, apiKey: 'k' }, fn)).toEqual([
+      'claude-haiku-5-5',
+      'claude-sonnet-5-6',
+      'claude-sonnet-7',
+    ])
+    expect(captured[0].url).toMatch(/\/v1\/models/)
+    // Without a key, the ones known here.
+    expect(await availableModels(DEFAULT_SETTINGS)).toContain('claude-opus-5-6')
+  })
+
   it('maps API errors to provider errors', async () => {
     const { fn } = fakeFetch([
       [401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }],

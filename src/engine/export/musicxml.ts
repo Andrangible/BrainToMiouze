@@ -22,6 +22,7 @@ import type {
   Staff,
   StaffMeasure,
 } from '../model/types'
+import { printsName } from '../query'
 import { measureEvents, measureVoices, staffVoiceCount, voiceChain } from '../voices'
 import { XmlWriter } from './xml'
 
@@ -762,7 +763,7 @@ export function toMusicXml(score: Score, options: MusicXmlOptions = {}): string 
     const partId = staff.part?.id ?? staff.id
     const instrumentId = `${partId}-i1`
     xml.open('score-part', { id: partId })
-    const printed = staff.nameHidden ? { 'print-object': 'no' } : {}
+    const printed = !printsName(score, staff) ? { 'print-object': 'no' } : {}
     xml.leaf('part-name', staff.part?.name ?? staff.name, printed)
     xml.leaf('part-abbreviation', staff.abbreviation, printed)
     xml.open('score-instrument', { id: instrumentId })

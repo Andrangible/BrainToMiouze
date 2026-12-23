@@ -198,6 +198,8 @@ export interface Staff {
   abbreviation: string
   /** The name (and its abbreviation) is not printed at the left of the systems; same on every staff of a part. */
   nameHidden?: true
+  /** Printed even when the score has no other instrument (whose name is left out by default). */
+  nameShown?: true
   clef: Clef
   measures: StaffMeasure[]
   /** Set on the staves of a multi-staff instrument (piano), which form one part with a brace. */

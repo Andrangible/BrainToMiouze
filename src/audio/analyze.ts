@@ -7,6 +7,7 @@
 import type { CaptureData } from '../engine/model/types'
 import { detectOnsets, loudOnsets } from './onsets'
 import { cleanNotesReport } from './postprocess'
+import { dropWeakOctaves } from './oaf/decode'
 import { OAF_RATE } from './oaf/mel'
 import { ANALYSIS_RATE, resample } from './resample'
 import type { PitchNote } from './transcribe'
@@ -166,11 +167,12 @@ export function pianoNotes(
   const kept = heard.filter(
     (note) => !countInClick(note, click) && !(note.duration < FLICK_LENGTH && (note.onset ?? 1) < FLICK_ONSET),
   )
-  return dropStrayEdges(kept).map((note) => ({
+  return dropStrayEdges(dropWeakOctaves(kept)).map((note) => ({
     midi: note.midi,
     start: note.start,
     duration: note.duration,
-    confidence: Math.round(Math.min(1, note.onset ?? 1) * 100) / 100,
+    // Never under 0.5, where the engine reports a note as uncertain: four weak onsets in five are right.
+    confidence: Math.round(Math.max(0.5, Math.min(1, note.onset ?? 1)) * 100) / 100,
     velocity: Math.max(1, Math.min(127, note.velocity)),
   }))
 }

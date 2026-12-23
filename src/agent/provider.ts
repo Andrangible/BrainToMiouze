@@ -45,7 +45,8 @@ export interface ProviderRequest {
   tools: ToolSpec[]
 }
 
-export type StopReason = 'end' | 'tool_use' | 'max_tokens' | 'refusal' | 'other'
+/** schema_failed: the answer breaks a strict schema, its calls must not be run (handled by the Claude adapter). */
+export type StopReason = 'end' | 'tool_use' | 'max_tokens' | 'refusal' | 'schema_failed' | 'other'
 
 export interface TokenUsage {
   inputTokens: number

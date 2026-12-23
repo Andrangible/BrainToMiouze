@@ -50,3 +50,13 @@ export function describe(location: Location, fifths?: number): string {
   const tuplet = event.tuplet ? ` (n-olet ${event.tuplet.actual}:${event.tuplet.normal})` : ''
   return `${where} : ${pitches}, ${VALUE_NAMES_FR[event.value]}${dots}${tuplet}`
 }
+
+/** True when the score has a single instrument (both hands of a piano are one). */
+export function onlyPart(score: Score): boolean {
+  return new Set(score.staves.map((staff) => staff.part?.id ?? staff.id)).size === 1
+}
+
+/** Whether the name of a staff's instrument is printed: not for the only instrument of a score, unless asked. */
+export function printsName(score: Score, staff: Staff): boolean {
+  return !staff.nameHidden && (!!staff.nameShown || !onlyPart(score))
+}

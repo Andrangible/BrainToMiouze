@@ -93,7 +93,12 @@ const setStaffInput = z.strictObject({
     .string()
     .optional()
     .describe('New printed name (for a piano, of the whole piano); with a new instrument, defaults to its name'),
-  show_name: z.boolean().optional().describe('false hides the name at the left of the systems, true shows it again'),
+  show_name: z
+    .boolean()
+    .optional()
+    .describe(
+      'false hides the name at the left of the systems, true prints it. The name of the only instrument of a score is not printed by default',
+    ),
 })
 
 const setKeyTimeInput = z.strictObject({
@@ -324,6 +329,8 @@ const gridInput = z
   .enum(GRIDS)
   .describe(
     'Rhythm grid. auto: sixteenths, or eighth-note triplets in the beats where they fit better (default for a rhythm kept as played). ' +
+      'In 6/8, 9/8 and 12/8, auto also writes duplets where they are clear. eighth_duplet (compound times only): each beat of the ' +
+      'melody in eighths or in a duplet, sixteenths only where they are obvious, the accompaniment in eighths. ' +
       'eighth, sixteenth, eighth_triplet…: only that grid',
   )
 

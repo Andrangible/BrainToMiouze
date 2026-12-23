@@ -3,10 +3,11 @@
  * from a count-in click, from the caller, or is estimated: the tempo whose grid fits the onsets best,
  * with a preference for simple positions and for tempos near quarter = 90.
  */
-import { RHYTHMS, type Rhythm } from '../ops/insertPattern'
+import { RHYTHMS } from '../ops/insertPattern'
 import { EngineError } from '../ops/errors'
 import { trackMeasures } from './beats'
 import type { Onset } from './chords'
+import { tidyCompound } from './compound'
 import { estimateTimeOf, type TimeEstimate } from './time'
 import {
   EIGHTH,
@@ -20,14 +21,14 @@ import {
   type Timeline,
 } from './meter'
 
-export const GRIDS = [...RHYTHMS, 'auto'] as const
-export type Grid = Rhythm | 'auto'
+export const GRIDS = [...RHYTHMS, 'eighth_duplet', 'auto'] as const
+export type Grid = (typeof GRIDS)[number]
 
 type GridSpec =
   | { kind: 'binary'; step: number }
   | { kind: 'ternary'; window: number; unit: number }
   /** Per beat window: sixteenths, or eighth-note triplets when they fit better. */
-  | { kind: 'auto' }
+  | { kind: 'auto'; duplets?: boolean }
 
 const SPECS: Record<Grid, GridSpec> = {
   whole: { kind: 'binary', step: TICKS },
@@ -39,6 +40,8 @@ const SPECS: Record<Grid, GridSpec> = {
   quarter_triplet: { kind: 'ternary', window: TICKS / 2, unit: 2 * EIGHTH_TRIPLET },
   eighth_triplet: { kind: 'ternary', window: QUARTER, unit: EIGHTH_TRIPLET },
   sixteenth_triplet: { kind: 'ternary', window: EIGHTH, unit: SIXTEENTH_TRIPLET },
+  /** Compound time: eighths, and duplets of the right hand; sixteenths only where a beat has more notes. */
+  eighth_duplet: { kind: 'auto', duplets: true },
   auto: { kind: 'auto' },
 }
 
@@ -117,6 +120,11 @@ export class GridPlan {
       }
       const windowStart = start + Math.floor(local / spec.window) * spec.window
       return { start: windowStart, length: spec.window, unit: spec.unit, ternary: true, index }
+    }
+    if (spec.kind === 'auto' && spec.duplets && !meter.compound) {
+      throw new EngineError(
+        `The grid ${this.grid} is for compound time (6/8, 9/8, 12/8), not ${meter.time.beats}/${meter.time.beatType} (measure ${index + 1}): choose another grid`,
+      )
     }
     const length = meter.window
     const windowStart = start + Math.floor(local / length) * length
@@ -591,6 +599,8 @@ export interface PlacedOnsets {
   /** Free measures: beats of each measure from the anchor's. */
   measures?: number[]
   warnings: string[]
+  /** The left hand's pitches in each onset, when compound beats were tidied (`tidyCompound`). */
+  left?: Map<Onset['notes'], number[]>
   /** Position of a played time (seconds), in ticks, not rounded: to place the end of a hand's notes. */
   tickAt(time: number): number
 }
@@ -601,7 +611,15 @@ export interface PlacedOnsets {
  */
 export function placeOnsets(
   played: Onset[],
-  options: QuantizeOptions & { taps: boolean; label: (onset: Onset) => string },
+  options: QuantizeOptions & {
+    taps: boolean
+    label: (onset: Onset) => string
+    /** Piano: the left hand's pitches in each placed onset, to tidy compound beats (`tidyCompound`). */
+    left?: (
+      placed: { onset: Onset; start: number }[],
+      tickAt: (time: number) => number,
+    ) => (onset: Onset) => readonly number[]
+  },
 ): PlacedOnsets {
   const { plan, anchor } = options
   // Long takes: the tempo follows the player, and every time below is read at the tempo of the start.
@@ -631,9 +649,25 @@ export function placeOnsets(
   const warnings: string[] = []
   const secondsAt = (tick: number) => timing.phase + (tick - anchor) * timing.secondsPerTick
 
-  // Collisions: two onsets on the same point. Move the later one to the next free point, or drop the
+  // Then collisions: two onsets on the same point. Move the later one to the next free point, or drop the
   // weaker one.
   let entries = onsets.map((onset, i) => ({ onset, start: quantized.ticks[i] }))
+  const tickAt = (time: number) => rawTick(warp ? warp(time) : time, timing, anchor)
+  let left: PlacedOnsets['left']
+  if (options.left && plan.spec.kind === 'auto') {
+    const tidied = tidyCompound(entries, {
+      timeline: plan.timeline,
+      anchor,
+      left: options.left(entries, tickAt),
+      tickAt,
+      clock: (time) => (warp ? warp(time) : time),
+      force: plan.spec.duplets,
+    })
+    if (tidied) {
+      entries = tidied.entries
+      left = tidied.left
+    }
+  }
   const kept: typeof entries = []
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]
@@ -731,6 +765,7 @@ export function placeOnsets(
     ...(followed ? { range: followed.range } : {}),
     ...(followed?.measures ? { measures: followed.measures } : {}),
     warnings,
-    tickAt: (time) => rawTick(warp ? warp(time) : time, timing, anchor),
+    ...(left ? { left } : {}),
+    tickAt,
   }
 }

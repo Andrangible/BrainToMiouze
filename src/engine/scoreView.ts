@@ -11,6 +11,7 @@ import { getInstrument, isOneStaffOfMany, staffLayout } from './model/instrument
 import { keyName } from './model/key'
 import { formatPitchInKey } from './model/pitch'
 import type { Event, Score, Staff, Pitch } from './model/types'
+import { printsName } from './query'
 import { hasVoices, measureEvents, measureVoices } from './voices'
 
 const DURATION: Record<Event['value'], string> = {
@@ -204,7 +205,7 @@ export function scoreView(score: Score, options: ScoreViewOptions = {}): string 
         ? 'on a single staff (both hands), '
         : ''
     lines.push(
-      `  ${staff.id} "${staff.name}"${staff.nameHidden ? ' (name not printed)' : ''}: ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
+      `  ${staff.id} "${staff.name}"${printsName(score, staff) ? '' : ' (name not printed)'}: ${staff.instrument}, ${part}${staff.clef} clef, range ${instrument.range.low}–${instrument.range.high} ` +
         `(comfortable ${instrument.comfortable.low}–${instrument.comfortable.high}), central register ${staffLayout(staff).center}, ` +
         (last ? `last written measure ${last}` : 'no notes yet'),
     )

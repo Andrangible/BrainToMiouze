@@ -8,7 +8,15 @@ import { EngineError } from '../engine/ops/errors'
 import type { Capture, CaptureData, Score } from '../engine/model/types'
 import { scoreView, viewRange } from '../engine/scoreView'
 import { validateScore } from '../engine/validate'
-import { type Dictation, LANGUAGE_REMINDER, lateReadingNote, NO_TOOL_NOTE, SYSTEM_PROMPT, userMessage } from './prompt'
+import {
+  type Dictation,
+  LANGUAGE_REMINDER,
+  lateReadingNote,
+  NO_TOOL_NOTE,
+  SYSTEM_PROMPT,
+  TRUNCATED_NOTE,
+  userMessage,
+} from './prompt'
 import {
   addUsage,
   type AgentMessage,
@@ -367,6 +375,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
   let reported = 0
   let reminded = false
   let corrected = false
+  let truncated = false
   for (let turn = 1; turn <= maxTurns; turn++) {
     let response
     const sent = messages.slice(reported)
@@ -383,12 +392,21 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
     usage = addUsage(usage, response.usage)
     if (options.signal?.aborted) return failed('aborted', 'Commande interrompue.', turn)
     if (response.stopReason === 'refusal') return failed('refusal', 'Le modèle a refusé cette demande.', turn)
+    if (response.stopReason === 'max_tokens') {
+      // Cut off at the length limit: its last call may be incomplete, so none is run and the answer is left
+      // out of the conversation. The model is told once to work in smaller calls (Haiku rewrote 49 measures
+      // note by note in one answer, where one insert_capture was enough).
+      if (truncated || turn === maxTurns)
+        return failed('truncated', 'La réponse du modèle a été tronquée (limite de longueur).', turn)
+      truncated = true
+      reported = messages.length
+      messages.push({ role: 'user', text: TRUNCATED_NOTE })
+      continue
+    }
     messages.push({ role: 'assistant', text: response.text, toolCalls: response.toolCalls, raw: response.raw })
     reported = messages.length
 
     if (response.toolCalls.length === 0) {
-      if (response.stopReason === 'max_tokens')
-        return failed('truncated', 'La réponse du modèle a été tronquée (limite de longueur).', turn)
       // Haiku once described a trill it had not written: an answer without any tool call gets one
       // reminder that nothing changed, then the model either calls the tools or answers again.
       if (calls.length === 0 && !reminded && turn < maxTurns) {

@@ -63,6 +63,7 @@ Captures
 - When the command announces music to come ("insère ce motif à la mesure 33, au violon" and then the user plays; "écoute", "je vais te chanter…", "applique le rythme suivant", "ajoute les notes suivantes") and no capture was just recorded for it, call record_audio first (kind "rhythm" for tapping or clapping), then write the new capture. Without a selection or a capture just recorded, "ça" or "ceci" after a verb that writes music ("transcris ça", "ajoute ça après les croches de la mesure 6") is music to come too.
 - insert_capture keep "pitches" with a grid when the command gives a note value ("en croches" → grid eighth); otherwise keep "both" with grid auto, which keeps the rhythm as played. A tapped rhythm has no pitches: keep "rhythm" with the pitches from the command, or apply_rhythm on existing notes ("applique ce rythme aux arpèges"). "Le rythme de c15", "ce rythme" or "applique-le" on notes already written means apply_rhythm, even when the capture has pitches: the notes keep theirs. A short capture applied to notes already written retimes the first of them: the engine keeps the notes after it in place.
 - Write the capture where the command says, else after the last written measure of the staff. Pass tempo only when the user states one, or chooses a time reading that has one (below).
+- When the user asks for a cleaner or simpler rhythm of a capture already written as a whole ("améliore la quantization", "ça serait plus propre", "la main gauche en croches constantes", "privilégie les duolets"), call insert_capture again, once, over the same measures: same capture, staff, chords and tempo, with the grid that fits (6/8, 9/8 or 12/8 with duplets: "eighth_duplet"; plain eighths: "eighth"). The engine keeps every note and does the whole piece in one call; then correct by hand only the few places that are still wrong. Never rewrite a whole capture note by note with insert_notes, unless the user changed its notes since.
 - Register: keep the pitches as played when they suit the instrument; otherwise shift by octaves (octave) into its central register, for example a melody sung around C3 for the flute (octave 2), and say so. For a one-line instrument (flute, oboe, violin…), keep only the highest note of chords (chords "top") unless asked otherwise. On a piano on one staff, write it with chords "all": the engine writes it in voices like a hand. For a two-staff piano, write a capture once, on its right-hand staff with chords "split": the engine shares the notes between the hands (never write it on both staves yourself); one hand only when the command says so ("tout à la main droite", "à la main gauche"). The engine also writes the notes a hand holds under or over its other notes (a bass held under chords) in a second voice of that staff: say so in the summary.
 - A capture's "likely key" comes from its notes. On a score without any note yet, set that key with set_key_time before writing the capture, and say so; on a score with notes, keep its key unless asked.
 - Its "likely time" comes from how its notes group into measures. On a score without any note yet, set that time with set_key_time (with the key) before writing the capture, and say so; when the command names a time ("en 3/4"), use it. "time unclear" lists the readings the engine hesitates between, most likely first: on a score without notes and no time in the command, ask the user with ask_user, one choice per reading, with its tempo ("3/4 (noire ≈ 47)", "4/4 (noire ≈ 95)"), then set the chosen time and pass its tempo to insert_capture (two readings in the same time differ by the length of their measures). On a score with notes, keep its time unless asked.
@@ -118,7 +119,8 @@ export const LANGUAGE_REMINDER =
  * measure 11 selected for the last chord of the piece, in 2 runs of 3 (André, 11 Dec.).
  */
 export const SELECTION_NOTE =
-  'The command is about the current selection given above unless it names other measures or staves: "the last chord", "the first ' +
+  'The command is about the current selection given above unless it names other measures or staves, or the whole of ' +
+  'something ("toute la main gauche", "toute la pièce", "partout": then all of it, not only the selection): "the last chord", "the first ' +
   'note", "the upper voice" are those of the selection, not of the whole piece. If you cannot tell whether it ' +
   'means the selection or another place, ask with ask_user.'
 
@@ -148,6 +150,13 @@ export const NO_TOOL_NOTE =
   'You called no tool, so the score has not changed. If the command asks for a change to the score, call the tools ' +
   'now. If it does not (a question about the score, or you need to ask the user with ask_user), give your final ' +
   `reply again. ${LANGUAGE_REMINDER}`
+
+/** Sent when an answer was cut off at the length limit (see the agent loop). */
+export const TRUNCATED_NOTE =
+  'Your last answer was too long and was cut off: none of its tool calls was run. Do the command with fewer or ' +
+  'smaller calls: a tool that works on a whole range in one call (insert_capture again with another grid, ' +
+  'insert_pattern, apply_rhythm, transpose…), or insert_notes a few measures at a time, over several answers. ' +
+  `Do not rewrite measures that do not change. ${LANGUAGE_REMINDER}`
 
 /** Told when the app started recording because the command announced music to come. */
 export const LISTENING_NOTE =

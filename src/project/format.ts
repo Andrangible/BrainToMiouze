@@ -116,6 +116,7 @@ const scoreSchema = z.looseObject({
       name: z.string(),
       abbreviation: z.string(),
       nameHidden: z.literal(true).optional(),
+      nameShown: z.literal(true).optional(),
       clef: z.enum(['treble', 'bass', 'alto', 'tenor']),
       measures: z.array(
         z.looseObject({

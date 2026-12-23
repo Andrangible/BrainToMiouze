@@ -44,6 +44,8 @@ export interface LineWeights {
   skip: number
   /** Once more for an onset left out with a note above the line: the lower voice would cross above it. */
   skipAbove: number
+  /** Once more for an onset left out that strikes the last note of the line again. */
+  skipAgain: number
   /** Per onset left out whose notes all sound under a note of the line still held: accompaniment. */
   skipUnder: number
 }
@@ -58,6 +60,7 @@ export const DEFAULT_LINE_WEIGHTS: LineWeights = {
   skip: 1.5,
   skipUnder: 0.1,
   skipAbove: 2,
+  skipAgain: 1,
 }
 
 /**
@@ -122,6 +125,8 @@ export function melodyLine(
   const skipCost = (k: number, i: number, j: number) => {
     if (i >= 0) {
       const last = onsets[i].notes[j]
+      // Its own key struck again: the note of the line has ended, it does not hold over this onset.
+      if (onsets[k].notes.some((note) => note.midi === last.midi)) return weights.skip + weights.skipAgain
       if (heldAt(i, j, k) && onsets[k].notes.every((note) => note.midi < last.midi)) return weights.skipUnder
       if (onsets[k].notes.some((note) => note.midi > last.midi)) return weights.skip + weights.skipAbove
     }

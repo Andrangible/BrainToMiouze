@@ -78,8 +78,11 @@ export function createProvider(settings: ProviderSettings, options: ProviderOpti
   return openAIProvider(settings, options)
 }
 
-/** Models to offer in the settings: fixed list for Claude, asked to the server otherwise. */
+/** Models to offer in the settings: asked to the provider (for Claude, without a key: the ones known here). */
 export async function availableModels(settings: ProviderSettings, fetchFn?: typeof fetch): Promise<string[]> {
-  if (settings.kind === 'claude') return [...CLAUDE_MODELS]
+  if (settings.kind === 'claude') {
+    const apiKey = settings.apiKey.trim()
+    return apiKey ? new ClaudeProvider({ apiKey, fetch: fetchFn }).listModels() : [...CLAUDE_MODELS]
+  }
   return openAIProvider({ ...settings, model: settings.model || 'list' }, { fetch: fetchFn }).listModels()
 }

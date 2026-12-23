@@ -32,9 +32,35 @@ export interface DecodeOptions {
 /** Shift of the model's onsets against the struck keys (see DecodeOptions.shift). */
 export const OAF_SHIFT = 0.056
 
+/**
+ * Magenta takes 0.5; the notes played softly by the accompanying hand often stay just under it. On three
+ * takes compared to their MIDI (13, 19 and 23 Dec. 2026), 0.35 hears 3 to 4 % more of the notes; the false
+ * ones it adds are mostly an octave below a note struck at the same time (`dropWeakOctaves`).
+ */
+export const ONSET_THRESHOLD = 0.35
+/** An onset under this is weak: believed unless a clearer note explains it. */
+export const WEAK_ONSET = 0.5
+/** Notes this close are struck together, in seconds (about two frames). */
+const TOGETHER = 0.06
+
+/** Leaves out the weak notes one or two octaves below a clearer note struck at the same time. */
+export function dropWeakOctaves<T extends { midi: number; start: number; onset?: number }>(notes: T[]): T[] {
+  const onset = (note: T) => note.onset ?? 1
+  return notes.filter(
+    (note) =>
+      onset(note) >= WEAK_ONSET ||
+      !notes.some(
+        (other) =>
+          (other.midi - note.midi === 12 || other.midi - note.midi === 24) &&
+          onset(other) > onset(note) &&
+          Math.abs(other.start - note.start) < TOGETHER,
+      ),
+  )
+}
+
 /** Notes in seconds, sorted by start then pitch; `velocity` 10..90 as magenta, `onset` the onset probability. */
 export function decodeNotes(outputs: OafOutputs, options: DecodeOptions = {}): (PitchNote & { velocity: number })[] {
-  const onsetThreshold = options.onsetThreshold ?? 0.5
+  const onsetThreshold = options.onsetThreshold ?? ONSET_THRESHOLD
   const frameThreshold = options.frameThreshold ?? 0.5
   const shift = options.shift ?? OAF_SHIFT
   const count = outputs.onsets.length / OAF_PITCHES

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeRecording } from '../analyze'
 import { compareTake, findOffset } from '../takeFixture'
 import { decodeWav } from '../wav'
-import { decodeNotes, OAF_PITCHES } from './decode'
+import { decodeNotes, dropWeakOctaves, OAF_PITCHES } from './decode'
 import { MEL_BINS, melSpectrogram } from './mel'
 import { nodeOafSession, nodeTensor } from './node'
 import { transcribePiano } from './run'
@@ -68,6 +68,18 @@ describe('Onsets & Frames: decoding', () => {
     ])
   })
 
+  it('leaves out a weak note an octave below a clearer one struck with it, and keeps the others', () => {
+    const note = (midi: number, start: number, onset: number) => ({ midi, start, onset })
+    const kept = [
+      note(60, 1, 0.9),
+      // Clear enough to be an octave played; struck at another time; not an octave below.
+      note(48, 1.02, 0.6),
+      note(48, 2, 0.4),
+      note(57, 1, 0.4),
+    ]
+    expect(dropWeakOctaves([...kept, note(48, 1.03, 0.4), note(36, 1, 0.45)])).toEqual(kept)
+  })
+
   it('moves the starts by the shift measured against the MIDI', () => {
     const [note] = decodeNotes(outputs(4, [{ pitch: 39, onsets: [1], frames: [1] }]))
     expect(note.start).toBeCloseTo(0.032 + 0.056, 3)
@@ -84,13 +96,13 @@ describe("Onsets & Frames on André's FP-7 take of 13 Dec. 2026 (phone, first 16
   )
 
   it('hears nearly every note played, and almost nothing else', async () => {
-    const notes = await transcribePiano(await nodeOafSession(), nodeTensor, samples)
+    const notes = dropWeakOctaves(await transcribePiano(await nodeOafSession(), nodeTensor, samples))
     expect(findOffset(reference, notes)).toBeCloseTo(1.98, 1)
     const comparison = compareTake(reference, notes, 1.98)
-    // 19 Dec. 2026, on this fast opening: recall 0.83, precision 0.87 (6 notes not heard, 4 at the wrong
-    // octave); on the whole take 0.88 and 0.95, Basic Pitch cleaned 0.85 and 0.87.
-    expect(comparison.recall).toBeGreaterThan(0.8)
-    expect(comparison.precision).toBeGreaterThan(0.85)
+    // 23 Dec. 2026, on this fast opening: recall 0.88, precision 0.85 (0.83 and 0.88 with magenta's
+    // threshold); on the whole take 0.90 and 0.93, Basic Pitch cleaned 0.85 and 0.87.
+    expect(comparison.recall).toBeGreaterThan(0.86)
+    expect(comparison.precision).toBeGreaterThan(0.82)
   }, 30_000)
 
   it('gives a capture with the confidence and velocity of each note', async () => {

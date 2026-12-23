@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ToolCallLog } from '../agent/agent'
+  import { costText, entryCost, totalTokens, usageText } from '../agent/cost'
   import type { SessionEntry } from '../session/session'
   import type { PendingCommand } from './pending'
 
@@ -111,6 +112,17 @@
     const waited = item.questions.length > 0 ? ' (réponse à la question comprise)' : ''
     return `${requests} requête${requests > 1 ? 's' : ''} · ${seconds} s${waited}`
   }
+
+  /** « ≈ 4,2 ¢ US », or the tokens when the price of the model is not known. */
+  function cost(item: SessionEntry): string | undefined {
+    if (!item.usage || totalTokens(item.usage) === 0) return undefined
+    const dollars = entryCost(item)
+    return dollars === undefined
+      ? `${totalTokens(item.usage).toLocaleString('fr-FR')} jetons`
+      : `≈ ${costText(dollars)}`
+  }
+  /** Every command of the score, the failed and undone ones included: they were paid too. */
+  const total = $derived(items.reduce((sum, item) => sum + (entryCost(item) ?? 0), 0))
 </script>
 
 {#snippet chevron(path: string)}
@@ -142,6 +154,11 @@
         <span>
           Historique{hidden && items.length > 0 ? ` · ${items.length}` : ''}
           {#if hidden && pending}<span class="spinner" aria-label="L’agent travaille"></span>{/if}
+        </span>
+      {/if}
+      {#if total > 0 && !hidden}
+        <span class="total" title="Coût estimé de toutes les commandes de cette partition" data-testid="total-cost">
+          ≈ {costText(total)}
         </span>
       {/if}
       <button
@@ -198,7 +215,13 @@
               {/if}
             </p>
           {/each}
-          {#if timing(item)}<p class="meta" data-testid="timing">{timing(item)}</p>{/if}
+          {#if timing(item)}
+            <p class="meta" data-testid="timing">
+              {timing(item)}{#if cost(item)}{' · '}<span title={usageText(item.usage!)} data-testid="cost">
+                  {cost(item)}
+                </span>{/if}
+            </p>
+          {/if}
           {#if item.calls.length > 0}
             <details>
               <summary>{item.calls.length} appel(s) d’outils · {item.provider}</summary>
@@ -323,6 +346,13 @@
     min-height: 42px;
     font-size: 0.95rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .total {
+    margin-left: auto;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--muted);
   }
 
   .folded h2 {

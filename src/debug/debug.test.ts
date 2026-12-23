@@ -10,7 +10,15 @@ import { buildDebugZip } from './export'
 import { uploadDebug, uploadFolder } from './upload'
 import type { RemoteFile, RemoteFolder } from '../cloud/folder'
 import { scoreDiff } from './scoreDiff'
-import { clearDebugData, listDictations, listEvents, logEvent, saveDictation, useDebugFactory } from './store'
+import {
+  captureErrors,
+  clearDebugData,
+  listDictations,
+  listEvents,
+  logEvent,
+  saveDictation,
+  useDebugFactory,
+} from './store'
 
 beforeEach(() => useDebugFactory(new IDBFactory()))
 afterEach(() => useDebugFactory(undefined))
@@ -39,6 +47,17 @@ describe('debug log', () => {
     await clearDebugData()
     expect(await listEvents()).toEqual([])
     expect(await listDictations()).toEqual([])
+  })
+
+  it('logs the errors of the console, not the layout warnings of Verovio', async () => {
+    const quiet = { error: (..._: unknown[]) => {}, warn: (..._: unknown[]) => {} }
+    captureErrors({ addEventListener: () => {}, console: quiet } as unknown as Parameters<typeof captureErrors>[0])
+    quiet.warn('[Warning] Justification is highly compressed (ratio smaller than 0.8: 0.45)')
+    quiet.warn('[Warning] \tSystem full width: 6070\n')
+    quiet.warn('[Warning] Unknown element')
+    await logEvent('app', {})
+    const messages = (await listEvents()).map((event) => (event.data as { message?: string }).message)
+    expect(messages).toEqual(['[Warning] Unknown element', undefined])
   })
 })
 

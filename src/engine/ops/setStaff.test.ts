@@ -72,6 +72,30 @@ describe('set_staff', () => {
     expect(toMusicXml(score)).toContain('<part-name>Violons</part-name>')
   })
 
+  it('does not print the name of the only instrument, unless asked', () => {
+    const score = violins()
+    const hidden = '<part-name print-object="no">Violons</part-name>'
+    expect(toMusicXml(score)).toContain(hidden)
+    expect(scoreView(score)).toContain('p1 "Violons" (name not printed): violin')
+    // Read back, it is still the default: a second instrument brings both names.
+    const back = fromMusicXml(new DOMParser().parseFromString(toMusicXml(score), 'text/xml') as never).score
+    expect(back.staves[0].nameHidden).toBeUndefined()
+    setStaff(score, { staff: 'p1', showName: true })
+    expect(toMusicXml(score)).not.toContain(hidden)
+    setStaff(score, { staff: 'p1', showName: false })
+    expect(toMusicXml(score)).toContain(hidden)
+
+    addStaff(back, { instrument: 'piano' })
+    expect(toMusicXml(back)).not.toContain('print-object')
+    // Both hands of a piano are one instrument.
+    const piano = createEmptyScore()
+    addStaff(piano, { instrument: 'piano' })
+    expect(toMusicXml(piano)).toContain('<part-name print-object="no">Piano</part-name>')
+    setStaff(piano, { staff: piano.staves[1].id, showName: true })
+    expect(validateScore(piano)).toEqual([])
+    expect(toMusicXml(piano)).not.toContain('print-object')
+  })
+
   it('changes the instrument of a staff and keeps its notes and ids, with range warnings', () => {
     const score = violins()
     const ids = score.staves[0].measures[0].events.map((e) => e.id)

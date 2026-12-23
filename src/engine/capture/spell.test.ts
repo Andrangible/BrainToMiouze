@@ -76,6 +76,14 @@ describe('spell, other meters', () => {
     expect(spelled('r[0,18) C4[18,36)', [6, 8])).toBe('zq. C4q.')
     expect(spelled('C4[0,15) r[15,18)', [6, 8])).toBe('C4q~ C4s zs')
   })
+
+  it('6/8: a beat cut at its middle only is a duplet', () => {
+    expect(spelled('C4[0,9) D4[9,18)', [6, 8])).toBe('2:3[C4e D4e]')
+    expect(spelled('r[0,9) D4[9,18)', [6, 8])).toBe('2:3[ze D4e]')
+    expect(spelled('F4[0,18) C4[18,27) D4[27,36)', [6, 8])).toBe('F4q. 2:3[C4e D4e]')
+    // Another cut in the beat: sixteenths.
+    expect(spelled('C4[0,9) D4[9,12) E4[12,18)', [6, 8])).toBe('C4e. D4s E4e')
+  })
 })
 
 describe('spell, triplets', () => {

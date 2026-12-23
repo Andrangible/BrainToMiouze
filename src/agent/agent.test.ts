@@ -4,7 +4,7 @@ import { performance } from '../engine/capture/performance'
 import { addStaff } from '../engine/ops/addStaff'
 import { addCapture } from '../engine/ops/captures'
 import { cleanSummary, readingKey, runCommand } from './agent'
-import { commandOf, lateReadingNote, NO_TOOL_NOTE, userMessage } from './prompt'
+import { commandOf, lateReadingNote, NO_TOOL_NOTE, TRUNCATED_NOTE, userMessage } from './prompt'
 import { ProviderError, type ProviderRequest } from './provider'
 import { ScriptedProvider } from './providers/scripted'
 
@@ -367,6 +367,35 @@ describe('runCommand', () => {
     const outcome = await runCommand({ score: scoreWithFlute(), command: 'Lis la mesure 1', provider })
     expect(outcome.calls[0].result).toMatch(/^Score "Sans titre"[\s\S]*p1 m1: Z#e\d+ \|$/)
     expect(outcome.usage).toEqual({ inputTokens: 200, outputTokens: 20, cacheReadTokens: 100, cacheWriteTokens: 0 })
+  })
+
+  it('runs no call of an answer cut off at the length limit, and asks once for smaller calls', async () => {
+    const cut = {
+      text: '',
+      toolCalls: [{ id: 'c1', name: 'insert_notes', input: wholeNote }],
+      stopReason: 'max_tokens' as const,
+    }
+    const requests: ProviderRequest[] = []
+    const provider = (answers: Awaited<ReturnType<ScriptedProvider['send']>>[]) => ({
+      label: 'x',
+      send: (request: ProviderRequest) => {
+        requests.push({ ...request, messages: [...request.messages] })
+        return Promise.resolve(answers.shift()!)
+      },
+    })
+    const run = (answers: Awaited<ReturnType<ScriptedProvider['send']>>[]) =>
+      runCommand({ score: scoreWithFlute(), command: 'Réécris tout', provider: provider(answers) })
+    const outcome = await run([
+      cut,
+      { text: '', toolCalls: [{ id: 'c2', name: 'insert_notes', input: wholeNote }], stopReason: 'tool_use' },
+      { text: 'Réécrit.', toolCalls: [], stopReason: 'end' },
+    ])
+    expect(outcome).toMatchObject({ status: 'done', summary: 'Réécrit.', turns: 3 })
+    expect(outcome.calls).toHaveLength(1)
+    // The cut answer is not sent back: the note follows the command.
+    expect(requests[1].messages.map((message) => message.role)).toEqual(['user', 'user'])
+    expect(requests[1].messages[1]).toMatchObject({ text: TRUNCATED_NOTE })
+    expect(await run([cut, cut])).toMatchObject({ status: 'failed', failure: 'truncated', changed: false })
   })
 
   it('marks undone commands in the context', async () => {

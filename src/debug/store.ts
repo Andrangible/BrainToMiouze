@@ -182,6 +182,10 @@ export async function clearDebugData(): Promise<void> {
   }
 }
 
+/** Verovio's warnings on tight systems, several at each rendering: they drowned the real errors of the log. */
+const LAYOUT_NOISE =
+  /^\[Warning\]\s+(Justification is highly compressed|(System full|Non-justifiable|Drawing justifiable) width)/
+
 /** Errors of the page (uncaught, rejected promises, console.error) go to the log. */
 export function captureErrors(scope: Window & { console: Console } = window as Window & { console: Console }): void {
   scope.addEventListener(
@@ -198,6 +202,7 @@ export function captureErrors(scope: Window & { console: Console } = window as W
     const original = scope.console[level].bind(scope.console)
     scope.console[level] = (...args: unknown[]) => {
       original(...args)
+      if (LAYOUT_NOISE.test(String(args[0]))) return
       void logEvent('error', {
         type: `console.${level}`,
         message: args
