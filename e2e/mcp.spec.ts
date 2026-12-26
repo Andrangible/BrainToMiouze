@@ -19,6 +19,31 @@ const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult
 const textOf = (result: CallToolResult) => (result.content[0]?.type === 'text' ? result.content[0].text : '')
 
+declare global {
+  interface Window {
+    /** Loudest sample the view has sent to the speakers. */
+    peak: number
+  }
+}
+
+/** Runs in the view, before its script: measures what goes to the speakers. */
+function meter() {
+  window.peak = 0
+  const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode
+  AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+    if (to instanceof AudioDestinationNode) {
+      const analyser = new AnalyserNode(to.context)
+      connect.call(this, analyser)
+      const samples = new Float32Array(analyser.fftSize)
+      setInterval(() => {
+        analyser.getFloatTimeDomainData(samples)
+        window.peak = Math.max(window.peak, ...samples.map(Math.abs))
+      }, 20)
+    }
+    return connect.call(this, to)
+  } as typeof AudioNode.prototype.connect
+}
+
 test.beforeAll(async () => {
   execFileSync('npm', ['run', 'build:mcp'], { stdio: 'pipe' })
   const host = (await build({
@@ -78,7 +103,7 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await page.waitForFunction(() => 'openView' in window)
 
   const { contents } = await client.readResource({ uri: 'ui://braintomiouze/score' })
-  const html = (contents[0] as { text: string }).text
+  const html = (contents[0] as { text: string }).text.replace('<head>', `<head><script>(${meter})()</script>`)
   await page.evaluate(([html, result]) => window.openView(html, result), [html, await call('show_score')] as const)
 
   const view = page.frameLocator('iframe')
@@ -86,11 +111,13 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await expect(view.locator('g.note')).toHaveCount(5)
   await expect(view.locator('g.note.changed')).toHaveCount(1)
 
-  // Clicking a note tells Claude which one.
-  await view.locator('g.note').first().click()
+  // Clicking a note tells Claude which one; a click beside its head, on a staff line, picks it too.
+  const head = view.locator('g.note .notehead').first()
+  await head.click()
   await expect(view.locator('g.note.selected')).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => window.contexts.at(-1))).toContain('Current selection')
-  await view.locator('g.note').first().click()
+  const box = (await head.boundingBox())!
+  await page.mouse.click(box.x - 5, box.y + box.height / 2)
   await expect.poll(() => page.evaluate(() => window.contexts.at(-1))).toContain('No note is selected')
 
   // Undo goes to the server and the file, and Claude learns it.
@@ -101,14 +128,23 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   expect(saved.redoStack).toHaveLength(1)
   await view.getByRole('button', { name: 'Rétablir' }).click()
   await expect(view.locator('g.note')).toHaveCount(5)
+  await expect(view.locator('#status')).toHaveText(/Rétabli/)
 
   await view.getByRole('button', { name: 'Écouter' }).click()
   await expect(view.getByRole('button', { name: 'Arrêter' })).toBeVisible()
+  // The synthesizer really sounds: the level at its output, measured in the view.
+  const frame = page.frames().at(-1)!
+  await expect.poll(() => frame.evaluate(() => window.peak)).toBeGreaterThan(0.01)
   await view.getByRole('button', { name: 'Arrêter' }).click()
   await expect(view.getByRole('button', { name: 'Écouter' })).toBeVisible()
 
-  await expect(view.locator('#status')).toHaveText(/Rétabli/)
+  // Another score opened since: the buttons of this view leave it alone.
+  await call('create_score', { title: 'Autre' })
+  await view.getByRole('button', { name: 'Annuler' }).click()
+  await expect(view.locator('#status')).toHaveText(/Une autre partition est ouverte \(Autre\.btm\)/)
+  await call('open_score', { file: 'Valse.btm' })
+
   expect(errors).toEqual([])
   if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })
-  expect(readdirSync(join(folder, 'partitions'))).toEqual(['Valse.btm'])
+  expect(readdirSync(join(folder, 'partitions'))).toEqual(['Autre.btm', 'Valse.btm'])
 })

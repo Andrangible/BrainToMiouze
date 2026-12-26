@@ -6,6 +6,7 @@ import { App } from '@modelcontextprotocol/ext-apps'
 import { strFromU8, unzlibSync } from 'fflate'
 
 interface ViewState {
+  file: string
   title: string
   pages: number
   page: number
@@ -22,11 +23,13 @@ const status = byId('status')
 
 const app = new App({ name: 'BrainToMiouze', version: '0.1.0' }, { availableDisplayModes: ['inline', 'fullscreen'] })
 let state: ViewState | undefined
+/** The file this view shows, from the result it was opened with. */
+let file = ''
 const selected = new Set<string>()
 
 /** Calls a tool of the server; an error becomes a message under the score. */
 async function call(name: string, args: Record<string, unknown> = {}) {
-  const result = await app.callServerTool({ name, arguments: args })
+  const result = await app.callServerTool({ name, arguments: { file, ...args } })
   const first = result.content?.[0]
   const message = first?.type === 'text' ? first.text : ''
   if (result.isError) throw new Error(message.replace(/^Error: /, ''))
@@ -99,8 +102,29 @@ async function tellSelection(): Promise<void> {
         : '1 élément sélectionné : parlez-en à Claude.'
 }
 
+/** How far from a note head or a rest a click still picks it, in CSS pixels, as in the app: glyphs are small. */
+const PICK_RADIUS = 12
+const TOUCH_PICK_RADIUS = 24
+
+/** The note or rest under the pointer, else the nearest one close enough. */
+function pick(event: MouseEvent): Element | undefined {
+  const direct = (event.target as Element).closest('g.note, g.rest, g.mRest')
+  if (direct) return direct
+  let distance = (event as PointerEvent).pointerType === 'touch' ? TOUCH_PICK_RADIUS : PICK_RADIUS
+  let nearest: Element | undefined
+  for (const candidate of sheet.querySelectorAll('g.note, g.rest, g.mRest')) {
+    // The head alone: the box of a note also holds its stem.
+    const box = (candidate.querySelector('.notehead') ?? candidate).getBoundingClientRect()
+    const dx = Math.max(box.left - event.clientX, 0, event.clientX - box.right)
+    const dy = Math.max(box.top - event.clientY, 0, event.clientY - box.bottom)
+    const away = Math.hypot(dx, dy)
+    if (away <= distance) [nearest, distance] = [candidate, away]
+  }
+  return nearest
+}
+
 sheet.addEventListener('click', (event) => {
-  const target = (event.target as Element).closest('g.note, g.rest, g.mRest')
+  const target = pick(event)
   const had = selected.size > 0
   if (!target?.id) {
     selected.clear()
@@ -195,8 +219,12 @@ app.onhostcontextchanged = (context) => {
   if (context.displayMode) showMode(context.displayMode)
 }
 // The result can come before the end of the handshake, when tools cannot be called yet.
-app.ontoolresult = () =>
+app.ontoolresult = (result) =>
   attempt(async () => {
+    // An error, or a score without staves, has nothing to draw.
+    const shown = result.structuredContent as Pick<ViewState, 'file'> | undefined
+    if (!shown) return
+    file = shown.file
     await connected
     await draw()
   })

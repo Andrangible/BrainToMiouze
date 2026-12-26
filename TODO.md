@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- **MCP local dans Claude Desktop** (26 déc.) : installer `braintomiouze.mcpb` sur la Surface et suivre la liste de `docs/mcp.md` (« À essayer par André »).
 - **Duolets et coût** (23 déc.) : la première transcription est bonne (envoi de 01 h 45). Reste à voir si, à « améliore la quantization… », Haiku dit que rien n'a changé et demande les mesures à corriger. Le coût sous chaque commande est-il assez visible, trop ?
 
 - **Correction jouée** (après la séance « Test O & F » du 18 déc.) : transcrire une prise, puis jouer quelques notes déjà transcrites et dire « les notes que je viens de jouer doivent être dans la même voix » (ou « au début de la pièce, les motifs suivants… » puis jouer) : l'agent doit les retrouver dans la partition et les changer de voix avec `set_voice`, sans réécrire le début. Dire aussi « transcris ce que j'ai enregistré » après ⏺ : la prise faite doit être prise, sans nouvel enregistrement.

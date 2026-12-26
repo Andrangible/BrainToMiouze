@@ -35,7 +35,15 @@ const SCORE_EXTENSIONS = [PROJECT_EXTENSION, '.musicxml', '.xml', '.mxl']
 const LIST_LIMIT = 200
 
 /** An error whose message is for Claude, who fixes the call or tells the user. */
-export class WorkspaceError extends Error {}
+export class WorkspaceError extends Error {
+  /** The same in French, when the person can read it in the score view. */
+  readonly forPerson: string
+
+  constructor(message: string, forPerson = message) {
+    super(message)
+    this.forPerson = forPerson
+  }
+}
 
 export interface ToolReply {
   text: string
@@ -101,8 +109,17 @@ export class Workspace {
   }
 
   private get open(): OpenProject {
-    if (!this.project) throw new WorkspaceError('No score is open: call open_score or create_score first')
-    return this.project
+    if (this.project) return this.project
+    // The server restarts with its client: the conversation may go on from before, its work is in the .btm.
+    const latest = this.scoreFiles().find((name) => name.toLowerCase().endsWith(PROJECT_EXTENSION))
+    throw new WorkspaceError(
+      'No score is open: call open_score or create_score first.' +
+        (latest
+          ? ` If this conversation already changed a score, the server was restarted since: open its ${PROJECT_EXTENSION} ` +
+            `file again, everything is in it, undo steps included (last changed: "${latest}")`
+          : ''),
+      'Aucune partition n’est ouverte : demandez à Claude de l’ouvrir.',
+    )
   }
 
   get session(): SessionState {
@@ -122,16 +139,26 @@ export class Workspace {
     return relative(this.dir, this.open.path)
   }
 
-  list(): string {
-    const files = readdirSync(this.dir, { recursive: true, withFileTypes: true })
+  private modified(name: string): Date {
+    return statSync(join(this.dir, name)).mtime
+  }
+
+  /** Names of the scores of the folder, latest first. */
+  private scoreFiles(): string[] {
+    return readdirSync(this.dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && SCORE_EXTENSIONS.includes(extname(entry.name).toLowerCase()))
-      .map((entry) => join(entry.parentPath, entry.name))
-      .map((path) => ({ name: relative(this.dir, path), modified: statSync(path).mtime }))
-      .sort((a, b) => b.modified.getTime() - a.modified.getTime())
+      .map((entry) => relative(this.dir, join(entry.parentPath, entry.name)))
+      .map((name) => ({ name, time: this.modified(name).getTime() }))
+      .sort((a, b) => b.time - a.time)
+      .map((file) => file.name)
+  }
+
+  list(): string {
+    const files = this.scoreFiles()
     if (files.length === 0) return `No score in ${this.dir}. Create one with create_score.`
     const lines = files
       .slice(0, LIST_LIMIT)
-      .map((file) => `- ${file.name} (${file.modified.toISOString().slice(0, 16)}Z)`)
+      .map((name) => `- ${name} (${this.modified(name).toISOString().slice(0, 16)}Z)`)
     const more = files.length > LIST_LIMIT ? [`… and ${files.length - LIST_LIMIT} older files`] : []
     return [`Scores in ${this.dir}, latest first:`, ...lines, ...more].join('\n')
   }
@@ -161,11 +188,41 @@ export class Workspace {
     return `Created ${name}: one empty measure in C major, 4/4, no staff yet.\n\n${this.view()}`
   }
 
-  openScore(name: string): string {
+  /** The latest project beside a MusicXML file with its name, as an earlier import (or the app's backup) left it. */
+  private projectBeside(path: string): string | undefined {
+    const base = basename(path, extname(path))
+    return this.scoreFiles().find((name) => {
+      if (extname(name).toLowerCase() !== PROJECT_EXTENSION || join(this.dir, dirname(name)) !== dirname(path))
+        return false
+      const other = basename(name, extname(name))
+      return other === base || (other.startsWith(`${base} (`) && /^\d+\)$/.test(other.slice(base.length + 2)))
+    })
+  }
+
+  /**
+   * For the score view, which shows the score of one file: its buttons never act on another score opened since.
+   * After a restart of the server, nothing is open: the file is opened again.
+   */
+  expectFile(name: string): void {
+    if (!this.project) this.openScore(name)
+    else if (this.file !== name)
+      throw new WorkspaceError(
+        `The view shows ${name}, but ${this.file} is open`,
+        `Une autre partition est ouverte (${this.file}) : demandez à Claude de rouvrir celle-ci.`,
+      )
+  }
+
+  openScore(name: string, importAgain = false): string {
     const path = this.pathOf(name)
     if (!existsSync(path)) throw new WorkspaceError(`No file "${name}" in ${this.dir}. list_scores gives the names`)
     if (!SCORE_EXTENSIONS.includes(extname(path).toLowerCase()))
       throw new WorkspaceError(`"${name}" is not a score this server opens (${SCORE_EXTENSIONS.join(', ')})`)
+    const existing = extname(path).toLowerCase() === PROJECT_EXTENSION ? undefined : this.projectBeside(path)
+    if (existing && !importAgain)
+      throw new WorkspaceError(
+        `"${name}" already has a project, "${existing}", with the changes made since: open that one. Only if the user ` +
+          'wants to start over from the MusicXML file, call open_score with import_again: true, which makes a new project',
+      )
     const bytes = new Uint8Array(readFileSync(path))
     const opened = openBytes(bytes, basename(path), (data, fileName) => importScoreFile(data, fileName, parseXml))
     if (opened.kind === 'project') {
@@ -190,11 +247,13 @@ export class Workspace {
     if (!existsSync(project.path))
       throw new WorkspaceError(
         `${this.file} is no longer in the folder: nothing was changed. Open or create a score again`,
+        `${this.file} n’est plus dans le dossier : rien n’a été changé.`,
       )
     if (hashOf(readFileSync(project.path)) !== project.hash)
       throw new WorkspaceError(
         `${this.file} was changed by another program (the BrainToMiouze app, OneDrive…) since it was opened: nothing ` +
           'was changed here. Call open_score again to work on the new version',
+        `${this.file} a été changé ailleurs (application, OneDrive…) : rien n’a été changé ici. Demandez à Claude de le rouvrir.`,
       )
     const text = serializeProject(session, project.id)
     // Written beside, then renamed: an interrupted write never leaves half a file.
@@ -206,6 +265,7 @@ export class Workspace {
       rmSync(temporary, { force: true })
       throw new WorkspaceError(
         `${this.file} could not be written (${error instanceof Error ? error.message : String(error)}): nothing was changed`,
+        `${this.file} n’a pas pu être écrit : rien n’a été changé. Réessayez.`,
       )
     }
     this.project = { ...project, session, hash: hashOf(text) }
@@ -214,9 +274,7 @@ export class Workspace {
   /** The score as text, around the written end or on given measures, with the captures of the project. */
   view(): string {
     const { score } = this
-    return [`Score "${score.title}"`, scoreView(score, viewRange(score)), captureView(score)]
-      .filter(Boolean)
-      .join('\n\n')
+    return [scoreView(score, viewRange(score)), captureView(score)].filter(Boolean).join('\n\n')
   }
 
   startCommand(text: string, confirmed: boolean): string {

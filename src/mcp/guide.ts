@@ -32,6 +32,7 @@ export function promptSections(prompt = SYSTEM_PROMPT): { title: string; text: s
 const WORKFLOW = `How to work
 - For each request of the user, call start_command with their words, then the editing tools. Everything done until the next start_command is one step of the history: undo takes it back in one go.
 - The engine checks every call and writes the file after each one. When a tool returns an error, nothing was changed: read it, fix the arguments and call again.
+- The server may restart between two messages: when no score is open any more, open the .btm you were working on. Nothing is lost.
 - Never write MusicXML or edit the .btm file yourself: the engine is the only thing that changes a score.
 - Note ids (n12, e5) come from get_score_view on a few measures, or from the current selection.
 - When the change is finished, call show_score once, then say in one or two sentences, in the user's language, what you did and the defaults you chose (octave, position, rhythm, staff).

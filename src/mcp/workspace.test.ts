@@ -111,11 +111,30 @@ describe('Workspace', () => {
     expect(readdirSync(dir).sort()).toEqual(['piece (2).musicxml', 'piece.btm', 'piece.musicxml'])
   })
 
+  it('goes on in the project of a MusicXML file already imported, unless asked to start over', () => {
+    writeFileSync(join(dir, 'piece.musicxml'), toMusicXml(buildTestScore()))
+    workspace.openScore('piece.musicxml')
+    flute()
+    const staves = workspace.score.staves.length
+
+    // The server restarted: the conversation must find its work again, not a fresh import.
+    workspace = new Workspace(dir)
+    expect(() => flute()).toThrow(/server was restarted.*"piece\.btm"/)
+    expect(() => workspace.openScore('piece.musicxml')).toThrow(/already has a project, "piece\.btm"/)
+    workspace.openScore('piece.btm')
+    expect(workspace.score.staves).toHaveLength(staves)
+    workspace.step('undo')
+    expect(workspace.score.staves).toHaveLength(staves - 1)
+
+    workspace.openScore('piece.musicxml', true)
+    expect(workspace.file).toBe('piece (2).btm')
+  })
+
   it('refuses a damaged file with a message', () => {
     writeFileSync(join(dir, 'abime.btm'), '{ "format": "autre" }')
-    writeFileSync(join(dir, 'abime.musicxml'), '<score-partwise><part>')
+    writeFileSync(join(dir, 'casse.musicxml'), '<score-partwise><part>')
     expect(() => workspace.openScore('abime.btm')).toThrow(/projet BrainToMiouze/)
-    expect(() => workspace.openScore('abime.musicxml')).toThrow()
+    expect(() => workspace.openScore('casse.musicxml')).toThrow()
     expect(workspace.isOpen).toBe(false)
   })
 

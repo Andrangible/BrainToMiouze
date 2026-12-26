@@ -751,6 +751,16 @@ Demandé par André : travailler sur une partition depuis Claude (compte Team) p
 - `@modelcontextprotocol/ext-apps` reste en 1.x : la 2.x demande la version 2 du SDK MCP, découpée en d'autres paquets.
 - Pas encore essayé avec un vrai Claude ni dans un vrai navigateur.
 
+### 26 déc. 2026 — Serveur MCP local : essayé dans Chromium et avec Haiku
+
+Le test Playwright de la vue, écrit sans être lancé, l'a été ; puis de vraies demandes dans Claude Code avec Haiku (moins de 3 centimes par conversation). Haiku suit l'ordre prévu. Trouvé et corrigé :
+
+- **Travail perdu de vue après un redémarrage du serveur** : à la demande suivante, Haiku rouvrait le MusicXML d'origine, donc un nouvel import (`valse (2).btm`, puis `(3)`), sans les changements déjà faits. Un MusicXML qui a déjà son `.btm` renvoie maintenant à celui-ci (`import_again` pour repartir du fichier), et l'erreur « aucune partition ouverte » nomme le dernier `.btm` changé. Rejoué : le bon fichier est rouvert, « Annule » marche encore.
+- **Boutons d'une vue sur une autre partition** : le serveur n'a qu'une partition ouverte ; « Annuler » dans la vue de la valse aurait annulé dans celle ouverte ensuite. Les appels de la vue nomment maintenant leur fichier : refusés si une autre partition est ouverte, et le fichier est rouvert après un redémarrage. Leurs erreurs sont en français.
+- **Clic à côté d'une tête de note** : il ne prenait rien ; même tolérance que dans l'application (12 px, 24 au doigt).
+
+Reste à essayer dans un vrai Claude Desktop : `docs/mcp.md`.
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

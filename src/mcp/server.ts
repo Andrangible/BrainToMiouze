@@ -31,6 +31,8 @@ const VIEW_MIME = 'text/html;profile=mcp-app'
 const UI_EXTENSION = 'io.modelcontextprotocol/ui'
 
 const empty = z.strictObject({})
+/** The score a view shows: its calls name it, since another one may have been opened after. */
+const shownFile = z.string()
 
 interface ServerTool {
   name: string
@@ -101,9 +103,16 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       title: 'Open a score',
       description:
         'Opens a score of the folder and returns it as text. A MusicXML file (.musicxml, .xml, .mxl) is imported into a new .btm ' +
-        'beside it and stays unchanged. The tools then work on this score until another one is opened.',
-      schema: z.strictObject({ file: z.string().describe('Name as given by list_scores') }),
-      run: ({ file }: { file: string }) => text(workspace.openScore(file)),
+        'beside it and stays unchanged; once imported, open the .btm. The tools then work on this score until another one is opened.',
+      schema: z.strictObject({
+        file: z.string().describe('Name as given by list_scores'),
+        import_again: z
+          .boolean()
+          .optional()
+          .describe('true only to start over from a MusicXML file that already has a .btm beside it'),
+      }),
+      run: ({ file, import_again }: { file: string; import_again?: boolean }) =>
+        text(workspace.openScore(file, import_again)),
     },
     {
       name: 'create_score',
@@ -191,7 +200,7 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'view_page',
       title: 'Draw a page',
       description: 'For the score view: one page of the score, drawn.',
-      schema: z.strictObject({ page: z.int().optional() }),
+      schema: z.strictObject({ file: shownFile, page: z.int().optional() }),
       readOnly: true,
       audience: 'app',
       run: async ({ page }: { page?: number }) => {
@@ -208,7 +217,7 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'view_step',
       title: 'Undo or redo from the view',
       description: 'For the score view: undoes or redoes one command.',
-      schema: z.strictObject({ direction: z.enum(['undo', 'redo']) }),
+      schema: z.strictObject({ file: shownFile, direction: z.enum(['undo', 'redo']) }),
       audience: 'app',
       run: ({ direction }: { direction: 'undo' | 'redo' }) => text(workspace.step(direction)),
     },
@@ -216,7 +225,7 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'view_notes',
       title: 'Notes to listen to',
       description: 'For the score view: the notes of the score with their times.',
-      schema: empty,
+      schema: z.strictObject({ file: shownFile }),
       readOnly: true,
       audience: 'app',
       run: () => ({ ...text(''), structuredContent: { notes: listenNotes(workspace.score) } }),
@@ -225,7 +234,7 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'view_selection',
       title: 'Describe the selection',
       description: 'For the score view: the selected notes, described for the model.',
-      schema: z.strictObject({ ids: z.array(z.string()) }),
+      schema: z.strictObject({ file: shownFile, ids: z.array(z.string()) }),
       readOnly: true,
       audience: 'app',
       run: ({ ids }: { ids: string[] }) =>
@@ -282,11 +291,14 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
         const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
         return text(`Error: invalid arguments: ${issues.join('; ')}`, true)
       }
+      if (tool.audience === 'app') workspace.expectFile((parsed.data as { file: string }).file)
       return await tool.run(parsed.data as never)
     } catch (error) {
       // Messages of the app's files are in French, for the person: Claude passes them on.
       const known = error instanceof WorkspaceError || error instanceof ProjectError
       if (!known) console.error(error)
+      if (error instanceof WorkspaceError && own.some((tool) => tool.name === params.name && tool.audience === 'app'))
+        return text(`Error: ${error.forPerson}`, true)
       return text(`Error: ${error instanceof Error ? error.message : String(error)}`, true)
     }
   })

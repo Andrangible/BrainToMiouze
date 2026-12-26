@@ -87,15 +87,33 @@ describe('MCP server', () => {
     // The drawing goes to the view, never to Claude.
     expect(JSON.stringify(shown)).not.toContain('<svg')
 
-    const drawn = (await call('view_page')).data as { svg: string }
+    const drawn = (await call('view_page', { file: 'Essai.btm' })).data as { svg: string }
     const svg = strFromU8(unzlibSync(Buffer.from(drawn.svg, 'base64')))
     const note = state.changed.find((id) => id.startsWith('n') && svg.includes(`id="${id}"`))!
     expect(note).toBeDefined()
-    expect((await call('view_selection', { ids: [note] })).text).toContain(note)
-    expect(((await call('view_notes')).data as { notes: unknown[] }).notes).toHaveLength(4)
+    expect((await call('view_selection', { file: 'Essai.btm', ids: [note] })).text).toContain(note)
+    expect(((await call('view_notes', { file: 'Essai.btm' })).data as { notes: unknown[] }).notes).toHaveLength(4)
 
-    expect((await call('view_step', { direction: 'undo' })).text).toContain('do ré mi fa')
+    expect((await call('view_step', { file: 'Essai.btm', direction: 'undo' })).text).toContain('do ré mi fa')
     expect((await call('get_score_view')).text).not.toContain('C5')
+  })
+
+  it('keeps the buttons of a view on the score it shows, also after a restart', async () => {
+    const first = await connect(true)
+    await first.call('create_score', { title: 'Essai' })
+    await first.call('add_staff', { instrument: 'flute' })
+    await first.call('create_score', { title: 'Autre' })
+    await first.call('add_staff', { instrument: 'flute' })
+    const step = { file: 'Essai.btm', direction: 'undo' }
+    expect(await first.call('view_step', step)).toMatchObject({
+      error: true,
+      text: expect.stringContaining('Une autre partition est ouverte (Autre.btm)'),
+    })
+    expect((await first.call('get_score_view')).text).toContain('Flûte')
+
+    const restarted = await connect(true)
+    expect((await restarted.call('view_page', { file: 'Essai.btm' })).data).toMatchObject({ title: 'Essai', pages: 1 })
+    expect((await restarted.call('view_step', step)).error).toBe(false)
   })
 
   it('explains an error instead of failing the request', async () => {
