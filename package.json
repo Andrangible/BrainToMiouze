@@ -20,7 +20,8 @@
     "validate:xml": "npm run export:test-score && xmllint --noout --nonet --schema tools/musicxml-xsd/musicxml.xsd examples/test-score.musicxml",
     "corpus": "tsx scripts/run-corpus.ts",
     "replay": "tsx scripts/replay.ts",
-    "check:strict": "tsx scripts/check-strict.ts"
+    "check:strict": "tsx scripts/check-strict.ts",
+    "build:mcp": "tsx scripts/build-mcp.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

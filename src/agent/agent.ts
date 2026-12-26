@@ -222,8 +222,11 @@ function formatResult(summary: string, warnings: string[], extra: string[] = [])
   return [`OK. ${summary}.`, ...warnings.map((w) => `Warning: ${w}`), ...extra].join('\n')
 }
 
-/** Runs one tool call on a copy of the draft, so that a failing call leaves the draft untouched. */
-function execute(
+/**
+ * Runs one tool call on a copy of the draft, so that a failing call leaves the draft untouched. Shared by the
+ * command loop below and the MCP server (src/mcp), where Claude itself is the loop.
+ */
+export function executeTool(
   draft: Score,
   call: ToolCall,
   context?: ToolContext,
@@ -465,7 +468,7 @@ export async function runCommand(options: RunCommandOptions): Promise<CommandOut
         continue
       }
       const answers = questions.flatMap((question) => (question.answer === undefined ? [] : [question.answer]))
-      const outcome = execute(draft, call, {
+      const outcome = executeTool(draft, call, {
         origin: options.score,
         confirmed: answers.length > 0,
         command: options.command,

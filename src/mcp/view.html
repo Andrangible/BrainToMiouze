@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Partition</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: var(--color-text-primary, #141413);
+        --line: var(--color-border-tertiary, rgb(120 120 120 / 25%));
+      }
+      body {
+        margin: 0;
+        font: 14px var(--font-sans, system-ui, sans-serif);
+        color: var(--ink);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      #title {
+        font-weight: 600;
+        margin-right: auto;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        min-height: 32px;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      /* The score stays black on white, as printed. */
+      #page {
+        background: #fff;
+        color: #111;
+        padding: 4px;
+        min-height: 80px;
+      }
+      #page svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      #page g.changed {
+        color: #1d5fd1;
+        fill: #1d5fd1;
+      }
+      #page g.selected {
+        color: #c2410c;
+        fill: #c2410c;
+      }
+      #page g.note,
+      #page g.rest {
+        cursor: pointer;
+      }
+      #status {
+        padding: 6px 12px;
+        min-height: 18px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span id="title">Partition</span>
+      <button id="previous" aria-label="Page précédente">‹</button>
+      <span id="count"></span>
+      <button id="next" aria-label="Page suivante">›</button>
+      <button id="listen">Écouter</button>
+      <button id="undo">Annuler</button>
+      <button id="redo">Rétablir</button>
+      <button id="full" hidden>Plein écran</button>
+    </header>
+    <div id="page"></div>
+    <div id="status" role="status"></div>
+    <script type="module">
+      /*__VIEW_SCRIPT__*/
+    </script>
+  </body>
+</html>

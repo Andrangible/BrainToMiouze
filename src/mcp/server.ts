@@ -1,0 +1,303 @@
+/**
+ * MCP server of BrainToMiouze: Claude (Desktop, Code) writes in the scores of a folder with the tools of
+ * the app's agent, without an API key. It talks over stdin and stdout, on this computer only.
+ *
+ * Usage: node server.js [scores folder], or BTM_SCORES_DIR. Built by `npm run build:mcp`.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+  type Tool,
+} from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
+import { TOOLS, toolSpecs } from '../agent/tools'
+import { ProjectError } from '../project/format'
+import { describeSelection } from '../session/selection'
+import { drawScore, listenNotes, packSvg, pageOf, previewPage } from './display'
+import { forConversation, INSTRUCTIONS, notationGuide } from './guide'
+import { Workspace, WorkspaceError } from './workspace'
+
+export const VIEW_URI = 'ui://braintomiouze/score'
+const VIEW_MIME = 'text/html;profile=mcp-app'
+const UI_EXTENSION = 'io.modelcontextprotocol/ui'
+
+const empty = z.strictObject({})
+
+interface ServerTool {
+  name: string
+  title: string
+  description: string
+  schema: z.ZodType
+  readOnly?: boolean
+  destructive?: boolean
+  /** model: called by Claude; app: called by the view only, never shown to Claude. */
+  audience?: 'model' | 'app'
+  /** Its result is shown in the score view. */
+  view?: boolean
+  run(input: never): CallToolResult | Promise<CallToolResult>
+}
+
+const text = (value: string, isError = false): CallToolResult => ({
+  content: [{ type: 'text', text: value }],
+  ...(isError ? { isError: true } : {}),
+})
+
+/** What a tool can change, for the hosts that ask before a change. Everything here stays in the scores folder. */
+const annotations = (title: string, readOnly = false, destructive = false) => ({
+  title,
+  readOnlyHint: readOnly,
+  destructiveHint: destructive,
+  openWorldHint: false,
+})
+
+export function createServer(workspace: Workspace, viewHtml: string): Server {
+  const server = new Server(
+    { name: 'braintomiouze', title: 'BrainToMiouze', version: '0.1.0' },
+    { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
+  )
+
+  /** Whether the host draws views (Claude Desktop does, Claude Code does not). */
+  const drawsViews = () => {
+    const extensions = (server.getClientCapabilities() as { extensions?: Record<string, unknown> } | undefined)?.extensions
+    return extensions?.[UI_EXTENSION] !== undefined
+  }
+
+  /** The state of the score a view needs to draw itself. */
+  const viewState = async () => {
+    const { score, session } = workspace
+    const pages = await drawScore(score)
+    return {
+      file: workspace.file,
+      title: score.title,
+      pages: pages.length,
+      page: pageOf(pages, session.lastChangedIds),
+      changed: session.lastChangedIds,
+      canUndo: session.undoStack.length > 0,
+      canRedo: session.redoStack.length > 0,
+    }
+  }
+
+  const own: ServerTool[] = [
+    {
+      name: 'list_scores',
+      title: 'List scores',
+      description: 'Lists the scores of the folder (.btm projects, MusicXML files), latest first.',
+      schema: empty,
+      readOnly: true,
+      run: () => text(workspace.list()),
+    },
+    {
+      name: 'open_score',
+      title: 'Open a score',
+      description:
+        'Opens a score of the folder and returns it as text. A MusicXML file (.musicxml, .xml, .mxl) is imported into a new .btm ' +
+        'beside it and stays unchanged. The tools then work on this score until another one is opened.',
+      schema: z.strictObject({ file: z.string().describe('Name as given by list_scores') }),
+      run: ({ file }: { file: string }) => text(workspace.openScore(file)),
+    },
+    {
+      name: 'create_score',
+      title: 'Create a score',
+      description: 'Creates an empty score (one measure, C major, 4/4, no staff) in the folder and opens it.',
+      schema: z.strictObject({ title: z.string().describe('Title of the piece, also used for the file name') }),
+      run: ({ title }: { title: string }) => text(workspace.create(title.trim() || 'Sans titre')),
+    },
+    {
+      name: 'get_notation_guide',
+      title: 'Notation guide',
+      description:
+        'How to write in a score with these tools: workflow, pitches, defaults, voices, piano, chord symbols, takes. Read it once, ' +
+        'before the first change of a conversation.',
+      schema: empty,
+      readOnly: true,
+      run: () => text(notationGuide()),
+    },
+    {
+      name: 'start_command',
+      title: 'Start a command',
+      description:
+        "Call it first for each request of the user that changes the score, with their words. Returns the score as it is now. " +
+        'The changes made until the next start_command are one step of the history, undone together.',
+      schema: z.strictObject({
+        command: z.string().describe("The request in the user's own words"),
+        confirmed: z
+          .boolean()
+          .optional()
+          .describe('true only when the user has just answered your question about this change (lost notes, a new order)'),
+      }),
+      run: ({ command, confirmed }: { command: string; confirmed?: boolean }) =>
+        text(workspace.startCommand(command, confirmed ?? false)),
+    },
+    {
+      name: 'show_score',
+      title: 'Show the score',
+      description:
+        'Shows the engraved score to the user, with the notes of the last command in blue. Call it once, when a change is finished ' +
+        'or when the user asks to see the score.',
+      schema: empty,
+      readOnly: true,
+      view: true,
+      run: async () => {
+        const state = await viewState()
+        const what = `"${state.title}" (${workspace.score.measures.length} measures, ${state.pages} page(s))`
+        if (state.pages === 0) return { ...text(`"${state.title}" has no staff yet: nothing to draw.`), structuredContent: state }
+        if (drawsViews()) return { ...text(`The user sees ${what}.`), structuredContent: state }
+        const folder = join(tmpdir(), 'braintomiouze')
+        mkdirSync(folder, { recursive: true })
+        const path = join(folder, 'apercu.html')
+        writeFileSync(path, previewPage(state.title, await drawScore(workspace.score), state.changed))
+        return text(`This client does not draw scores. ${what} is drawn in ${path}: tell the user to open it in a browser.`)
+      },
+    },
+    {
+      name: 'undo',
+      title: 'Undo',
+      description: 'Undoes the last command of the open score, all its changes together. Call it again to go further back.',
+      schema: empty,
+      run: () => text(workspace.step('undo')),
+    },
+    {
+      name: 'redo',
+      title: 'Redo',
+      description: 'Redoes the last undone command.',
+      schema: empty,
+      run: () => text(workspace.step('redo')),
+    },
+    {
+      name: 'export_musicxml',
+      title: 'Export to MusicXML',
+      description: 'Writes the open score as MusicXML beside its .btm, to open it in MuseScore Studio or another editor.',
+      schema: empty,
+      run: () => text(workspace.exportMusicXml()),
+    },
+    {
+      name: 'view_page',
+      title: 'Draw a page',
+      description: 'For the score view: one page of the score, drawn.',
+      schema: z.strictObject({ page: z.int().optional() }),
+      readOnly: true,
+      audience: 'app',
+      run: async ({ page }: { page?: number }) => {
+        const state = await viewState()
+        const pages = await drawScore(workspace.score)
+        const shown = Math.min(Math.max(page ?? state.page, 0), Math.max(pages.length - 1, 0))
+        return { ...text(''), structuredContent: { ...state, page: shown, svg: pages.length > 0 ? packSvg(pages[shown]) : '' } }
+      },
+    },
+    {
+      name: 'view_step',
+      title: 'Undo or redo from the view',
+      description: 'For the score view: undoes or redoes one command.',
+      schema: z.strictObject({ direction: z.enum(['undo', 'redo']) }),
+      audience: 'app',
+      run: ({ direction }: { direction: 'undo' | 'redo' }) => text(workspace.step(direction)),
+    },
+    {
+      name: 'view_notes',
+      title: 'Notes to listen to',
+      description: 'For the score view: the notes of the score with their times.',
+      schema: empty,
+      readOnly: true,
+      audience: 'app',
+      run: () => ({ ...text(''), structuredContent: { notes: listenNotes(workspace.score) } }),
+    },
+    {
+      name: 'view_selection',
+      title: 'Describe the selection',
+      description: 'For the score view: the selected notes, described for the model.',
+      schema: z.strictObject({ ids: z.array(z.string()) }),
+      readOnly: true,
+      audience: 'app',
+      run: ({ ids }: { ids: string[] }) =>
+        text(describeSelection(workspace.score, ids.length > 0 ? { kind: 'notes', ids } : undefined) ?? ''),
+    },
+  ]
+
+  const specs = new Map(toolSpecs().map((spec) => [spec.name, spec]))
+
+  server.setRequestHandler(ListToolsRequestSchema, () => {
+    const tools: Tool[] = own
+      .filter((tool) => tool.audience !== 'app' || drawsViews())
+      .map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        inputSchema: z.toJSONSchema(tool.schema) as Tool['inputSchema'],
+        annotations: annotations(tool.title, tool.readOnly, tool.destructive),
+        ...(tool.view || tool.audience === 'app'
+          ? {
+              _meta: {
+                ui: {
+                  ...(tool.view ? { resourceUri: VIEW_URI } : {}),
+                  visibility: tool.audience === 'app' ? ['app'] : ['model', 'app'],
+                },
+                // The older name of the same field, which some hosts still read.
+                ...(tool.view ? { 'ui/resourceUri': VIEW_URI } : {}),
+              },
+            }
+          : {}),
+      }))
+    // The app's own tools, with the schemas its agent uses.
+    for (const tool of TOOLS) {
+      const spec = specs.get(tool.name)!
+      tools.push({
+        name: tool.name,
+        description: forConversation(spec.description),
+        inputSchema: spec.inputSchema as Tool['inputSchema'],
+        annotations: annotations(tool.name.replace(/_/g, ' '), tool.readOnly, tool.name === 'delete'),
+      })
+    }
+    return { tools }
+  })
+
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    try {
+      const tool = own.find((candidate) => candidate.name === params.name)
+      if (!tool) {
+        const reply = workspace.runTool(params.name, params.arguments ?? {})
+        return text(forConversation(reply.text), reply.isError)
+      }
+      const parsed = tool.schema.safeParse(params.arguments ?? {})
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
+        return text(`Error: invalid arguments: ${issues.join('; ')}`, true)
+      }
+      return await tool.run(parsed.data as never)
+    } catch (error) {
+      // Messages of the app's files are in French, for the person: Claude passes them on.
+      const known = error instanceof WorkspaceError || error instanceof ProjectError
+      if (!known) console.error(error)
+      return text(`Error: ${error instanceof Error ? error.message : String(error)}`, true)
+    }
+  })
+
+  server.setRequestHandler(ListResourcesRequestSchema, () => ({
+    resources: [{ uri: VIEW_URI, name: 'Partition', mimeType: VIEW_MIME }],
+  }))
+  server.setRequestHandler(ReadResourceRequestSchema, ({ params }) => {
+    if (params.uri !== VIEW_URI) throw new Error(`Unknown resource ${params.uri}`)
+    return {
+      contents: [{ uri: VIEW_URI, mimeType: VIEW_MIME, text: viewHtml, _meta: { ui: { prefersBorder: true } } }],
+    }
+  })
+  return server
+}
+
+export function defaultScoresDir(argument = process.argv[2], env = process.env.BTM_SCORES_DIR): string {
+  return argument || env || join(homedir(), 'BrainToMiouze')
+}
+
+export async function serve(viewHtml: string, transport: Transport = new StdioServerTransport()): Promise<void> {
+  // stdout carries the protocol: whatever a library prints (Verovio's warnings) goes to stderr.
+  console.log = console.info = console.warn = console.error
+  await createServer(new Workspace(defaultScoresDir()), viewHtml).connect(transport)
+}

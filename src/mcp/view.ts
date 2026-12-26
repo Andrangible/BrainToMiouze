@@ -1,0 +1,197 @@
+/**
+ * The score inside a Claude conversation (MCP App): the page with the last change, undo, listening, and a
+ * selection by clicking notes, given to Claude with the next message. It only draws: the server holds the score.
+ */
+import { App } from '@modelcontextprotocol/ext-apps'
+import { strFromU8, unzlibSync } from 'fflate'
+
+interface ViewState {
+  title: string
+  pages: number
+  page: number
+  changed: string[]
+  canUndo: boolean
+  canRedo: boolean
+  svg?: string
+}
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const button = (id: string) => byId<HTMLButtonElement>(id)
+const sheet = byId('page')
+const status = byId('status')
+
+const app = new App({ name: 'BrainToMiouze', version: '0.1.0' }, { availableDisplayModes: ['inline', 'fullscreen'] })
+let state: ViewState | undefined
+const selected = new Set<string>()
+
+/** Calls a tool of the server; an error becomes a message under the score. */
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const result = await app.callServerTool({ name, arguments: args })
+  const first = result.content?.[0]
+  const message = first?.type === 'text' ? first.text : ''
+  if (result.isError) throw new Error(message.replace(/^Error: /, ''))
+  return { message, data: result.structuredContent as unknown }
+}
+
+function attempt(action: () => Promise<void>): void {
+  status.textContent = ''
+  action().catch((error: unknown) => {
+    status.textContent = error instanceof Error ? error.message : String(error)
+  })
+}
+
+const element = (id: string) => sheet.querySelector(`[id="${CSS.escape(id)}"]`)
+
+function paint(): void {
+  if (!state) return
+  byId('title').textContent = state.title
+  byId('count').textContent = state.pages > 0 ? `${state.page + 1} / ${state.pages}` : ''
+  button('previous').disabled = state.page <= 0
+  button('next').disabled = state.page >= state.pages - 1
+  button('undo').disabled = !state.canUndo
+  button('redo').disabled = !state.canRedo
+  button('listen').disabled = state.pages === 0
+}
+
+/** Draws a page; without a number, the one with the last change. */
+async function draw(page?: number): Promise<void> {
+  const { data } = await call('view_page', page === undefined ? {} : { page })
+  state = data as ViewState
+  // The drawing comes from Verovio through our own server; parsed as SVG, scripts in it would not run.
+  sheet.replaceChildren()
+  if (state.svg) {
+    const svg = strFromU8(unzlibSync(Uint8Array.from(atob(state.svg), (c) => c.charCodeAt(0))))
+    const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+    // Scaled to the width of the conversation.
+    const width = parseFloat(parsed.getAttribute('width') ?? '')
+    const height = parseFloat(parsed.getAttribute('height') ?? '')
+    if (width && height && !parsed.hasAttribute('viewBox')) parsed.setAttribute('viewBox', `0 0 ${width} ${height}`)
+    parsed.removeAttribute('width')
+    parsed.removeAttribute('height')
+    sheet.append(document.importNode(parsed, true))
+  } else {
+    sheet.textContent = 'Partition vide : aucune portée.'
+  }
+  for (const id of state.changed) element(id)?.classList.add('changed')
+  for (const id of selected) element(id)?.classList.add('selected')
+  paint()
+}
+
+/** Claude reads the selection with the user's next message. */
+async function tellSelection(): Promise<void> {
+  const ids = [...selected]
+  const { message } = await call('view_selection', { ids })
+  await app.updateModelContext({
+    content: [
+      {
+        type: 'text',
+        text: message
+          ? `Current selection in the displayed score "${state?.title ?? ''}": ${message}`
+          : 'No note is selected in the displayed score.',
+      },
+    ],
+  })
+  status.textContent = ids.length > 0 ? `${ids.length} sélectionnée${ids.length > 1 ? 's' : ''} : parlez-en à Claude.` : ''
+}
+
+sheet.addEventListener('click', (event) => {
+  const target = (event.target as Element).closest('g.note, g.rest, g.mRest')
+  const had = selected.size > 0
+  if (!target?.id) {
+    selected.clear()
+    if (!had) return
+  } else if (!selected.delete(target.id)) selected.add(target.id)
+  for (const shown of sheet.querySelectorAll('g.selected')) shown.classList.remove('selected')
+  for (const id of selected) element(id)?.classList.add('selected')
+  attempt(tellSelection)
+})
+
+// ---- Listening: a small synthesizer, since a view loads nothing from the network.
+let audio: AudioContext | undefined
+
+function stopListening(): void {
+  void audio?.close()
+  audio = undefined
+  button('listen').textContent = 'Écouter'
+}
+
+async function listen(): Promise<void> {
+  if (audio) return stopListening()
+  const context = new AudioContext()
+  audio = context
+  button('listen').textContent = 'Arrêter'
+  const { data } = await call('view_notes')
+  const { notes } = data as { notes: [number, number, number, number][] }
+  if (audio !== context) return
+  await context.resume()
+  const output = new DynamicsCompressorNode(context)
+  output.connect(context.destination)
+  const start = context.currentTime + 0.1
+  let end = 0
+  for (const [midi, time, duration, velocity] of notes) {
+    const from = start + time
+    const until = from + duration
+    end = Math.max(end, time + duration)
+    const tone = new OscillatorNode(context, { type: 'triangle', frequency: 440 * 2 ** ((midi - 69) / 12) })
+    const level = 0.25 * (velocity / 127) ** 1.5
+    const gain = new GainNode(context, { gain: 0 })
+    gain.gain.setValueAtTime(0, from)
+    gain.gain.linearRampToValueAtTime(level, from + 0.01)
+    gain.gain.exponentialRampToValueAtTime(level * 0.35 + 0.0001, until)
+    gain.gain.linearRampToValueAtTime(0, until + 0.08)
+    tone.connect(gain).connect(output)
+    tone.start(from)
+    tone.stop(until + 0.1)
+  }
+  setTimeout(() => audio === context && stopListening(), (end + 0.5) * 1000)
+}
+
+// ---- Buttons
+button('previous').onclick = () => attempt(() => draw((state?.page ?? 0) - 1))
+button('next').onclick = () => attempt(() => draw((state?.page ?? 0) + 1))
+button('listen').onclick = () =>
+  attempt(() =>
+    listen().catch((error: unknown) => {
+      stopListening()
+      throw error
+    }),
+  )
+
+async function step(direction: 'undo' | 'redo'): Promise<void> {
+  const { message } = await call('view_step', { direction })
+  selected.clear()
+  await draw()
+  // Claude would otherwise go on from the score it last read.
+  await app.updateModelContext({
+    content: [
+      {
+        type: 'text',
+        text: `The user pressed ${direction} in the displayed score (${message}). Read the score again before the next change.`,
+      },
+    ],
+  })
+  status.textContent = message
+}
+button('undo').onclick = () => attempt(() => step('undo'))
+button('redo').onclick = () => attempt(() => step('redo'))
+
+let fullscreen = false
+button('full').onclick = () =>
+  attempt(async () => {
+    const { mode } = await app.requestDisplayMode({ mode: fullscreen ? 'inline' : 'fullscreen' })
+    showMode(mode)
+  })
+function showMode(mode: string | undefined): void {
+  fullscreen = mode === 'fullscreen'
+  button('full').textContent = fullscreen ? 'Réduire' : 'Plein écran'
+}
+
+app.onhostcontextchanged = (context) => {
+  if (context.displayMode) showMode(context.displayMode)
+}
+app.ontoolresult = () => attempt(() => draw())
+
+await app.connect()
+const context = app.getHostContext()
+button('full').hidden = !context?.availableDisplayModes?.includes('fullscreen')
+showMode(context?.displayMode)
