@@ -20,7 +20,10 @@ describe('notationGuide', () => {
     const guide = notationGuide()
     expect(guide).toContain('Defaults when the command does not say')
     expect(guide).toContain('start_command')
-    expect(guide).not.toMatch(/ask_user|record_audio|Speech recognition|user message/)
+    expect(guide).not.toMatch(/ask_user|record_audio|heard by the recognizer|user message/)
+    // A request can be dictated to Claude too: its recognizer makes the same mistakes on note names.
+    expect(guide).toContain('"raie" for ré')
+    expect(guide).toContain('compris : fa, mi bécarre')
   })
 
   it('keeps the instructions short enough for Claude Code', () => {

@@ -1,13 +1,16 @@
 /**
  * What Claude must know to write in a score from a conversation: the notation rules of the app's own
- * agent, minus what belongs to the app (dictation, its command loop, its microphone). Taken from the
+ * agent, minus what belongs to the app (its command loop, its microphone, the other readings of a dictation). Taken from the
  * system prompt rather than copied, so that a rule corrected there is corrected here too.
  */
 import { SYSTEM_PROMPT } from '../agent/prompt'
 import { VIEW_LEGEND } from '../engine/scoreView'
 
 /** Sections of the system prompt that only make sense inside the app. */
-const APP_ONLY = ['Dictated commands', 'How to work']
+const APP_ONLY = ['How to work']
+
+/** The app's recognizer gives several readings; a command dictated to Claude comes with its text only. */
+const OTHER_READINGS = / The message may also list other readings heard by the recognizer: use them to choose\./
 
 /** The app's own tools that a conversation replaces: its question buttons and its microphone. */
 export function forConversation(text: string): string {
@@ -15,6 +18,7 @@ export function forConversation(text: string): string {
     .split('\n')
     .filter((line) => !line.includes('record_audio'))
     .join('\n')
+    .replace(OTHER_READINGS, '')
     .replace(/\bcall ask_user\b/g, 'ask in the conversation')
     .replace(/\b(?:with|by|through) ask_user\b/g, 'in the conversation')
     .replace(/\bask_user\b/g, 'a question in the conversation')
