@@ -31,21 +31,26 @@ const VIEW_MIME = 'text/html;profile=mcp-app'
 const UI_EXTENSION = 'io.modelcontextprotocol/ui'
 
 const empty = z.strictObject({})
-/** The score a view shows: its calls name it, since another one may have been opened after. */
-const shownFile = z.string()
+/**
+ * One server works for every conversation and view: each request, and each call of a view, names its score, since
+ * another one may have been opened in between.
+ */
+const file = z.string().describe('The .btm file this conversation works on, as open_score or create_score named it')
+const onFile = z.strictObject({ file })
 
 interface ServerTool {
   name: string
   title: string
   description: string
-  schema: z.ZodType
+  schema: z.ZodObject
   readOnly?: boolean
   destructive?: boolean
   /** model: called by Claude; app: called by the view only, never shown to Claude. */
   audience?: 'model' | 'app'
   /** Its result is shown in the score view. */
   view?: boolean
-  run(input: never): CallToolResult | Promise<CallToolResult>
+  /** `target` holds the file the call names; the open score otherwise. */
+  run(input: never, target: Workspace): CallToolResult | Promise<CallToolResult>
 }
 
 const text = (value: string, isError = false): CallToolResult => ({
@@ -63,7 +68,7 @@ const annotations = (title: string, readOnly = false, destructive = false) => ({
 
 export function createServer(workspace: Workspace, viewHtml: string): Server {
   const server = new Server(
-    { name: 'braintomiouze', title: 'BrainToMiouze', version: '0.1.0' },
+    { name: 'braintomiouze', title: 'BrainToMiouze', version: '0.1.1' },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
   )
 
@@ -75,11 +80,11 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
   }
 
   /** The state of the score a view needs to draw itself. */
-  const viewState = async () => {
-    const { score, session } = workspace
+  const viewState = async (target: Workspace) => {
+    const { score, session } = target
     const pages = await drawScore(score)
     return {
-      file: workspace.file,
+      file: target.file,
       title: score.title,
       pages: pages.length,
       page: pageOf(pages, session.lastChangedIds),
@@ -138,6 +143,7 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
         'Call it first for each request of the user that changes the score, with their words. Returns the score as it is now. ' +
         'The changes made until the next start_command are one step of the history, undone together.',
       schema: z.strictObject({
+        file,
         command: z.string().describe("The request in the user's own words"),
         confirmed: z
           .boolean()
@@ -155,19 +161,19 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       description:
         'Shows the engraved score to the user, with the notes of the last command in blue. Call it once, when a change is finished ' +
         'or when the user asks to see the score.',
-      schema: empty,
+      schema: onFile,
       readOnly: true,
       view: true,
-      run: async () => {
-        const state = await viewState()
-        const what = `"${state.title}" (${workspace.score.measures.length} measures, ${state.pages} page(s))`
+      run: async (_input, target) => {
+        const state = await viewState(target)
+        const what = `"${state.title}" (${target.score.measures.length} measures, ${state.pages} page(s))`
         if (state.pages === 0)
           return { ...text(`"${state.title}" has no staff yet: nothing to draw.`), structuredContent: state }
         if (drawsViews()) return { ...text(`The user sees ${what}.`), structuredContent: state }
         const folder = join(tmpdir(), 'braintomiouze')
         mkdirSync(folder, { recursive: true })
         const path = join(folder, 'apercu.html')
-        writeFileSync(path, previewPage(state.title, await drawScore(workspace.score), state.changed))
+        writeFileSync(path, previewPage(state.title, await drawScore(target.score), state.changed))
         return text(
           `This client does not draw scores. ${what} is drawn in ${path}: tell the user to open it in a browser.`,
         )
@@ -177,35 +183,36 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'undo',
       title: 'Undo',
       description:
-        'Undoes the last command of the open score, all its changes together. Call it again to go further back.',
-      schema: empty,
-      run: () => text(workspace.step('undo')),
+        'Undoes the last command of this score, all its changes together; each score has its own history, the others are untouched. ' +
+        'Call it again to go further back.',
+      schema: onFile,
+      run: (_input, target) => text(target.step('undo')),
     },
     {
       name: 'redo',
       title: 'Redo',
       description: 'Redoes the last undone command.',
-      schema: empty,
-      run: () => text(workspace.step('redo')),
+      schema: onFile,
+      run: (_input, target) => text(target.step('redo')),
     },
     {
       name: 'export_musicxml',
       title: 'Export to MusicXML',
       description:
         'Writes the open score as MusicXML beside its .btm, to open it in MuseScore Studio or another editor.',
-      schema: empty,
-      run: () => text(workspace.exportMusicXml()),
+      schema: onFile,
+      run: (_input, target) => text(target.exportMusicXml()),
     },
     {
       name: 'view_page',
       title: 'Draw a page',
       description: 'For the score view: one page of the score, drawn.',
-      schema: z.strictObject({ file: shownFile, page: z.int().optional() }),
+      schema: z.strictObject({ file, page: z.int().optional() }),
       readOnly: true,
       audience: 'app',
-      run: async ({ page }: { page?: number }) => {
-        const state = await viewState()
-        const pages = await drawScore(workspace.score)
+      run: async ({ page }: { page?: number }, target) => {
+        const state = await viewState(target)
+        const pages = await drawScore(target.score)
         const shown = Math.min(Math.max(page ?? state.page, 0), Math.max(pages.length - 1, 0))
         return {
           ...text(''),
@@ -217,28 +224,28 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'view_step',
       title: 'Undo or redo from the view',
       description: 'For the score view: undoes or redoes one command.',
-      schema: z.strictObject({ file: shownFile, direction: z.enum(['undo', 'redo']) }),
+      schema: z.strictObject({ file, direction: z.enum(['undo', 'redo']) }),
       audience: 'app',
-      run: ({ direction }: { direction: 'undo' | 'redo' }) => text(workspace.step(direction)),
+      run: ({ direction }: { direction: 'undo' | 'redo' }, target) => text(target.step(direction)),
     },
     {
       name: 'view_notes',
       title: 'Notes to listen to',
       description: 'For the score view: the notes of the score with their times.',
-      schema: z.strictObject({ file: shownFile }),
+      schema: onFile,
       readOnly: true,
       audience: 'app',
-      run: () => ({ ...text(''), structuredContent: { notes: listenNotes(workspace.score) } }),
+      run: (_input, target) => ({ ...text(''), structuredContent: { notes: listenNotes(target.score) } }),
     },
     {
       name: 'view_selection',
       title: 'Describe the selection',
       description: 'For the score view: the selected notes, described for the model.',
-      schema: z.strictObject({ file: shownFile, ids: z.array(z.string()) }),
+      schema: z.strictObject({ file, ids: z.array(z.string()) }),
       readOnly: true,
       audience: 'app',
-      run: ({ ids }: { ids: string[] }) =>
-        text(describeSelection(workspace.score, ids.length > 0 ? { kind: 'notes', ids } : undefined) ?? ''),
+      run: ({ ids }: { ids: string[] }, target) =>
+        text(describeSelection(target.score, ids.length > 0 ? { kind: 'notes', ids } : undefined) ?? ''),
     },
   ]
 
@@ -291,8 +298,13 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
         const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
         return text(`Error: invalid arguments: ${issues.join('; ')}`, true)
       }
-      if (tool.audience === 'app') workspace.expectFile((parsed.data as { file: string }).file)
-      return await tool.run(parsed.data as never)
+      let target = workspace
+      if ('file' in tool.schema.shape && tool.name !== 'open_score') {
+        const named = (parsed.data as { file: string }).file
+        if (tool.audience === 'app') target = workspace.shown(named)
+        else workspace.use(named)
+      }
+      return await tool.run(parsed.data as never, target)
     } catch (error) {
       // Messages of the app's files are in French, for the person: Claude passes them on.
       const known = error instanceof WorkspaceError || error instanceof ProjectError

@@ -6,7 +6,7 @@ L'application reste l'endroit où jouer, dicter et retoucher à la main. Le mêm
 
 ## Installer
 
-**Claude Desktop** : `npm ci && npm run build:mcp`, puis double-cliquer sur `dist-mcp/braintomiouze.mcpb` et choisir le dossier des partitions (`BrainToMiouze` du dossier personnel par défaut). Claude Desktop apporte son propre Node. Sur un compte Team, un propriétaire peut limiter les extensions permises.
+**Claude Desktop** : `npm ci && npm run build:mcp`, puis Paramètres → Extensions → Paramètres avancés → « Installer l'extension… » avec `dist-mcp/braintomiouze.mcpb` (sous Windows, le double-clic ne propose pas forcément Claude), et choisir le dossier des partitions (`BrainToMiouze` du dossier personnel par défaut). Claude Desktop apporte son propre Node. Sur un compte Team, un propriétaire peut limiter les extensions permises.
 
 **Claude Code** (WSL compris) :
 
@@ -41,7 +41,7 @@ Vérifié (26 déc. 2026) :
 
 À essayer par André, dans l'ordre (sur la Surface, avec Claude Desktop) :
 
-- [ ] **Installer** : double-cliquer sur `braintomiouze.mcpb`, choisir un dossier d'essai avec une copie d'une partition (`.btm` ou MusicXML). Si Claude Desktop refuse : noter le message (réglage du compte Team ?).
+- [x] **Installer** : fait par André le 26 déc. (Claude Desktop, Windows) ; la partition s'affiche dans la conversation.
 - [ ] **Une vraie demande** : « Ouvre la valse et transpose la main gauche une octave plus bas. » La partition apparaît-elle dans la conversation, les notes changées en bleu, assez grande pour être lue ?
 - [ ] **La vue** : cliquer des notes puis dire « mets ça staccato » ; Annuler, Rétablir, Écouter, Plein écran.
 - [ ] **Relancer Claude Desktop** et continuer la même conversation : Claude doit rouvrir le `.btm`, sans refaire d'import.
@@ -50,6 +50,6 @@ Vérifié (26 déc. 2026) :
 
 ## Limites
 
-- Une seule partition ouverte à la fois, commune à toutes les conversations de Claude Desktop : les boutons d'une vue refusent d'agir quand une autre partition a été ouverte depuis.
+- Le serveur est commun à toutes les conversations de Claude Desktop. Chaque demande (`start_command`) nomme son fichier et chaque vue garde le sien, mais deux demandes traitées exactement en même temps dans deux conversations peuvent encore se mêler.
 - Un export MusicXML n'écrase jamais un fichier : après un redémarrage du serveur, le suivant prend un nouveau numéro (`valse (3).musicxml`).
 - Pas encore là : la sélection de mesures entières dans la vue, les fichiers MIDI et audio, et la version hébergée pour le téléphone.

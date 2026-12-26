@@ -16,6 +16,7 @@ declare global {
 
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
 
+document.documentElement.style.cssText = 'background:#1f1f1e;color-scheme:dark'
 window.contexts = []
 window.openView = async (html, result) => {
   const frame = document.createElement('iframe')
@@ -26,7 +27,7 @@ window.openView = async (html, result) => {
     null,
     { name: 'test-host', version: '1' },
     { serverTools: {}, updateModelContext: { text: {} } },
-    { hostContext: { displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], theme: 'light' } },
+    { hostContext: { displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'], theme: 'dark' } },
   )
   bridge.oncalltool = ({ name, arguments: args }) => window.callServer(name, args ?? {})
   bridge.onupdatemodelcontext = async ({ content }) => {

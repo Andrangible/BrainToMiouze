@@ -82,7 +82,7 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   page,
 }) => {
   await call('create_score', { title: 'Valse' })
-  await call('start_command', { command: 'un piano, do mi sol do à la main droite' })
+  await call('start_command', { file: 'Valse.btm', command: 'un piano, do mi sol do à la main droite' })
   await call('add_staff', { instrument: 'piano' })
   const written = await call('insert_notes', {
     staff: 'p1',
@@ -91,7 +91,7 @@ test('a score written by the tools is drawn in the conversation, selected, undon
     notes: ['C5', 'E5', 'G5', 'C6'].map((pitch) => ({ duration: 'quarter', pitch })),
   })
   expect(textOf(written)).toMatch(/^OK/)
-  await call('start_command', { command: 'puis un si en ronde mesure 2' })
+  await call('start_command', { file: 'Valse.btm', command: 'puis un si en ronde mesure 2' })
   await call('insert_notes', { staff: 'p1', measure: 2, voice: 1, notes: [{ duration: 'whole', pitch: 'B4' }] })
 
   const errors: string[] = []
@@ -104,7 +104,10 @@ test('a score written by the tools is drawn in the conversation, selected, undon
 
   const { contents } = await client.readResource({ uri: 'ui://braintomiouze/score' })
   const html = (contents[0] as { text: string }).text.replace('<head>', `<head><script>(${meter})()</script>`)
-  await page.evaluate(([html, result]) => window.openView(html, result), [html, await call('show_score')] as const)
+  await page.evaluate(([html, result]) => window.openView(html, result), [
+    html,
+    await call('show_score', { file: 'Valse.btm' }),
+  ] as const)
 
   const view = page.frameLocator('iframe')
   await expect(view.locator('#title')).toHaveText('Valse')
@@ -138,11 +141,16 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await view.getByRole('button', { name: 'Arrêter' }).click()
   await expect(view.getByRole('button', { name: 'Écouter' })).toBeVisible()
 
-  // Another score opened since: the buttons of this view leave it alone.
+  // Another score opened since: this view goes on with its own.
   await call('create_score', { title: 'Autre' })
   await view.getByRole('button', { name: 'Annuler' }).click()
-  await expect(view.locator('#status')).toHaveText(/Une autre partition est ouverte \(Autre\.btm\)/)
-  await call('open_score', { file: 'Valse.btm' })
+  await expect(view.locator('g.note')).toHaveCount(4)
+  await expect(view.locator('#status')).toHaveText(/Annulé/)
+  expect((await call('get_score_view')).content[0]).toMatchObject({ text: expect.stringContaining('"Autre"') })
+
+  // The host is dark here: the buttons must be light, as in Claude Desktop.
+  const ink = await view.locator('#listen').evaluate((element) => getComputedStyle(element).color)
+  expect(ink).toBe('rgb(250, 249, 245)')
 
   expect(errors).toEqual([])
   if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })

@@ -71,7 +71,7 @@ describe('MCP server', () => {
     expect(page).toMatchObject({ mimeType: 'text/html;profile=mcp-app', text: '<html>vue</html>' })
 
     await call('create_score', { title: 'Essai' })
-    await call('start_command', { command: 'une flûte, do ré mi fa en noires' })
+    await call('start_command', { file: 'Essai.btm', command: 'une flûte, do ré mi fa en noires' })
     expect((await call('add_staff', { instrument: 'flute' })).error).toBe(false)
     const written = await call('insert_notes', {
       staff: 'p1',
@@ -81,7 +81,7 @@ describe('MCP server', () => {
     })
     expect(written.text).toMatch(/^OK/)
 
-    const shown = await call('show_score')
+    const shown = await call('show_score', { file: 'Essai.btm' })
     const state = shown.data as { pages: number; changed: string[]; canUndo: boolean }
     expect(state).toMatchObject({ pages: 1, canUndo: true })
     // The drawing goes to the view, never to Claude.
@@ -105,15 +105,29 @@ describe('MCP server', () => {
     await first.call('create_score', { title: 'Autre' })
     await first.call('add_staff', { instrument: 'flute' })
     const step = { file: 'Essai.btm', direction: 'undo' }
-    expect(await first.call('view_step', step)).toMatchObject({
-      error: true,
-      text: expect.stringContaining('Une autre partition est ouverte (Autre.btm)'),
-    })
-    expect((await first.call('get_score_view')).text).toContain('Flûte')
+    expect((await first.call('view_page', { file: 'Essai.btm' })).data).toMatchObject({ title: 'Essai', pages: 1 })
+    expect((await first.call('view_step', step)).error).toBe(false)
+    // The other score, still open, is untouched.
+    expect((await first.call('get_score_view')).text).toMatch(/"Autre"[^]*Flûte/)
 
     const restarted = await connect(true)
-    expect((await restarted.call('view_page', { file: 'Essai.btm' })).data).toMatchObject({ title: 'Essai', pages: 1 })
-    expect((await restarted.call('view_step', step)).error).toBe(false)
+    expect((await restarted.call('view_step', { ...step, direction: 'redo' })).error).toBe(false)
+    expect((await restarted.call('view_page', { file: 'Essai.btm' })).data).toMatchObject({ pages: 1 })
+    expect(await restarted.call('view_page', { file: 'Perdu.btm' })).toMatchObject({
+      error: true,
+      text: expect.stringContaining('n’est plus dans le dossier'),
+    })
+  })
+
+  it('writes each request in the score it names, whatever another conversation opened', async () => {
+    const { call } = await connect(true)
+    await call('create_score', { title: 'Essai' })
+    await call('create_score', { title: 'Autre' })
+    await call('start_command', { file: 'Essai.btm', command: 'une flûte' })
+    await call('add_staff', { instrument: 'flute' })
+    await call('open_score', { file: 'Autre.btm' })
+    expect((await call('get_score_view')).text).not.toContain('Flûte')
+    expect((await call('undo', { file: 'Essai.btm' })).text).toContain('une flûte')
   })
 
   it('explains an error instead of failing the request', async () => {
@@ -134,6 +148,6 @@ describe('MCP server', () => {
     const { call } = await connect(false)
     await call('create_score', { title: 'Essai' })
     await call('add_staff', { instrument: 'piano' })
-    expect((await call('show_score')).text).toMatch(/apercu\.html/)
+    expect((await call('show_score', { file: 'Essai.btm' })).text).toMatch(/apercu\.html/)
   })
 })

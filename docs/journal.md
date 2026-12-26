@@ -759,7 +759,12 @@ Le test Playwright de la vue, écrit sans être lancé, l'a été ; puis de vrai
 - **Boutons d'une vue sur une autre partition** : le serveur n'a qu'une partition ouverte ; « Annuler » dans la vue de la valse aurait annulé dans celle ouverte ensuite. Les appels de la vue nomment maintenant leur fichier : refusés si une autre partition est ouverte, et le fichier est rouvert après un redémarrage. Leurs erreurs sont en français.
 - **Clic à côté d'une tête de note** : il ne prenait rien ; même tolérance que dans l'application (12 px, 24 au doigt).
 
-Reste à essayer dans un vrai Claude Desktop : `docs/mcp.md`.
+Puis premier essai d'André dans Claude Desktop (Windows) : installation et affichage réussis, deux défauts corrigés (version 0.1.1) :
+
+- **Boutons illisibles en thème sombre** : la vue n'appliquait ni le thème ni les couleurs de Claude (`applyDocumentTheme`, `applyHostStyleVariables`).
+- **Vue vide parce qu'une autre partition est ouverte** : le refus ajouté plus haut empêchait même de dessiner. Une vue travaille maintenant sur son propre fichier, sans toucher à la partition ouverte (`shown`), et `start_command`, `undo`, `redo`, `show_score`, `export_musicxml` nomment le leur (`use`) : une conversation n'écrit plus dans la partition d'une autre.
+
+Reste à essayer : `docs/mcp.md`.
 
 ## Essais déjà faits par André
 

@@ -9,7 +9,7 @@ import { build, type Rollup } from 'vite'
 import { TOOLS } from '../src/agent/tools'
 
 const OUT = 'dist-mcp'
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 
 // 1. The score view: its script, bundled, goes inside its page (a view may load nothing from elsewhere).
 const view = (await build({

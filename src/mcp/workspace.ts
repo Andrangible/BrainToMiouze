@@ -84,6 +84,8 @@ export class Workspace {
   private command: CurrentCommand | undefined
   /** Files exported since the server started, by project: only those are written again. */
   private readonly exports = new Map<string, string>()
+  /** Files shown by views while another one is open. */
+  private readonly sides = new Map<string, Workspace>()
   readonly dir: string
 
   constructor(dir: string) {
@@ -199,22 +201,46 @@ export class Workspace {
     })
   }
 
+  /** Whether the open project is this file, as it is on the disk now. */
+  private holds(name: string): boolean {
+    const { project } = this
+    return (
+      project !== undefined &&
+      project.path === this.pathOf(name) &&
+      existsSync(project.path) &&
+      hashOf(readFileSync(project.path)) === project.hash
+    )
+  }
+
   /**
-   * For the score view, which shows the score of one file: its buttons never act on another score opened since.
-   * After a restart of the server, nothing is open: the file is opened again.
+   * Goes on in this file: opened when another conversation opened another one, when the server restarted, or when
+   * the app or OneDrive wrote a new version. Nothing is lost by it, since every change is already in its file.
    */
-  expectFile(name: string): void {
-    if (!this.project) this.openScore(name)
-    else if (this.file !== name)
-      throw new WorkspaceError(
-        `The view shows ${name}, but ${this.file} is open`,
-        `Une autre partition est ouverte (${this.file}) : demandez à Claude de rouvrir celle-ci.`,
-      )
+  use(name: string): void {
+    if (!this.holds(name)) this.openScore(name)
+  }
+
+  /**
+   * For the score view, which shows one file, whatever score is open now: that file, without changing the open one.
+   */
+  shown(name: string): Workspace {
+    if (this.project?.path === this.pathOf(name)) {
+      this.use(name)
+      return this
+    }
+    let side = this.sides.get(name)
+    if (!side) this.sides.set(name, (side = new Workspace(this.dir)))
+    side.use(name)
+    return side
   }
 
   openScore(name: string, importAgain = false): string {
     const path = this.pathOf(name)
-    if (!existsSync(path)) throw new WorkspaceError(`No file "${name}" in ${this.dir}. list_scores gives the names`)
+    if (!existsSync(path))
+      throw new WorkspaceError(
+        `No file "${name}" in ${this.dir}. list_scores gives the names`,
+        `« ${name} » n’est plus dans le dossier des partitions.`,
+      )
     if (!SCORE_EXTENSIONS.includes(extname(path).toLowerCase()))
       throw new WorkspaceError(`"${name}" is not a score this server opens (${SCORE_EXTENSIONS.join(', ')})`)
     const existing = extname(path).toLowerCase() === PROJECT_EXTENSION ? undefined : this.projectBeside(path)
