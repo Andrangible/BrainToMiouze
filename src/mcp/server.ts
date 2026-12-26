@@ -67,7 +67,8 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
 
   /** Whether the host draws views (Claude Desktop does, Claude Code does not). */
   const drawsViews = () => {
-    const extensions = (server.getClientCapabilities() as { extensions?: Record<string, unknown> } | undefined)?.extensions
+    const extensions = (server.getClientCapabilities() as { extensions?: Record<string, unknown> } | undefined)
+      ?.extensions
     return extensions?.[UI_EXTENSION] !== undefined
   }
 
@@ -125,14 +126,16 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       name: 'start_command',
       title: 'Start a command',
       description:
-        "Call it first for each request of the user that changes the score, with their words. Returns the score as it is now. " +
+        'Call it first for each request of the user that changes the score, with their words. Returns the score as it is now. ' +
         'The changes made until the next start_command are one step of the history, undone together.',
       schema: z.strictObject({
         command: z.string().describe("The request in the user's own words"),
         confirmed: z
           .boolean()
           .optional()
-          .describe('true only when the user has just answered your question about this change (lost notes, a new order)'),
+          .describe(
+            'true only when the user has just answered your question about this change (lost notes, a new order)',
+          ),
       }),
       run: ({ command, confirmed }: { command: string; confirmed?: boolean }) =>
         text(workspace.startCommand(command, confirmed ?? false)),
@@ -149,19 +152,23 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
       run: async () => {
         const state = await viewState()
         const what = `"${state.title}" (${workspace.score.measures.length} measures, ${state.pages} page(s))`
-        if (state.pages === 0) return { ...text(`"${state.title}" has no staff yet: nothing to draw.`), structuredContent: state }
+        if (state.pages === 0)
+          return { ...text(`"${state.title}" has no staff yet: nothing to draw.`), structuredContent: state }
         if (drawsViews()) return { ...text(`The user sees ${what}.`), structuredContent: state }
         const folder = join(tmpdir(), 'braintomiouze')
         mkdirSync(folder, { recursive: true })
         const path = join(folder, 'apercu.html')
         writeFileSync(path, previewPage(state.title, await drawScore(workspace.score), state.changed))
-        return text(`This client does not draw scores. ${what} is drawn in ${path}: tell the user to open it in a browser.`)
+        return text(
+          `This client does not draw scores. ${what} is drawn in ${path}: tell the user to open it in a browser.`,
+        )
       },
     },
     {
       name: 'undo',
       title: 'Undo',
-      description: 'Undoes the last command of the open score, all its changes together. Call it again to go further back.',
+      description:
+        'Undoes the last command of the open score, all its changes together. Call it again to go further back.',
       schema: empty,
       run: () => text(workspace.step('undo')),
     },
@@ -175,7 +182,8 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
     {
       name: 'export_musicxml',
       title: 'Export to MusicXML',
-      description: 'Writes the open score as MusicXML beside its .btm, to open it in MuseScore Studio or another editor.',
+      description:
+        'Writes the open score as MusicXML beside its .btm, to open it in MuseScore Studio or another editor.',
       schema: empty,
       run: () => text(workspace.exportMusicXml()),
     },
@@ -190,7 +198,10 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
         const state = await viewState()
         const pages = await drawScore(workspace.score)
         const shown = Math.min(Math.max(page ?? state.page, 0), Math.max(pages.length - 1, 0))
-        return { ...text(''), structuredContent: { ...state, page: shown, svg: pages.length > 0 ? packSvg(pages[shown]) : '' } }
+        return {
+          ...text(''),
+          structuredContent: { ...state, page: shown, svg: pages.length > 0 ? packSvg(pages[shown]) : '' },
+        }
       },
     },
     {

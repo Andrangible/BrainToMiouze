@@ -4,7 +4,17 @@
  * opens there with its history and its undo steps.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DOMParser } from '@xmldom/xmldom'
 import { executeTool } from '../agent/agent'
@@ -119,7 +129,9 @@ export class Workspace {
       .map((path) => ({ name: relative(this.dir, path), modified: statSync(path).mtime }))
       .sort((a, b) => b.modified.getTime() - a.modified.getTime())
     if (files.length === 0) return `No score in ${this.dir}. Create one with create_score.`
-    const lines = files.slice(0, LIST_LIMIT).map((file) => `- ${file.name} (${file.modified.toISOString().slice(0, 16)}Z)`)
+    const lines = files
+      .slice(0, LIST_LIMIT)
+      .map((file) => `- ${file.name} (${file.modified.toISOString().slice(0, 16)}Z)`)
     const more = files.length > LIST_LIMIT ? [`… and ${files.length - LIST_LIMIT} older files`] : []
     return [`Scores in ${this.dir}, latest first:`, ...lines, ...more].join('\n')
   }
@@ -176,7 +188,9 @@ export class Workspace {
   private save(session: SessionState): void {
     const project = this.open
     if (!existsSync(project.path))
-      throw new WorkspaceError(`${this.file} is no longer in the folder: nothing was changed. Open or create a score again`)
+      throw new WorkspaceError(
+        `${this.file} is no longer in the folder: nothing was changed. Open or create a score again`,
+      )
     if (hashOf(readFileSync(project.path)) !== project.hash)
       throw new WorkspaceError(
         `${this.file} was changed by another program (the BrainToMiouze app, OneDrive…) since it was opened: nothing ` +
@@ -200,7 +214,9 @@ export class Workspace {
   /** The score as text, around the written end or on given measures, with the captures of the project. */
   view(): string {
     const { score } = this
-    return [`Score "${score.title}"`, scoreView(score, viewRange(score)), captureView(score)].filter(Boolean).join('\n\n')
+    return [`Score "${score.title}"`, scoreView(score, viewRange(score)), captureView(score)]
+      .filter(Boolean)
+      .join('\n\n')
   }
 
   startCommand(text: string, confirmed: boolean): string {
@@ -230,7 +246,12 @@ export class Workspace {
       const entries = session.entries.map((entry) => {
         if (entry.id !== previous) return entry
         const calls = [...entry.calls, call]
-        return { ...entry, calls, summary: summaryOf(calls), warnings: [...new Set([...entry.warnings, ...outcome.warnings])] }
+        return {
+          ...entry,
+          calls,
+          summary: summaryOf(calls),
+          warnings: [...new Set([...entry.warnings, ...outcome.warnings])],
+        }
       })
       this.save({
         ...session,

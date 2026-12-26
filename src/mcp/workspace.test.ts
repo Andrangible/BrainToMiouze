@@ -77,7 +77,12 @@ describe('Workspace', () => {
   it('changes nothing when a tool refuses', () => {
     workspace.create('Essai')
     const before = readFileSync(join(dir, 'Essai.btm'), 'utf8')
-    const reply = workspace.runTool('insert_notes', { staff: 's9', measure: 1, voice: 1, notes: [{ duration: 'quarter', pitch: 'C5' }] })
+    const reply = workspace.runTool('insert_notes', {
+      staff: 's9',
+      measure: 1,
+      voice: 1,
+      notes: [{ duration: 'quarter', pitch: 'C5' }],
+    })
     expect(reply.isError).toBe(true)
     expect(readFileSync(join(dir, 'Essai.btm'), 'utf8')).toBe(before)
   })

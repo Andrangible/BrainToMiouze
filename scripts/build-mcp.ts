@@ -57,7 +57,11 @@ const manifest = {
   server: {
     type: 'node',
     entry_point: 'server/server.js',
-    mcp_config: { command: 'node', args: ['${__dirname}/server/server.js'], env: { BTM_SCORES_DIR: '${user_config.scores_dir}' } },
+    mcp_config: {
+      command: 'node',
+      args: ['${__dirname}/server/server.js'],
+      env: { BTM_SCORES_DIR: '${user_config.scores_dir}' },
+    },
   },
   user_config: {
     scores_dir: {

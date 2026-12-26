@@ -743,6 +743,14 @@ Premier essai d'André avec son vrai compte : des fichiers en double, « comme s
 
 Les copies « (conflit …) » déjà écrites sont à effacer à la main dans OneDrive (`Applications/BrainToMiouze/partitions`).
 
+### 25 déc. 2026 — Serveur MCP local (prototype)
+
+Demandé par André : travailler sur une partition depuis Claude (compte Team) plutôt que par l'API. Commencé en local (extension de Claude Desktop, aussi dans Claude Code) : pas de serveur à héberger, et les outils de l'agent tournaient déjà sous Node. Toute l'application dans Claude a été écartée : ces vues n'ont pas de micro au téléphone et le MIDI n'est pas prévu. Choix, installation, ce qui est vérifié et ce qui reste à essayer : `docs/mcp.md`.
+
+- `executeTool` (l'exécution d'un appel sur une copie, puis la validation) sort de la boucle de l'agent pour servir aux deux.
+- `@modelcontextprotocol/ext-apps` reste en 1.x : la 2.x demande la version 2 du SDK MCP, découpée en d'autres paquets.
+- Pas encore essayé avec un vrai Claude ni dans un vrai navigateur.
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

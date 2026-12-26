@@ -91,7 +91,12 @@ async function tellSelection(): Promise<void> {
       },
     ],
   })
-  status.textContent = ids.length > 0 ? `${ids.length} sélectionnée${ids.length > 1 ? 's' : ''} : parlez-en à Claude.` : ''
+  status.textContent =
+    ids.length === 0
+      ? ''
+      : ids.length > 1
+        ? `${ids.length} éléments sélectionnés : parlez-en à Claude.`
+        : '1 élément sélectionné : parlez-en à Claude.'
 }
 
 sheet.addEventListener('click', (event) => {
@@ -189,9 +194,15 @@ function showMode(mode: string | undefined): void {
 app.onhostcontextchanged = (context) => {
   if (context.displayMode) showMode(context.displayMode)
 }
-app.ontoolresult = () => attempt(() => draw())
+// The result can come before the end of the handshake, when tools cannot be called yet.
+app.ontoolresult = () =>
+  attempt(async () => {
+    await connected
+    await draw()
+  })
 
-await app.connect()
+const connected = app.connect()
+await connected
 const context = app.getHostContext()
 button('full').hidden = !context?.availableDisplayModes?.includes('fullscreen')
 showMode(context?.displayMode)

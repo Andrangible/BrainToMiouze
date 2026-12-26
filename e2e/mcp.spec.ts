@@ -1,0 +1,114 @@
+import { execFileSync } from 'node:child_process'
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { expect, test } from '@playwright/test'
+import { build, type Rollup } from 'vite'
+import { parseProject } from '../src/project/format'
+
+/* The built MCP server, run by Node as Claude Desktop does, and its score view in a stand-in host. No model. */
+
+let folder: string
+let client: Client
+let hostScript: string
+
+const call = async (name: string, args: Record<string, unknown> = {}) =>
+  (await client.callTool({ name, arguments: args })) as CallToolResult
+const textOf = (result: CallToolResult) => (result.content[0]?.type === 'text' ? result.content[0].text : '')
+
+test.beforeAll(async () => {
+  execFileSync('npm', ['run', 'build:mcp'], { stdio: 'pipe' })
+  const host = (await build({
+    configFile: false,
+    logLevel: 'warn',
+    build: {
+      write: false,
+      rollupOptions: { input: 'e2e/mcp/host.ts', output: { format: 'es', codeSplitting: false } },
+    },
+  })) as Rollup.RollupOutput
+  hostScript = host.output.find((item) => item.type === 'chunk')!.code
+
+  // Copied away from the repository: the file must run without node_modules.
+  folder = mkdtempSync(join(tmpdir(), 'btm-mcp-e2e-'))
+  cpSync('dist-mcp/server.js', join(folder, 'server/server.js'))
+  cpSync('dist-mcp/package.json', join(folder, 'server/package.json'))
+  client = new Client(
+    { name: 'e2e', version: '1' },
+    { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } },
+  )
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [join(folder, 'server/server.js')],
+      env: { BTM_SCORES_DIR: join(folder, 'partitions') },
+      cwd: folder,
+    }),
+  )
+})
+test.afterAll(async () => {
+  await client?.close()
+  if (folder) rmSync(folder, { recursive: true, force: true })
+})
+
+test('a score written by the tools is drawn in the conversation, selected, undone and listened to', async ({
+  page,
+}) => {
+  await call('create_score', { title: 'Valse' })
+  await call('start_command', { command: 'un piano, do mi sol do à la main droite' })
+  await call('add_staff', { instrument: 'piano' })
+  const written = await call('insert_notes', {
+    staff: 'p1',
+    measure: 1,
+    voice: 1,
+    notes: ['C5', 'E5', 'G5', 'C6'].map((pitch) => ({ duration: 'quarter', pitch })),
+  })
+  expect(textOf(written)).toMatch(/^OK/)
+  await call('start_command', { command: 'puis un si en ronde mesure 2' })
+  await call('insert_notes', { staff: 'p1', measure: 2, voice: 1, notes: [{ duration: 'whole', pitch: 'B4' }] })
+
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  await page.exposeFunction('callServer', call)
+  await page.goto('about:blank')
+  await page.addScriptTag({ content: hostScript, type: 'module' })
+  await page.waitForFunction(() => 'openView' in window)
+
+  const { contents } = await client.readResource({ uri: 'ui://braintomiouze/score' })
+  const html = (contents[0] as { text: string }).text
+  await page.evaluate(([html, result]) => window.openView(html, result), [html, await call('show_score')] as const)
+
+  const view = page.frameLocator('iframe')
+  await expect(view.locator('#title')).toHaveText('Valse')
+  await expect(view.locator('g.note')).toHaveCount(5)
+  await expect(view.locator('g.note.changed')).toHaveCount(1)
+
+  // Clicking a note tells Claude which one.
+  await view.locator('g.note').first().click()
+  await expect(view.locator('g.note.selected')).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => window.contexts.at(-1))).toContain('Current selection')
+  await view.locator('g.note').first().click()
+  await expect.poll(() => page.evaluate(() => window.contexts.at(-1))).toContain('No note is selected')
+
+  // Undo goes to the server and the file, and Claude learns it.
+  await view.getByRole('button', { name: 'Annuler' }).click()
+  await expect(view.locator('g.note')).toHaveCount(4)
+  await expect.poll(() => page.evaluate(() => window.contexts.at(-1))).toContain('pressed undo')
+  const saved = parseProject(readFileSync(join(folder, 'partitions', 'Valse.btm'), 'utf8')).session
+  expect(saved.redoStack).toHaveLength(1)
+  await view.getByRole('button', { name: 'Rétablir' }).click()
+  await expect(view.locator('g.note')).toHaveCount(5)
+
+  await view.getByRole('button', { name: 'Écouter' }).click()
+  await expect(view.getByRole('button', { name: 'Arrêter' })).toBeVisible()
+  await view.getByRole('button', { name: 'Arrêter' }).click()
+  await expect(view.getByRole('button', { name: 'Écouter' })).toBeVisible()
+
+  await expect(view.locator('#status')).toHaveText(/Rétabli/)
+  expect(errors).toEqual([])
+  if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })
+  expect(readdirSync(join(folder, 'partitions'))).toEqual(['Valse.btm'])
+})

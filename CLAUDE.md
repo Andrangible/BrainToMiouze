@@ -451,6 +451,7 @@ Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne dé
 | `npm run check:strict` | Envoie les outils stricts à la vraie API de Claude (Haiku, quelques centimes) et dit si elle les accepte : la taille de la grammaire stricte n'est connue que d'elle. `-- --margin` mesure la place restante, en paramètres entiers obligatoires. Clé : `ANTHROPIC_API_KEY` ou `BTM_ANTHROPIC_API_KEY` |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
+| `npm run build:mcp` | Construit le serveur MCP local (`dist-mcp/server.js`, et `braintomiouze.mcpb` pour Claude Desktop) : Claude écrit dans les `.btm` d'un dossier avec les outils de l'agent, sans clé d'API. Prototype, mode d'emploi et essais restants dans `docs/mcp.md` |
 | `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) : l'application (`index.html`) et la page d'essai de Whisper (`whisper-test.html`) |
 
 Tests Playwright (`e2e/`) : jamais de vrai micro ni de vrai modèle, les API du navigateur sont simulées.
@@ -463,6 +464,7 @@ Tests Playwright (`e2e/`) : jamais de vrai micro ni de vrai modèle, les API du 
 - `radial.spec.ts` : menu radial au doigt (Pixel 7 : second toucher, sous-menus et anneau pâle derrière (qui ferme le sous-menu), annuler, insertion, durée et point, décalage annulé d'une traite, insérer ou écraser, choix gardés, échec expliqué, toucher ailleurs qui retire la sélection) et à la souris (second clic, clic droit, sous-menu centré sur son bouton ; lier et délier, triolet refusé à la barre de mesure, triolet puis retrait, autre rapport 9:8 par le formulaire et proposé après rechargement), raccourcis ↑/↓, Ctrl+↑/↓, Suppr. ; voix (sous-menu Voix, accord formé avec la voix 1, Ctrl+Alt+2) ; accords (fiche, accord proposé choisi, écriture d'iReal Pro, trouvés, effacés) ; barres et historique fixes pendant le défilement.
 - `midi.spec.ts` : faux Web MIDI (`requestMIDIAccess` remplacé, `window.__midiPlay` joue des messages) : réglage puis ⏺, vélocités à l'écoute, `.mid` téléchargé puis relu, rien joué, fichier à deux pistes, `record_audio` par l'anticipation.
 - `backup.spec.ts` : sauvegarde OneDrive avec un faux Graph (`page.route`) et un faux compte (`?onedrive=fake`) : connexion, `.btm` et MusicXML envoyés après une commande, rouvert depuis « Mes partitions ».
+- `mcp.spec.ts` : le serveur MCP construit et sa vue dans un hôte de remplacement (`e2e/mcp/host.ts`) ; pas encore lancé.
 - `projects.spec.ts` (Mes partitions, titre, `.btm` enregistré puis rouvert), `import.spec.ts` (MusicXML et `.mxl`), `share.spec.ts` (destination de partage, sur le build avec service worker), `pwa.spec.ts` (build sous `/BrainToMiouze/`, hors ligne), `playback.spec.ts` (écoute simulée), `debug.spec.ts` (export `.zip`, aucune clé d'API).
 - Projet `audio` (`audio.spec.ts`), lancé après les autres : faux micro de Chromium qui joue un motif de piano synthétique (écrit par `e2e/fake-microphone.ts`, rejoué depuis le début à chaque ouverture du micro) ; tout le corpus audio (⏺ avant la commande, anticipation, relais avec dictée simulée), transcription WebGL, « Écouter les notes », WAV, prise abandonnée, son retrouvé après rechargement ; prise ⏺ terminée par « Envoyer » ; bouton ♩ du décompte (clic, clic droit, appui long, tempo gardé) et témoin des temps pendant une prise à 120. Seul : `npx playwright test --project=audio --no-deps`.
 
@@ -545,6 +547,9 @@ src/project/           format.ts (fichier .btm, zod), open.ts (reconnaître et o
 src/corpus/            les commandes de test (27 entrées), vérifications, langue du résumé, appels de référence, exécuteur reprenable ;
                        audio.ts (corpus audio du J5 : 8 entrées, enregistrements écrits en musique), audioFixtures.ts
                        (enregistrements sous Node : vraies prises de corpus-audio/ ou synthèse, puis transcription)
+src/mcp/               serveur MCP local (prototype) : workspace.ts (dossier, fichier ouvert, étapes d'annulation), server.ts
+                       (outils et ressource de la vue), guide.ts (règles de notation reprises du prompt), display.ts (gravure,
+                       notes à écouter), view.ts et view.html (partition affichée dans Claude), main.ts (entrée du build)
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
 src/ui/                composants Svelte 5 (runes) : barre de commande, micro et bouton ⏺, historique (captures écoutables, WAV), réglages (agent, voix, enregistrement), sélection et surlignage, zoom (zoom.ts : échelle, paliers, mémoire), voiceColors.ts (couleurs de la partition : dernière commande, voix ou aucune ; ids des voix 2 à 4), strokes.ts (marqueur et lasso : géométrie
                        des traits), scrollLock.ts (page immobile sous une fenêtre), RadialMenu.svelte et radial.ts
