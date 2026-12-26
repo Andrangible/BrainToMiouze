@@ -762,6 +762,7 @@ Le test Playwright de la vue, écrit sans être lancé, l'a été ; puis de vrai
 Puis premier essai d'André dans Claude Desktop (Windows) : installation et affichage réussis, deux défauts corrigés (version 0.1.1) :
 
 - **Boutons illisibles en thème sombre** : la vue n'appliquait ni le thème ni les couleurs de Claude (`applyDocumentTheme`, `applyHostStyleVariables`).
+  Repris en 0.1.2 : les libellés restaient invisibles chez André. La vue ne suit plus le thème de Claude (feuille blanche, encre noire, boutons gris clair), son adresse porte la version (`ui://…/score-0.1.2`, une page gardée en cache est redemandée) et la version s’affiche à droite des boutons.
 - **Vue vide parce qu'une autre partition est ouverte** : le refus ajouté plus haut empêchait même de dessiner. Une vue travaille maintenant sur son propre fichier, sans toucher à la partition ouverte (`shown`), et `start_command`, `undo`, `redo`, `show_score`, `export_musicxml` nomment le leur (`use`) : une conversation n'écrit plus dans la partition d'une autre.
 
 Reste à essayer : `docs/mcp.md`.

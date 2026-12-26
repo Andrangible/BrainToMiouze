@@ -25,8 +25,11 @@ import { describeSelection } from '../session/selection'
 import { drawScore, listenNotes, packSvg, pageOf, previewPage } from './display'
 import { forConversation, INSTRUCTIONS, notationGuide } from './guide'
 import { Workspace, WorkspaceError } from './workspace'
+import { MCP_VERSION } from './version'
 
-export const VIEW_URI = 'ui://braintomiouze/score'
+const VIEW_BASE = 'ui://braintomiouze/score'
+/** With the version, so that a client which kept the page of an earlier version asks for the new one. */
+export const VIEW_URI = `${VIEW_BASE}-${MCP_VERSION}`
 const VIEW_MIME = 'text/html;profile=mcp-app'
 const UI_EXTENSION = 'io.modelcontextprotocol/ui'
 
@@ -68,7 +71,7 @@ const annotations = (title: string, readOnly = false, destructive = false) => ({
 
 export function createServer(workspace: Workspace, viewHtml: string): Server {
   const server = new Server(
-    { name: 'braintomiouze', title: 'BrainToMiouze', version: '0.1.1' },
+    { name: 'braintomiouze', title: 'BrainToMiouze', version: MCP_VERSION },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
   )
 
@@ -319,9 +322,10 @@ export function createServer(workspace: Workspace, viewHtml: string): Server {
     resources: [{ uri: VIEW_URI, name: 'Partition', mimeType: VIEW_MIME }],
   }))
   server.setRequestHandler(ReadResourceRequestSchema, ({ params }) => {
-    if (params.uri !== VIEW_URI) throw new Error(`Unknown resource ${params.uri}`)
+    // Older conversations still name the page of an earlier version: they get this one.
+    if (!params.uri.startsWith(VIEW_BASE)) throw new Error(`Unknown resource ${params.uri}`)
     return {
-      contents: [{ uri: VIEW_URI, mimeType: VIEW_MIME, text: viewHtml, _meta: { ui: { prefersBorder: true } } }],
+      contents: [{ uri: params.uri, mimeType: VIEW_MIME, text: viewHtml, _meta: { ui: { prefersBorder: true } } }],
     }
   })
   return server

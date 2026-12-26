@@ -2,8 +2,9 @@
  * The score inside a Claude conversation (MCP App): the page with the last change, undo, listening, and a
  * selection by clicking notes, given to Claude with the next message. It only draws: the server holds the score.
  */
-import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps'
+import { App } from '@modelcontextprotocol/ext-apps'
 import { strFromU8, unzlibSync } from 'fflate'
+import { MCP_VERSION } from './version'
 
 interface ViewState {
   file: string
@@ -21,7 +22,10 @@ const button = (id: string) => byId<HTMLButtonElement>(id)
 const sheet = byId('page')
 const status = byId('status')
 
-const app = new App({ name: 'BrainToMiouze', version: '0.1.1' }, { availableDisplayModes: ['inline', 'fullscreen'] })
+const app = new App(
+  { name: 'BrainToMiouze', version: MCP_VERSION },
+  { availableDisplayModes: ['inline', 'fullscreen'] },
+)
 let state: ViewState | undefined
 /** The file this view shows, from the result it was opened with. */
 let file = ''
@@ -215,14 +219,7 @@ function showMode(mode: string | undefined): void {
   button('full').textContent = fullscreen ? 'Réduire' : 'Plein écran'
 }
 
-/** Claude's own colours, light or dark: the buttons sit on its background. */
-function applyLook(context: McpUiHostContext | undefined): void {
-  if (context?.theme) applyDocumentTheme(context.theme)
-  if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables)
-}
-
 app.onhostcontextchanged = (context) => {
-  applyLook(context)
   if (context.displayMode) showMode(context.displayMode)
 }
 // The result can come before the end of the handshake, when tools cannot be called yet.
@@ -236,9 +233,9 @@ app.ontoolresult = (result) =>
     await draw()
   })
 
+byId('version').textContent = MCP_VERSION
 const connected = app.connect()
 await connected
 const context = app.getHostContext()
-applyLook(context)
 button('full').hidden = !context?.availableDisplayModes?.includes('fullscreen')
 showMode(context?.displayMode)

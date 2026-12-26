@@ -102,7 +102,7 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await page.addScriptTag({ content: hostScript, type: 'module' })
   await page.waitForFunction(() => 'openView' in window)
 
-  const { contents } = await client.readResource({ uri: 'ui://braintomiouze/score' })
+  const { contents } = await client.readResource({ uri: 'ui://braintomiouze/score' }) // the address of version 0.1.1
   const html = (contents[0] as { text: string }).text.replace('<head>', `<head><script>(${meter})()</script>`)
   await page.evaluate(([html, result]) => window.openView(html, result), [
     html,
@@ -148,9 +148,12 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await expect(view.locator('#status')).toHaveText(/Annulé/)
   expect((await call('get_score_view')).content[0]).toMatchObject({ text: expect.stringContaining('"Autre"') })
 
-  // The host is dark here: the buttons must be light, as in Claude Desktop.
-  const ink = await view.locator('#listen').evaluate((element) => getComputedStyle(element).color)
-  expect(ink).toBe('rgb(250, 249, 245)')
+  // The host is dark here: the view keeps its own white sheet, with dark labels on light buttons.
+  const look = await view.locator('#listen').evaluate((element) => {
+    const { color, backgroundColor } = getComputedStyle(element)
+    return { color, backgroundColor, sheet: getComputedStyle(document.documentElement).backgroundColor }
+  })
+  expect(look).toEqual({ color: 'rgb(20, 20, 19)', backgroundColor: 'rgb(241, 240, 234)', sheet: 'rgb(255, 255, 255)' })
 
   expect(errors).toEqual([])
   if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })

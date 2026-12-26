@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { build, type Rollup } from 'vite'
 import { TOOLS } from '../src/agent/tools'
+import { MCP_VERSION } from '../src/mcp/version'
 
 const OUT = 'dist-mcp'
-const VERSION = '0.1.1'
 
 // 1. The score view: its script, bundled, goes inside its page (a view may load nothing from elsewhere).
 const view = (await build({
@@ -50,7 +50,7 @@ const manifest = {
   manifest_version: '0.3',
   name: 'braintomiouze',
   display_name: 'BrainToMiouze',
-  version: VERSION,
+  version: MCP_VERSION,
   description: 'Écrire et modifier vos partitions depuis Claude, sur votre ordinateur.',
   author: { name: 'André Pelletier' },
   license: 'MIT',
