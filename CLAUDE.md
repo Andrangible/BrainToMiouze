@@ -548,7 +548,7 @@ src/corpus/            les commandes de test (27 entrées), vérifications, lang
                        audio.ts (corpus audio du J5 : 8 entrées, enregistrements écrits en musique), audioFixtures.ts
                        (enregistrements sous Node : vraies prises de corpus-audio/ ou synthèse, puis transcription)
 src/mcp/               serveur MCP local (prototype) : workspace.ts (dossier, fichier ouvert, étapes d'annulation), server.ts
-                       (outils et ressource de la vue), guide.ts (règles de notation reprises du prompt), display.ts (gravure,
+                       (outils et ressource de la vue), guide.ts (règles de notation reprises du prompt), versions.ts (versions montrées dans les conversations), display.ts (gravure,
                        notes à écouter), view.ts et view.html (partition affichée dans Claude), main.ts (entrée du build)
 src/render/verovio.ts  MusicXML → SVG ; module WASM chargé à la demande
 src/ui/                composants Svelte 5 (runes) : barre de commande, micro et bouton ⏺, historique (captures écoutables, WAV), réglages (agent, voix, enregistrement), sélection et surlignage, zoom (zoom.ts : échelle, paliers, mémoire), voiceColors.ts (couleurs de la partition : dernière commande, voix ou aucune ; ids des voix 2 à 4), strokes.ts (marqueur et lasso : géométrie

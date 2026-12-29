@@ -8,6 +8,10 @@ import { MCP_VERSION } from './version'
 
 interface ViewState {
   file: string
+  /** The version drawn: pages, listening and selection stay on it. */
+  version: string
+  /** Whether the score is still as this version shows it. */
+  current: boolean
   title: string
   pages: number
   page: number
@@ -29,6 +33,10 @@ const app = new App(
 let state: ViewState | undefined
 /** The file this view shows, from the result it was opened with. */
 let file = ''
+/** The version Claude showed here; undefined in a conversation from before 0.1.4, which did not keep it. */
+let original: string | undefined
+/** The person asked for the score as it is now, in a view that shows an earlier one. */
+let asNow = false
 const selected = new Set<string>()
 
 /** Calls a tool of the server; an error becomes a message under the score. */
@@ -58,11 +66,18 @@ function paint(): void {
   button('undo').disabled = !state.canUndo
   button('redo').disabled = !state.canRedo
   button('listen').disabled = state.pages === 0
+  // An earlier version says so, and leads to the present one and back.
+  const past = !state.current
+  byId('when').hidden = !past && !asNow
+  byId('when-text').textContent = past
+    ? 'Version affichée à ce moment-là ; la partition a changé depuis.'
+    : 'Partition telle qu’elle est maintenant.'
+  button('other').textContent = past ? 'Voir la version actuelle' : 'Revenir à la version d’alors'
 }
 
-/** Draws a page; without a number, the one with the last change. */
-async function draw(page?: number): Promise<void> {
-  const { data } = await call('view_page', page === undefined ? {} : { page })
+/** Draws a page of a version (the score as it is now without one); without a number, the page with the last change. */
+async function draw(version?: string, page?: number): Promise<void> {
+  const { data } = await call('view_page', { ...(version && { version }), ...(page !== undefined && { page }) })
   state = data as ViewState
   // The drawing comes from Verovio through our own server; parsed as SVG, scripts in it would not run.
   sheet.replaceChildren()
@@ -87,13 +102,17 @@ async function draw(page?: number): Promise<void> {
 /** Claude reads the selection with the user's next message. */
 async function tellSelection(): Promise<void> {
   const ids = [...selected]
-  const { message } = await call('view_selection', { ids })
+  const { message } = await call('view_selection', { version: state?.version, ids })
   await app.updateModelContext({
     content: [
       {
         type: 'text',
         text: message
-          ? `Current selection in the displayed score "${state?.title ?? ''}" (file ${file}): ${message}`
+          ? `Current selection in the displayed score "${state?.title ?? ''}" (file ${file}): ${message}${
+              state?.current === false
+                ? ' This is an earlier version, displayed higher in the conversation: the score has changed since. Read it again: these notes may have moved or be gone.'
+                : ''
+            }`
           : 'No note is selected in the displayed score.',
       },
     ],
@@ -153,7 +172,7 @@ async function listen(): Promise<void> {
   const context = new AudioContext()
   audio = context
   button('listen').textContent = 'Arrêter'
-  const { data } = await call('view_notes')
+  const { data } = await call('view_notes', { version: state?.version })
   const { notes } = data as { notes: [number, number, number, number][] }
   if (audio !== context) return
   await context.resume()
@@ -180,8 +199,8 @@ async function listen(): Promise<void> {
 }
 
 // ---- Buttons
-button('previous').onclick = () => attempt(() => draw((state?.page ?? 0) - 1))
-button('next').onclick = () => attempt(() => draw((state?.page ?? 0) + 1))
+button('previous').onclick = () => attempt(() => draw(state?.version, (state?.page ?? 0) - 1))
+button('next').onclick = () => attempt(() => draw(state?.version, (state?.page ?? 0) + 1))
 button('listen').onclick = () =>
   attempt(() =>
     listen().catch((error: unknown) => {
@@ -191,7 +210,11 @@ button('listen').onclick = () =>
   )
 
 async function step(direction: 'undo' | 'redo'): Promise<void> {
-  const { message } = await call('view_step', { direction })
+  const { message } = await call('view_step', { version: state?.version, direction }).catch(async (error: unknown) => {
+    // Changed since: the view says so, and its buttons follow.
+    await draw(state?.version, state?.page)
+    throw error
+  })
   selected.clear()
   await draw()
   // Claude would otherwise go on from the score it last read.
@@ -207,6 +230,19 @@ async function step(direction: 'undo' | 'redo'): Promise<void> {
 }
 button('undo').onclick = () => attempt(() => step('undo'))
 button('redo').onclick = () => attempt(() => step('redo'))
+button('other').onclick = () =>
+  attempt(async () => {
+    const toNow = state?.current !== true
+    if (audio) stopListening()
+    if (selected.size > 0) {
+      selected.clear()
+      await tellSelection()
+    }
+    await draw(toNow ? undefined : original)
+    // Back is offered only when there is another version to go back to.
+    asNow = toNow && original !== undefined && original !== state?.version
+    paint()
+  })
 
 let fullscreen = false
 button('full').onclick = () =>
@@ -226,11 +262,12 @@ app.onhostcontextchanged = (context) => {
 app.ontoolresult = (result) =>
   attempt(async () => {
     // An error, or a score without staves, has nothing to draw.
-    const shown = result.structuredContent as Pick<ViewState, 'file'> | undefined
+    const shown = result.structuredContent as (Pick<ViewState, 'file'> & Partial<ViewState>) | undefined
     if (!shown) return
     file = shown.file
+    original = shown.version
     await connected
-    await draw()
+    await draw(original)
   })
 
 byId('version').textContent = MCP_VERSION

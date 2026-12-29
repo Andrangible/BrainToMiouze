@@ -766,6 +766,8 @@ Puis premier essai d'André dans Claude Desktop (Windows) : installation et affi
 - **Règles de dictée dans le guide** (0.1.3) : André peut dicter dans Claude. Les homophones et les noms de notes mal découpés y sont (toute dictée générale les fait) ; pas les autres lectures ni Whisper, propres à l'application.
 - **Vue vide parce qu'une autre partition est ouverte** : le refus ajouté plus haut empêchait même de dessiner. Une vue travaille maintenant sur son propre fichier, sans toucher à la partition ouverte (`shown`), et `start_command`, `undo`, `redo`, `show_score`, `export_musicxml` nomment le leur (`use`) : une conversation n'écrit plus dans la partition d'une autre.
 
+Le 29 déc., à la demande d'André (0.1.4) : une vue passée se redessinait avec la dernière version quand on revenait dans la conversation. Chaque vue garde maintenant sa version (pages, écoute et sélection comprises), dite « version affichée à ce moment-là » quand la partition a changé depuis. Annuler y est désactivé : il aurait défait un changement qu'on n'y voit pas.
+
 Reste à essayer : `docs/mcp.md`.
 
 ## Essais déjà faits par André

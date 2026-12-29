@@ -29,6 +29,14 @@
         border-bottom: 1px solid var(--line);
         flex-wrap: wrap;
       }
+      #when:not([hidden]) {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
       #title {
         font-weight: 600;
         margin-right: auto;
@@ -95,6 +103,10 @@
       <button id="full" hidden>Plein écran</button>
       <span id="version"></span>
     </header>
+    <div id="when" hidden>
+      <span id="when-text"></span>
+      <button id="other"></button>
+    </div>
     <div id="page"></div>
     <div id="status" role="status"></div>
     <script type="module">

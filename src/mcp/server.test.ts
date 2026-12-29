@@ -8,6 +8,7 @@ import { strFromU8, unzlibSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { TOOLS } from '../agent/tools'
 import { createServer, VIEW_URI } from './server'
+import { Versions } from './versions'
 import { Workspace } from './workspace'
 
 let dir: string
@@ -27,7 +28,14 @@ async function connect(views: boolean) {
     },
   )
   const [near, far] = InMemoryTransport.createLinkedPair()
-  await Promise.all([createServer(new Workspace(dir), '<html>vue</html>').connect(far), client.connect(near)])
+  await Promise.all([
+    createServer(
+      new Workspace(join(dir, 'partitions')),
+      '<html>vue</html>',
+      new Versions(join(dir, 'versions')),
+    ).connect(far),
+    client.connect(near),
+  ])
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const result = (await client.callTool({ name, arguments: args })) as CallToolResult
     const first = result.content[0]
@@ -116,6 +124,45 @@ describe('MCP server', () => {
     expect(await restarted.call('view_page', { file: 'Perdu.btm' })).toMatchObject({
       error: true,
       text: expect.stringContaining('n’est plus dans le dossier'),
+    })
+  })
+
+  it('keeps each view on the version it showed, also after a restart and without its file', async () => {
+    const first = await connect(true)
+    const file = 'Essai.btm'
+    const write = (pitch: string, measure: number) =>
+      first.call('insert_notes', { staff: 'p1', measure, voice: 1, notes: [{ duration: 'whole', pitch }] })
+    await first.call('create_score', { title: 'Essai' })
+    await first.call('add_staff', { instrument: 'flute' })
+    await first.call('start_command', { file, command: 'do' })
+    await write('C5', 1)
+    const { version } = (await first.call('show_score', { file })).data as { version: string }
+    expect((await first.call('view_page', { file, version })).data).toMatchObject({ current: true, canUndo: true })
+    await first.call('start_command', { file, command: 'ré' })
+    await write('D5', 2)
+
+    // After a restart: read again from the disk.
+    const { call } = await connect(true)
+    const count = async (args: object) =>
+      ((await call('view_notes', { file, ...args })).data as { notes: unknown[] }).notes.length
+    expect((await call('view_page', { file, version })).data).toMatchObject({ version, current: false, canUndo: false })
+    expect(await count({ version })).toBe(1)
+    expect(await count({})).toBe(2)
+    // It undoes nothing the person does not see there.
+    expect(await call('view_step', { file, version, direction: 'undo' })).toMatchObject({
+      error: true,
+      text: expect.stringContaining('a changé depuis cette vue'),
+    })
+    expect(await count({})).toBe(2)
+    // Back to the same score, whatever notes are in blue: the view is up to date again.
+    await call('undo', { file })
+    expect((await call('view_page', { file, version })).data).toMatchObject({ current: true, canRedo: true })
+
+    rmSync(join(dir, 'partitions', file))
+    expect((await call('view_page', { file, version })).data).toMatchObject({ pages: 1, current: false })
+    expect(await call('view_page', { file, version: '../../secret' })).toMatchObject({
+      error: true,
+      text: expect.stringContaining('n’est plus gardée'),
     })
   })
 

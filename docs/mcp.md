@@ -28,6 +28,7 @@ Claude Code n'affiche pas la partition : `show_score` écrit alors un aperçu HT
 - **Une demande = une étape d'annulation** : `start_command` ouvre la demande, tout ce qui suit s'y ajoute. Sans lui, chaque appel est une étape.
 - **Le fichier est écrit après chaque changement.** S'il a changé entre-temps (application, OneDrive), rien n'est écrit et Claude doit le rouvrir.
 - **Un seul dossier** : tout chemin qui en sort est refusé, liens compris. Un MusicXML ouvert devient un `.btm` à côté, l'original ne change pas ; s'il a déjà son `.btm`, Claude est renvoyé à celui-ci (sinon chaque réouverture refaisait un import et perdait le travail de vue) ; rien n'est jamais créé par-dessus un autre fichier.
+- **Une vue montre la partition telle qu'elle était quand Claude l'a affichée**, même après un retour dans la conversation ou un redémarrage : `show_score` garde cette version (`src/mcp/versions.ts`, dossier `.braintomiouze/versions` du dossier personnel, hors du dossier des partitions, une copie compressée par version, jamais effacée). Quand la partition a changé depuis, la vue le dit, n'annule plus rien, et « Voir la version actuelle » montre la partition d'aujourd'hui. Les vues d'avant la 0.1.4 n'ont pas de version gardée : elles montrent la partition actuelle.
 - **La gravure ne passe pas par Claude** : la vue la demande au serveur, compressée (les résultats d'outils sont limités en taille).
 
 ## Vérifié, et à essayer
@@ -44,6 +45,7 @@ Vérifié (26 déc. 2026) :
 - [x] **Installer** : fait par André le 26 déc. (Claude Desktop, Windows) ; la partition s'affiche dans la conversation.
 - [ ] **Une vraie demande** : « Ouvre la valse et transpose la main gauche une octave plus bas. » La partition apparaît-elle dans la conversation, les notes changées en bleu, assez grande pour être lue ?
 - [ ] **La vue** : cliquer des notes puis dire « mets ça staccato » ; Annuler, Rétablir, Écouter, Plein écran.
+- [ ] **Vues précédentes** : après deux demandes, quitter la conversation et y revenir ; la première vue doit montrer la partition d'avant la seconde demande.
 - [ ] **Relancer Claude Desktop** et continuer la même conversation : Claude doit rouvrir le `.btm`, sans refaire d'import.
 - [ ] **Retour dans l'application** : ouvrir le `.btm` par « Ouvrir un fichier… » ; l'historique doit montrer les demandes faites à Claude, et « Annuler » les défaire.
 - [ ] **OneDrive**, seulement ensuite : prendre `OneDrive/Applications/BrainToMiouze/partitions` comme dossier, changer une partition depuis Claude, puis la rouvrir dans l'application par « Mes partitions → Sur OneDrive ». Ne pas la modifier des deux côtés à la fois.

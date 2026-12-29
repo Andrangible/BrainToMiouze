@@ -68,7 +68,7 @@ test.beforeAll(async () => {
     new StdioClientTransport({
       command: process.execPath,
       args: [join(folder, 'server/server.js')],
-      env: { BTM_SCORES_DIR: join(folder, 'partitions') },
+      env: { BTM_SCORES_DIR: join(folder, 'partitions'), BTM_VERSIONS_DIR: join(folder, 'versions') },
       cwd: folder,
     }),
   )
@@ -109,7 +109,7 @@ test('a score written by the tools is drawn in the conversation, selected, undon
     await call('show_score', { file: 'Valse.btm' }),
   ] as const)
 
-  const view = page.frameLocator('iframe')
+  const view = page.frameLocator('iframe').first()
   await expect(view.locator('#title')).toHaveText('Valse')
   await expect(view.locator('g.note')).toHaveCount(5)
   await expect(view.locator('g.note.changed')).toHaveCount(1)
@@ -148,6 +148,29 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   await expect(view.locator('#status')).toHaveText(/Annulé/)
   expect((await call('get_score_view')).content[0]).toMatchObject({ text: expect.stringContaining('"Autre"') })
 
+  // Claude goes on: this view stays as it was, says so, and can show the present score, then its own again.
+  await expect(view.locator('#when')).toBeHidden()
+  const drawnBefore = await call('show_score', { file: 'Valse.btm' })
+  await call('start_command', { file: 'Valse.btm', command: 'encore un si' })
+  await call('insert_notes', { staff: 'p1', measure: 2, voice: 1, notes: [{ duration: 'whole', pitch: 'B4' }] })
+  await page.evaluate(([html, result]) => window.openView(html, result), [html, drawnBefore] as const)
+  const old = page.frameLocator('iframe').last()
+  await expect(old.locator('#when')).toContainText('a changé depuis')
+  await expect(old.locator('g.note')).toHaveCount(4)
+  await expect(old.getByRole('button', { name: 'Annuler' })).toBeDisabled()
+  if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })
+  await old.getByRole('button', { name: 'Voir la version actuelle' }).click()
+  await expect(old.locator('g.note')).toHaveCount(5)
+  await expect(old.getByRole('button', { name: 'Annuler' })).toBeEnabled()
+  await old.getByRole('button', { name: 'Revenir à la version d’alors' }).click()
+  await expect(old.locator('g.note')).toHaveCount(4)
+  // The first view, never redrawn, still has its button: it undoes nothing and says why.
+  const first = page.frameLocator('iframe').first()
+  await first.getByRole('button', { name: 'Annuler' }).click()
+  await expect(first.locator('#status')).toContainText('rien n’a été changé')
+  await expect(first.locator('g.note')).toHaveCount(4)
+  await expect(first.locator('#when')).toBeVisible()
+
   // The host is dark here: the view keeps its own white sheet, with dark labels on light buttons.
   const look = await view.locator('#listen').evaluate((element) => {
     const { color, backgroundColor } = getComputedStyle(element)
@@ -156,6 +179,5 @@ test('a score written by the tools is drawn in the conversation, selected, undon
   expect(look).toEqual({ color: 'rgb(20, 20, 19)', backgroundColor: 'rgb(241, 240, 234)', sheet: 'rgb(255, 255, 255)' })
 
   expect(errors).toEqual([])
-  if (process.env.MCP_SHOT) await page.screenshot({ path: process.env.MCP_SHOT, fullPage: true })
   expect(readdirSync(join(folder, 'partitions'))).toEqual(['Autre.btm', 'Valse.btm'])
 })
