@@ -28,9 +28,7 @@
     /** Control listening: idle, loading the sounds, or playing. */
     playState: 'idle' | 'loading' | 'playing'
     /** Why listening failed (no network for the sounds…), shown next to the button. */
-    playError?: string
     /** Where an exported or saved file went (phone), or why a file could not be opened or saved. */
-    notice?: { text: string; error: boolean }
     onPlay: () => void
     onStopPlay: () => void
     /** A take was recorded in this project: its sound can be downloaded from the menu. */
@@ -61,8 +59,6 @@
     onRename,
     onSettings,
     playState,
-    playError,
-    notice,
     onPlay,
     onStopPlay,
     lastSound,
@@ -287,41 +283,9 @@
       />
     </div>
   </div>
-  {#if playError || notice}
-    <div class="notices">
-      {#if playError}<span class="play-error" role="status">{playError}</span>{/if}
-      {#if notice}<span class="export-notice" class:error={notice.error} role="status" data-testid="export-notice">
-          {notice.text}
-        </span>{/if}
-    </div>
-  {/if}
 </header>
 
 <style>
-  /* Floats under the bar instead of growing it: a message that comes or goes must not move the score
-     (nor the radial menu open on it). */
-  .notices {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 5;
-    padding: 6px 16px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.12);
-  }
-
-  .export-notice {
-    font-size: 0.85rem;
-    color: var(--muted);
-    white-space: normal;
-  }
-
-  .export-notice.error {
-    color: var(--danger);
-  }
-
   .file-input {
     display: none;
   }
@@ -331,11 +295,6 @@
     margin: 2px 0;
     border: none;
     border-top: 1px solid var(--border);
-  }
-
-  .play-error {
-    color: var(--danger);
-    font-size: 0.85rem;
   }
 
   .toolbar {

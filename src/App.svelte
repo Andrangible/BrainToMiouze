@@ -1485,16 +1485,22 @@
       onSendDebug={() => (debugSendOpen = true)}
       onOpenFile={openChosenFile}
       onRename={rename}
-      {notice}
       onNewScore={() => replaceScore(createEmptyScore())}
       onTestScore={() => replaceScore(buildTestScore())}
       onSettings={() => (settingsOpen = true)}
       {playState}
-      {playError}
       onPlay={play}
       onStopPlay={stopPlay}
     />
   </div>
+  {#if playError || notice}
+    <div class="notices">
+      <div class="notice-line">
+        {#if playError}<span class="error" role="status">{playError}</span>{/if}
+        {#if notice}<span class:error={notice.error} role="status" data-testid="export-notice">{notice.text}</span>{/if}
+      </div>
+    </div>
+  {/if}
   <main>
     <section class="score-area" aria-label="Partition">
       {#if musicXml}
@@ -1694,6 +1700,29 @@
     top: 0;
     z-index: 30;
     background: var(--bg);
+  }
+
+  /* Messages float under the toolbar without taking room: one that comes or goes must not move the score
+     (nor the radial menu open on it). Outside the toolbar, to stay above the score but below every menu:
+     those of the toolbar (30) and the radial menu (20). */
+  .notices {
+    position: sticky;
+    top: var(--top-h);
+    z-index: 10;
+    height: 0;
+  }
+
+  .notice-line {
+    padding: 6px 16px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.12);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .notice-line .error {
+    color: var(--danger);
   }
 
   .bottom {

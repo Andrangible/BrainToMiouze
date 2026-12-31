@@ -462,6 +462,10 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 31 déc. 2026 — Les menus au-dessus du message d'erreur
+
+Signalé par André : la ligne du message d'erreur couvrait le menu ouvert. Le message et les menus de la barre d'outils avaient le même `z-index`, et le message, écrit après, passait devant ; il passait aussi devant le menu radial, la barre d'outils étant au-dessus de lui. Le message est sorti de la barre (`.notices` d'`App.svelte`, collé sous elle, sans hauteur) : au-dessus de la partition, sous les menus. Tests : `import.spec.ts` (⋯ et modèle), `radial.spec.ts`.
+
 ### 31 déc. 2026 — Accords en minuscule, reconnexion à OneDrive, commandes proposées, modèle et rappel en un geste
 
 Cinq points notés par André le 31 déc.

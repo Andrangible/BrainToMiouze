@@ -68,4 +68,23 @@ test('a broken MusicXML file is refused with a message', async ({ page }) => {
   })
   await expect(page.getByTestId('export-notice')).toContainText('illisible')
   await expect(page.getByTestId('empty-score')).toBeVisible()
+
+  // The menus of the toolbar open over the message, not under it.
+  for (const [open, role] of [
+    [page.getByRole('button', { name: 'Plus d’actions' }), 'menuitem'],
+    [page.getByTestId('model-button'), 'menuitemradio'],
+  ] as const) {
+    await open.click()
+    const first = page.getByRole(role).first()
+    const covered = (await page.getByTestId('export-notice').locator('..').boundingBox())!
+    const box = (await first.boundingBox())!
+    expect(box.y).toBeLessThan(covered.y + covered.height)
+    const y = (Math.max(box.y, covered.y) + Math.min(box.y + box.height, covered.y + covered.height)) / 2
+    const onTop = await first.evaluate(
+      (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+      { x: box.x + box.width / 2, y },
+    )
+    expect(onTop).toBe(true)
+    await open.click()
+  }
 })

@@ -214,6 +214,21 @@ test.describe('radial menu on a touch screen', () => {
     // The message floats under the toolbar: the score (and a menu open on it) does not move.
     await expect(page.getByTestId('export-notice')).toBeVisible()
     expect(await scoreTop()).toBe(top)
+    // Scrolled up to the toolbar, the menu shows over the message.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const overMessage = () =>
+      page.evaluate(() => {
+        const line = document.querySelector('[data-testid="export-notice"]')!.parentElement!.getBoundingClientRect()
+        return [...document.querySelectorAll('[data-testid="radial-menu"] button:not(.behind)')].flatMap((button) => {
+          const box = button.getBoundingClientRect()
+          const y = (Math.max(box.top, line.top) + Math.min(box.bottom, line.bottom)) / 2
+          if (box.top >= line.bottom || box.bottom <= line.top) return []
+          return [button.contains(document.elementFromPoint(box.left + box.width / 2, y))]
+        })
+      })
+    await expect.poll(async () => (await overMessage()).length).toBeGreaterThan(0)
+    expect(await overMessage()).not.toContain(false)
+    await page.evaluate(() => window.scrollTo(0, 0))
 
     // The bars work as usual: the menu closes, the selection stays.
     await page.getByRole('textbox').first().tap()
