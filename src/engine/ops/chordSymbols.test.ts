@@ -54,6 +54,35 @@ describe('chord symbols: reading', () => {
     expect(chordText(slash)).toBe('G7/B')
   })
 
+  it('reads roots and basses typed in lowercase, French names first', () => {
+    const cases: [string, string][] = [
+      ['f-', 'F-'],
+      ['c', 'C'],
+      ['b7', 'B7'],
+      ['bb7', 'Bb7'],
+      ['ab^7', 'AbΔ7'],
+      ['f#h7', 'F#ø7'],
+      ['ebmaj7/bb', 'Ebmaj7/Bb'],
+      ['c/e', 'C/E'],
+      ['d-7/g', 'D-7/G'],
+      // French names win over a letter…
+      ['fa-', 'F-'],
+      ['fa', 'F'],
+      ['do7', 'C7'],
+      ['fa#m7/do', 'F#m7/C'],
+      ['c/fa', 'C/F'],
+      ['C/Do', 'C/C'],
+      ['sib/ré', 'Bb/D'],
+      // … unless they leave something that is no chord.
+      ['faug', 'Faug'],
+      ['ddim7', 'Ddim7'],
+      ['Fa-', 'F-'],
+      // An uppercase letter is always the English one: D diminished.
+      ['Do7', 'D°7'],
+    ]
+    for (const [text, read] of cases) expect(chordText(parseChordSymbol(text)), text).toBe(read)
+  })
+
   it('reads the chord qualities of iReal Pro, with its characters', () => {
     // Every quality iReal Pro offers, on C: the notes they mean.
     const cases: [string, number[]][] = [
@@ -146,6 +175,8 @@ describe('chord symbols: reading', () => {
   it('explains in French what it cannot read', () => {
     expect(() => parseChordSymbol('H7')).toThrow(/commence par une note/)
     expect(() => parseChordSymbol('Cxyz')).toThrow(/suffixe « xyz » inconnu/)
+    expect(() => parseChordSymbol('fxyz')).toThrow(/suffixe « xyz » inconnu/)
+    expect(() => parseChordSymbol('h7')).toThrow(/commence par une note/)
     expect(() => parseChordSymbol('C/Q')).toThrow(/Basse/)
   })
 })

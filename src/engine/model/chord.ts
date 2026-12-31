@@ -282,33 +282,27 @@ const FRENCH_STEPS: [RegExp, Step][] = [
   [/^si/i, 'B'],
 ]
 
-/** Reads a root or a bass at the start of the text: "Bb", "F#", "sib", "do dièse". */
-function parseRoot(text: string): { name: PitchClassName; rest: string } | undefined {
-  let step: Step | undefined
-  let rest = text
-  const letter = /^[A-G]/.exec(text)
-  if (letter) {
-    step = letter[0] as Step
-    rest = text.slice(1)
-  } else {
-    for (const [pattern, candidate] of FRENCH_STEPS) {
-      const match = pattern.exec(text)
-      if (match) {
-        step = candidate
-        rest = text.slice(match[0].length)
-        break
-      }
-    }
+/**
+ * The ways to read a root or a bass at the start of the text, likeliest first: an English letter ("Bb",
+ * "F#"), a French name ("sib", "do dièse"), then an English letter typed in lowercase ("f-", "bb7").
+ * The text after the root decides between them: "fa-" is F minor, "faug" F augmented.
+ */
+function parseRoots(text: string): { name: PitchClassName; rest: string }[] {
+  const starts: { step: Step; length: number }[] = []
+  if (/^[A-G]/.test(text)) starts.push({ step: text[0] as Step, length: 1 })
+  for (const [pattern, step] of FRENCH_STEPS) {
+    const match = pattern.exec(text)
+    if (match) starts.push({ step, length: match[0].length })
   }
-  if (!step) return undefined
-  let alter = 0
-  const accidental = /^(\s*(dièse|diese|bémol|bemol)|##|bb|#|♯|b|♭)/i.exec(rest)
-  if (accidental) {
+  if (/^[a-g]/.test(text)) starts.push({ step: text[0].toUpperCase() as Step, length: 1 })
+  return starts.map(({ step, length }) => {
+    const rest = text.slice(length)
+    const accidental = /^(\s*(dièse|diese|bémol|bemol)|##|bb|#|♯|b|♭)/i.exec(rest)
+    if (!accidental) return { name: { step, alter: 0 }, rest }
     const sign = accidental[1].trim().toLowerCase()
-    alter = sign === '##' ? 2 : sign === 'bb' ? -2 : /^(#|♯|di)/.test(sign) ? 1 : -1
-    rest = rest.slice(accidental[0].length)
-  }
-  return { name: { step, alter }, rest }
+    const alter = sign === '##' ? 2 : sign === 'bb' ? -2 : /^(#|♯|di)/.test(sign) ? 1 : -1
+    return { name: { step, alter }, rest: rest.slice(accidental[0].length) }
+  })
 }
 
 /** Display form of a suffix: "b9" becomes "♭9", "#11" becomes "♯11". */
@@ -322,25 +316,38 @@ function displaySuffix(text: string): string {
 }
 
 /**
- * Reads a chord symbol as written: an English letter or a French note name for the root ("A7", "Bb-7",
- * "sib7", "do-"), a suffix ("m", "-", "maj7", "ø", "sus4", "7(b9)"…) and an optional bass after "/".
+ * Reads a chord symbol as written: an English letter, in lowercase too, or a French note name for the
+ * root ("A7", "Bb-7", "f-", "sib7", "do-"), a suffix ("m", "-", "maj7", "ø", "sus4", "7(b9)"…) and an optional bass after "/".
  * The message of the error is in French: it is read by the person (the agent gets it too).
  */
 export function parseChordSymbol(input: string): ChordData {
-  const text = input.trim()
-  const root = parseRoot(text)
-  if (!root) {
+  const roots = parseRoots(input.trim())
+  if (roots.length === 0) {
     throw new EngineError(
       `Accord « ${input} » illisible : il commence par une note (A à G, ou do à si), par exemple A7 ou C-`,
     )
   }
+  // The first reading of the root that makes a chord; when none does, the likeliest says what is wrong.
+  let problem: unknown
+  for (const root of roots) {
+    try {
+      return parseAfterRoot(input, root)
+    } catch (error) {
+      problem ??= error
+    }
+  }
+  throw problem
+}
+
+/** The suffix and the bass that follow a root. */
+function parseAfterRoot(input: string, root: { name: PitchClassName; rest: string }): ChordData {
   let suffix = root.rest.trim()
   let bass: PitchClassName | undefined
   const slash = suffix.lastIndexOf('/')
   // "6/9" and "9/6" are suffixes, not a bass.
   if (slash >= 0 && !/^\s*\d/.test(suffix.slice(slash + 1))) {
-    const parsed = parseRoot(suffix.slice(slash + 1).trim())
-    if (!parsed || parsed.rest.trim() !== '') {
+    const parsed = parseRoots(suffix.slice(slash + 1).trim()).find(({ rest }) => rest.trim() === '')
+    if (!parsed) {
       throw new EngineError(`Basse de l’accord « ${input} » illisible : une note après « / », par exemple C/E`)
     }
     bass = parsed.name
