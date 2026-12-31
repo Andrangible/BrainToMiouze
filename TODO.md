@@ -139,6 +139,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - Instruments transpositeurs autres qu'à l'octave (clarinette, cor…), aussi à l'import.
 - **Centre tonal d'une section** : marquer une plage de mesures avec sa tonalité réelle (« mi♭ majeur, mesures 9 à 16 »), distincte de l'armure (modulation passagère, mode, musique sans armure). Le moteur s'en sert pour écrire les altérations (sol♯ ou la♭ selon la tonalité : `pitchInKey`, `spellMidi` des captures, transposition), pour les commandes diatoniques et pour la vue du modèle. Plus tard, le moteur pourrait les suggérer en analysant les notes (profils de tonalité de Krumhansl-Schmuckler ou d'Aarden, sur des fenêtres de quelques mesures).
 - **Accords chiffrés, suite** : affichage en noms français (« do m7 ») au choix dans les réglages ; jouer les accords à l'écoute (en option) ; trouver dans les notes les onzièmes, treizièmes et accords altérés (ils se lisent déjà) ; régler les seuils de la reconnaissance sur de vraies partitions ; cliquer un accord pour le modifier (Verovio ne garde pas leurs ids).
+- **Accord tapé en minuscule** (bug, André, 31 déc.) : « f- » devrait se lire Fa mineur, comme « F- » ; aujourd'hui, `parseRoot` (`src/engine/model/chord.ts`) ne lit les lettres anglaises qu'en majuscule. Essayer les noms français d'abord (« fa », « do ») ; même chose pour la basse après « / ».
 
 ## Écoute
 
