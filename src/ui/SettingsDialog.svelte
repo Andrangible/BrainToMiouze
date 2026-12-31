@@ -48,6 +48,8 @@
     onClearDebug?: () => Promise<void>
     /** OneDrive account signed in, if any. */
     backupAccount?: string
+    /** The sign-in to OneDrive expired: nothing is saved online until the person signs in again. */
+    backupExpired?: boolean
     /** Last backup, or what went wrong, for the person. */
     backupState?: string
     /** Saves the settings shown (OneDrive chosen), then leaves for Microsoft's sign-in. */
@@ -70,6 +72,7 @@
     onExportDebug,
     onClearDebug,
     backupAccount,
+    backupExpired = false,
     backupState,
     onBackupSignIn,
     onBackupSignOut,
@@ -304,7 +307,7 @@
         : '',
       backup:
         draft.backup?.kind === 'onedrive'
-          ? `OneDrive · ${backupAccount ? 'connecté' : 'non connecté'}`
+          ? `OneDrive · ${backupExpired ? 'reconnexion nécessaire' : backupAccount ? 'connecté' : 'non connecté'}`
           : 'Ce navigateur seulement',
       debug: upload ? `Envoi à l’analyse : ${DESTINATION_LABELS[upload.kind]}` : 'Journal et export .zip',
     }
@@ -713,7 +716,23 @@
               après chaque changement, et se rouvrent sur un autre appareil depuis « Mes partitions ».
             </p>
             {#if draft.backup?.kind === 'onedrive'}
-              {#if backupAccount}
+              {#if backupExpired}
+                <p class="error" role="status" data-testid="backup-expired">
+                  La connexion à OneDrive a expiré{(backupAccount ?? stored.backup?.account)
+                    ? ` (${backupAccount ?? stored.backup?.account})`
+                    : ''} : vos partitions ne sont plus sauvegardées en ligne. Elles restent dans ce navigateur ; celles qui
+                  attendent partiront dès la reconnexion.
+                </p>
+                <p class="help">
+                  « Se reconnecter » ouvre la page de Microsoft, puis l’application revient d’elle-même.
+                </p>
+                <div class="buttons">
+                  <button type="button" onclick={() => onBackupSignIn?.($state.snapshot(draft))}>
+                    Se reconnecter à OneDrive
+                  </button>
+                  <button type="button" class="secondary" onclick={onBackupSignOut}>Se déconnecter</button>
+                </div>
+              {:else if backupAccount}
                 <p class="help" data-testid="backup-account">
                   Connecté : {backupAccount}. Dossier OneDrive : Applications/BrainToMiouze.
                 </p>

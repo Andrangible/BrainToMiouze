@@ -1,7 +1,15 @@
 /**
  * Settings kept in this browser only: one entry per provider (so keys are not mixed up), and voice.
  */
-import { DEFAULT_SETTINGS, type ProviderKind, type ProviderSettings } from '../agent/providers/index'
+import { CLAUDE_MODELS } from '../agent/providers/claude'
+import {
+  DEFAULT_SETTINGS,
+  PROVIDER_LABELS,
+  type ProviderKind,
+  type ProviderSettings,
+  settingsProblem,
+} from '../agent/providers/index'
+import { OPENAI_PRESETS } from '../agent/providers/openai'
 import type { TranscriptionModel } from '../audio/capture'
 import type { CloudDestination } from '../cloud/destinations'
 
@@ -168,4 +176,60 @@ export function saveSettings(stored: StoredSettings): void {
   } catch {
     // Not persisted; the settings still apply until the page is reloaded.
   }
+}
+
+/** A model offered by the quick switch (toolbar, Alt+M). */
+export interface QuickModel {
+  kind: ProviderKind
+  model: string
+  label: string
+  /** The one in use. */
+  current: boolean
+}
+
+/** « Haiku 5.5 » for claude-haiku-5-5; other models keep their own name. */
+export function modelLabel(model: string): string {
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|-)/.exec(model)
+  if (!claude) return model
+  const [, family, major, minor] = claude
+  return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ''}`
+}
+
+/** The model the settings of a provider mean, its default included; empty when none is chosen. */
+export function modelInUse(settings: ProviderSettings): string {
+  if (settings.model.trim()) return settings.model.trim()
+  if (settings.kind === 'claude') return CLAUDE_MODELS[0]
+  const preset = OPENAI_PRESETS[settings.kind]
+  return 'defaultModel' in preset ? preset.defaultModel : ''
+}
+
+/**
+ * The models to switch between without opening the settings: the newest of each family of Claude, the
+ * model in use, and the model of each other provider already set up.
+ */
+export function quickModels(stored: StoredSettings): QuickModel[] {
+  const inUse = modelInUse(settingsFor(stored))
+  const kinds = (Object.keys(PROVIDER_LABELS) as ProviderKind[])
+    .filter((kind) => kind === stored.active || (stored.byKind[kind] && !settingsProblem(settingsFor(stored, kind))))
+    .sort((a, b) => Number(b === 'claude') - Number(a === 'claude'))
+  return kinds.flatMap((kind) => {
+    const own = modelInUse(settingsFor(stored, kind))
+    const family = (model: string) => model.split('-')[1]
+    const newest =
+      kind === 'claude'
+        ? CLAUDE_MODELS.filter((model, i, all) => all.findIndex((other) => family(other) === family(model)) === i)
+        : []
+    // Claude's model in the settings is listed even when it is an older one.
+    return [...new Set<string>([...newest, own])].filter(Boolean).map((model) => ({
+      kind,
+      model,
+      label: modelLabel(model),
+      current: kind === stored.active && model === inUse,
+    }))
+  })
+}
+
+/** The settings with another model in use. */
+export function withModel(stored: StoredSettings, { kind, model }: Pick<QuickModel, 'kind' | 'model'>): StoredSettings {
+  return { ...stored, active: kind, byKind: { ...stored.byKind, [kind]: { ...settingsFor(stored, kind), model } } }
 }

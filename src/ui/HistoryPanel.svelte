@@ -2,6 +2,7 @@
   import type { ToolCallLog } from '../agent/agent'
   import { costText, entryCost, totalTokens, usageText } from '../agent/cost'
   import type { SessionEntry } from '../session/session'
+  import { recallable } from '../session/suggest'
   import type { PendingCommand } from './pending'
 
   interface Props {
@@ -11,6 +12,8 @@
     /** Entry that the undo button undoes. */
     undoableId?: number
     onUndo: () => void
+    /** Puts a command back in the command field, to send it again or change it (↑ on a keyboard). */
+    onRecall?: (command: string) => void
     /** Sound of the captures recorded in this page, by "entry id:capture id" (object URLs). */
     captureAudio?: Record<string, string>
     /** Captures in the current score, which can be listened to. */
@@ -26,6 +29,7 @@
     pending,
     undoableId,
     onUndo,
+    onRecall,
     captureAudio = {},
     captureIds = [],
     onPlayCapture,
@@ -235,9 +239,21 @@
               </ul>
             </details>
           {/if}
-          {#if item.id === undoableId}
-            <button type="button" class="undo" onclick={onUndo}>Annuler cette commande</button>
-          {/if}
+          <div class="entry-actions">
+            {#if item.id === undoableId}
+              <button type="button" class="undo" onclick={onUndo}>Annuler cette commande</button>
+            {/if}
+            {#if onRecall && recallable(item)}
+              <button
+                type="button"
+                class="undo"
+                title="Remettre cette commande dans la barre, pour la renvoyer ou la changer (↑ dans la barre de commande)"
+                onclick={() => onRecall(recallable(item)!)}
+              >
+                Reprendre
+              </button>
+            {/if}
+          </div>
         </li>
       {/each}
       {#if pending}
@@ -296,6 +312,12 @@
     gap: 10px;
     margin: 4px 0 0;
     font-size: 0.85rem;
+  }
+
+  .entry-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .capture-id {

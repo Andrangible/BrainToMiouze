@@ -462,6 +462,18 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 31 déc. 2026 — Accords en minuscule, reconnexion à OneDrive, commandes proposées, modèle et rappel en un geste
+
+Cinq points notés par André le 31 déc.
+
+- **Accords en minuscule** : « f- », « bb7 », « c/e » se lisent comme en majuscule, basse comprise. L'ordre des lectures : lettre majuscule, nom français, lettre minuscule ; la première dont la suite fait un accord l'emporte (« fa- » : Fa mineur ; « faug » : Fa augmenté ; « Fa- », refusé avant, marche aussi). « do7 » reste Do 7, « Do7 » reste Ré diminué (écriture d'iReal Pro).
+- **Reconnexion à OneDrive** : les réglages affichaient « Connecté » dès que le compte était connu, même quand son jeton ne se renouvelait plus. `backupExpired` (échec `signin` d'une sauvegarde, de la liste en ligne, ou de la vérification au démarrage) remplace « Connecté » par une phrase claire et « Se reconnecter à OneDrive » (même compte, `loginHint`). Trouvé en chemin : au démarrage, une connexion expirée sans partition en attente ne disait rien ; et après un renouvellement silencieux refusé par Microsoft, le message annoncé dans le code ne s'affichait pas. Les deux préviennent maintenant.
+- **Commandes proposées** (`src/session/suggest.ts`) : après une prise, « Transcrire » (« Écrire le rythme » s'il n'y a pas de hauteurs, « Appliquer le rythme à la sélection » avec une sélection) ; après une transcription, « Corriger le rythme » et « Trouver les accords » ; après un échec, « Réessayer ». Un toucher envoie la commande, qui nomme la prise (« Transcris la prise c3 »).
+- **Changer de modèle** : bouton « Haiku 5.5 ▾ » à côté de l'engrenage, ou Alt+M pour passer au suivant.
+- **Rappel** : ↑ et ↓ dans la barre de commande ; « Reprendre » sous chaque commande de l'historique, pour le téléphone.
+
+Tests : `suggest.test.ts`, `settings.test.ts`, `chordSymbols.test.ts`, `e2e/shortcuts.spec.ts`, `e2e/backup.spec.ts` (connexion expirée, faux compte). Pas essayé : les textes des commandes proposées avec un vrai modèle, ni la reconnexion avec la vraie page de Microsoft.
+
 ### 23 déc. 2026 — Troisième envoi : la retranscription qui ne change rien, note pointée sans hauteur
 
 Envoi `sessions/2026-12-23-014504-telephone` (build 120, sans message) : la même prise en 6/8 rouverte en `.mid`. « transcris en 6/8, 90 à la noire pointée » (Haiku) donne du premier coup la main gauche en croches et les duolets. « améliore la quantization, main gauche en croches, main droite en duolets » échoue avec Haiku (5 requêtes, 20 s), réussit avec Sonnet 5.6 (3 requêtes, 12 s).

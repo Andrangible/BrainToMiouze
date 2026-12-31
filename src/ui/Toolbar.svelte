@@ -1,12 +1,17 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { openAccept } from './files'
+  import ModelButton from './ModelButton.svelte'
+  import type { QuickModel } from './settings'
 
   interface Props {
     title: string
     musicXml: string
     agentLabel: string
     agentReady: boolean
+    /** Models one tap away, the one in use marked; no button without them. */
+    models?: QuickModel[]
+    onModel?: (model: QuickModel) => void
     busy: boolean
     canUndo: boolean
     canRedo: boolean
@@ -40,6 +45,8 @@
     musicXml,
     agentLabel,
     agentReady,
+    models = [],
+    onModel,
     busy,
     canUndo,
     canRedo,
@@ -155,6 +162,9 @@
       <span class="dot" class:ready={agentReady}></span>
       <span class="agent-icon">{@render icon(ICONS.settings)}</span>
     </button>
+    {#if onModel}
+      <ModelButton {models} disabled={busy} onChoose={onModel} {onSettings} />
+    {/if}
     <button
       type="button"
       class="secondary icon"
@@ -477,6 +487,7 @@
     .actions {
       flex-wrap: nowrap;
       justify-content: space-between;
+      gap: 6px;
     }
   }
 

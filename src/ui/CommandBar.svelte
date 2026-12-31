@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import { relayedCommand } from '../audio/anticipate'
   import type { Dictation } from '../agent/prompt'
+  import type { Suggestion } from '../session/suggest'
   import type { SpeechInput } from '../speech/input'
   import BeatMarker from './BeatMarker.svelte'
   import CountInButton from './CountInButton.svelte'
@@ -33,6 +34,10 @@
     onSubmit: (command: string, dictated?: Dictation) => void
     onStop: () => void
     onClearSelection: () => void
+    /** Likely next commands, sent with one tap. */
+    suggestions?: Suggestion[]
+    /** Previous commands, the last one first: ↑ and ↓ in the field go through them, as in a shell. */
+    previous?: string[]
     /** The browser can record music: shows the record button. */
     recorder?: boolean
     /** A recording in progress, or its transcription. */
@@ -75,6 +80,8 @@
     onSubmit,
     onStop,
     onClearSelection,
+    suggestions = [],
+    previous = [],
     recorder = false,
     recording,
     recordNotice,
@@ -86,6 +93,10 @@
     relay,
   }: Props = $props()
   let text = $state('')
+  let field: HTMLInputElement | undefined = $state()
+  /** The previous command shown by ↑ (-1: none), and what was in the field before. */
+  let recalled = -1
+  let draft = ''
   let listening = $state(false)
   let sendingSoon = $state(false)
   let voiceNotice = $state<string | undefined>()
@@ -133,6 +144,46 @@
     onRecord?.()
   }
 
+  /** ↑ and ↓ in the field: the previous commands, then back to what was being written. */
+  function browse(event: KeyboardEvent): void {
+    const step = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
+    if (!step || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+    if (answering || listening || relayPhase) return
+    const next = recalled + step
+    if (next < -1 || next >= previous.length) return
+    event.preventDefault()
+    if (recalled === -1) draft = text
+    recalled = next
+    void show(next === -1 ? draft : previous[next])
+  }
+
+  async function show(command: string): Promise<void> {
+    text = command
+    await tick()
+    field?.setSelectionRange(text.length, text.length)
+  }
+
+  /** « Reprendre » in the history: the command in the field, ready to be sent or changed. */
+  export function recall(command: string): void {
+    if (answering || listening || relayPhase) return
+    cancelAutoSend()
+    recalled = -1
+    void show(command)
+    // Not with a finger: the keyboard would cover the score, and « Envoyer » is enough to send it again.
+    if (!matchMedia('(pointer: coarse)').matches) field?.focus()
+  }
+
+  /** A suggestion is sent as it is; what is being written stays in the field. */
+  function suggest(command: string): void {
+    if (busy) return
+    cancelAutoSend()
+    onSubmit(command)
+  }
+
+  const showSuggestions = $derived(
+    suggestions.length > 0 && !busy && !listening && !recording && !relayPhase && !sendingSoon,
+  )
+
   /** The text last filled in by the dictation, with its other readings; sent along if unchanged. */
   let dictatedText: (Dictation & { text: string }) | undefined
 
@@ -176,6 +227,7 @@
           }
         : undefined
     dictatedText = undefined
+    recalled = -1
     onSubmit(command, dictated)
     text = ''
   }
@@ -429,12 +481,26 @@
       {/if}
     </div>
   {/if}
-  {#if selection || notice || voiceNotice || recordNotice || sendingSoon || relayPhase === 'continuing' || (answering && speech)}
+  {#if selection || showSuggestions || notice || voiceNotice || recordNotice || sendingSoon || relayPhase === 'continuing' || (answering && speech)}
     <div class="context">
       {#if selection}
         <span class="chip" data-testid="selection">
           Sélection : {selection}
           <button type="button" class="clear" aria-label="Effacer la sélection" onclick={onClearSelection}>×</button>
+        </span>
+      {/if}
+      {#if showSuggestions}
+        <span class="suggestions" role="group" aria-label="Commandes proposées" data-testid="suggestions">
+          {#each suggestions as suggestion (suggestion.label)}
+            <button
+              type="button"
+              class="suggestion"
+              title={suggestion.command}
+              onclick={() => suggest(suggestion.command)}
+            >
+              {suggestion.label}
+            </button>
+          {/each}
         </span>
       {/if}
       {#if notice}<span class="notice" role="status">{notice}</span>{/if}
@@ -526,6 +592,7 @@
       </button>
     {/if}
     <input
+      bind:this={field}
       bind:value={text}
       aria-label="Commande"
       placeholder={answering
@@ -537,7 +604,10 @@
       enterkeyhint="send"
       oninput={cancelAutoSend}
       onpointerdown={cancelAutoSend}
-      onkeydown={(event) => event.key !== 'Enter' && cancelAutoSend()}
+      onkeydown={(event) => {
+        if (event.key !== 'Enter') cancelAutoSend()
+        browse(event)
+      }}
     />
     {#if answering && text.trim()}
       <button type="submit">Répondre</button>
@@ -577,6 +647,22 @@
     border-radius: 999px;
     background: var(--panel);
     border: 1px solid var(--border);
+  }
+
+  .suggestions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .suggestion {
+    min-height: 34px;
+    padding: 5px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--accent);
+    font: inherit;
   }
 
   .clear {

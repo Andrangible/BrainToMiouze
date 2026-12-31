@@ -70,6 +70,7 @@
   import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
   import { type ManualAction, previewChords, runManualCommand, selectionDurationInfo } from './session/manual'
   import type { ChordAction } from './session/chords'
+  import { previousCommands, suggestedCommands } from './session/suggest'
   import CommandBar from './ui/CommandBar.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
@@ -78,6 +79,8 @@
   import SettingsDialog from './ui/SettingsDialog.svelte'
   import {
     loadSettings,
+    quickModels,
+    type QuickModel,
     recordingSettings,
     sendMode,
     saveSettings,
@@ -86,6 +89,7 @@
     settingsWithoutKeys,
     type StoredSettings,
     voiceSettings,
+    withModel,
   } from './ui/settings'
   import Toolbar from './ui/Toolbar.svelte'
   import { scoreDiff } from './debug/scoreDiff'
@@ -290,8 +294,21 @@
         ? 'Configurer l’agent'
         : `Agent : ${PROVIDER_LABELS[settings.kind]}${settings.model ? ` · ${settings.model}` : ''}`,
   )
+  /** The models of the quick switch (toolbar, Alt+M). */
+  const models = $derived(quickModels(stored))
+  let commandBar = $state<ReturnType<typeof CommandBar>>()
+
+  /** Another model for the next commands, saved at once. */
+  function chooseModel(model: QuickModel): void {
+    stored = withModel($state.snapshot(stored), model)
+    saveSettings(stored)
+    showNotice(`Modèle des prochaines commandes : ${model.label}.`)
+  }
+
   const undoableId = $derived(session.undoStack.at(-1)?.entryId)
   const selectionLabel = $derived(labelOfSelection(score, selection))
+  const suggestions = $derived(suggestedCommands(session, { hasSelection: !!selectionLabel }))
+  const previous = $derived(previousCommands(session.entries))
 
   // Online backups (OneDrive): started when chosen in the settings, or when the page comes back from
   // Microsoft's sign-in.
@@ -299,7 +316,11 @@
   let oneDrive: OneDriveAuth | undefined
   let backupAccount = $state<string | undefined>()
   let backupStatus = $state<BackupStatus | undefined>()
+  /** OneDrive no longer lets the page in: every backup waits until the person signs in again. */
+  let backupExpired = $state(false)
   let backupWarned = false
+  const EXPIRED_NOTICE =
+    'La connexion à OneDrive a expiré : pour reprendre les sauvegardes, ⚙ → Sauvegarde en ligne → « Se reconnecter à OneDrive ».'
   let driveItems = $state<RemoteItem[] | undefined>()
   let driveError = $state<string | undefined>()
 
@@ -347,13 +368,13 @@
       {
         onStatus: (status) => {
           backupStatus = status
+          if (status.phase === 'error' && status.reason === 'signin') backupExpired = true
+          if (status.phase === 'idle') backupExpired = false
           if (status.phase !== 'saving') void logEvent('app', { backup: status })
           if (status.phase === 'error' && !backupWarned) {
             backupWarned = true
             showNotice(
-              status.reason === 'signin'
-                ? 'OneDrive : reconnectez-vous pour reprendre les sauvegardes (⚙ → Sauvegarde en ligne).'
-                : `Sauvegarde sur OneDrive : ${status.message}`,
+              status.reason === 'signin' ? EXPIRED_NOTICE : `Sauvegarde sur OneDrive : ${status.message}`,
               status.reason !== 'offline',
             )
           }
@@ -383,15 +404,18 @@
     } catch (error) {
       void logEvent('error', { type: 'onedrive-signin', message: String(error) })
       // A silent renewal Microsoft refused: the reconnection notice below says what to do.
-      if (!returning || Date.now() - lastRenew > 5 * 60_000)
+      if (!returning || Date.now() - lastRenew > 5 * 60_000) {
+        backupWarned = true
         showNotice(`Connexion à OneDrive : ${error instanceof Error ? error.message : String(error)}`, true)
+      }
     }
     backupAccount = account
     const known = stored.backup?.kind === 'onedrive' ? stored.backup.account : undefined
-    if (known && (!account || account === known) && !returning && (await needsRenewal(account))) {
+    if (known && (!account || account === known) && (await needsRenewal(account))) {
       // The account was lost, or its token can no longer be renewed in the page: once in a while, through
       // Microsoft's page without a prompt, which signs in again while Microsoft still knows the person.
-      if (Date.now() - lastRenew > RENEW_EVERY && navigator.onLine && !location.search && !location.hash) {
+      const clean = !returning && !location.search && !location.hash
+      if (clean && Date.now() - lastRenew > RENEW_EVERY && navigator.onLine) {
         localStorage.setItem(RENEW_KEY, String(Date.now()))
         void logEvent('app', { onedrive: 'renew', lost: !account })
         try {
@@ -401,10 +425,11 @@
           void logEvent('error', { type: 'onedrive-renew', message: String(error) })
         }
       }
-      if (!account) {
-        showNotice('OneDrive : reconnectez-vous pour reprendre les sauvegardes (⚙ → Sauvegarde en ligne).', true)
-        return
-      }
+      // Nothing may be waiting for a backup, which would have told: said at once, here and in the settings.
+      backupExpired = true
+      if (!backupWarned) showNotice(EXPIRED_NOTICE, true)
+      backupWarned = true
+      return
     }
     if (!account) return
     if (stored.backup?.account !== account || stored.backup?.kind !== 'onedrive') {
@@ -424,7 +449,10 @@
     if (status.phase === 'error')
       return status.reason === 'offline'
         ? 'Hors ligne : la sauvegarde reprendra au retour du réseau.'
-        : `Dernier essai : ${status.message}`
+        : // The settings say it in full, with the button to sign in again.
+          status.reason === 'signin'
+          ? undefined
+          : `Dernier essai : ${status.message}`
     return status.at
       ? `Dernière sauvegarde : ${new Date(status.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}.`
       : undefined
@@ -435,6 +463,8 @@
     oneDrive = undefined
     backupAccount = undefined
     backupStatus = undefined
+    backupExpired = false
+    backupWarned = false
     driveItems = undefined
   }
 
@@ -444,7 +474,21 @@
     stored = { ...fromSettings, backup: { kind: 'onedrive', account: stored.backup?.account } }
     saveSettings(stored)
     await startBackups()
-    await oneDrive?.signIn()
+    try {
+      await oneDrive?.signIn(backupExpired ? stored.backup?.account : undefined)
+    } catch (error) {
+      void logEvent('error', { type: 'onedrive-signin', message: String(error) })
+      showNotice(`Connexion à OneDrive impossible : ${error instanceof Error ? error.message : String(error)}`, true)
+    }
+  }
+
+  /** Why OneDrive could not be read, for « Mes partitions »; an expired sign-in shows in the settings too. */
+  function driveProblem(error: unknown): string {
+    if (error instanceof CloudError && error.reason === 'signin') {
+      backupExpired = true
+      return EXPIRED_NOTICE
+    }
+    return error instanceof Error ? error.message : String(error)
   }
 
   async function signOutOneDrive(): Promise<void> {
@@ -458,8 +502,9 @@
     driveError = undefined
     try {
       driveItems = (await backups?.list()) ?? []
+      backupExpired = false
     } catch (error) {
-      driveError = error instanceof Error ? error.message : String(error)
+      driveError = driveProblem(error)
     }
   }
 
@@ -472,7 +517,7 @@
       const opened = await openChosenFile(new File([bytes as BlobPart], item.name))
       if (opened && item.name.includes(`(${opened.slice(0, 8)})`)) backups.adopt(opened, item, bytes)
     } catch (error) {
-      driveError = error instanceof Error ? error.message : String(error)
+      driveError = driveProblem(error)
     }
   }
 
@@ -1390,7 +1435,15 @@
       event.target instanceof HTMLInputElement ||
       event.target instanceof HTMLTextAreaElement ||
       (event.target instanceof HTMLElement && event.target.isContentEditable)
-    if (typing || pending || settingsOpen || projectsOpen) return
+    if (pending || settingsOpen || projectsOpen || debugSendOpen) return
+    // Alt+M, in the command field too: the next model (« µ » is what Alt+M types on a Mac).
+    if (event.altKey && !event.ctrlKey && !event.metaKey && /^[mµ]$/i.test(event.key)) {
+      event.preventDefault()
+      const next = models[(models.findIndex((model) => model.current) + 1) % models.length]
+      if (next && !next.current) chooseModel(next)
+      return
+    }
+    if (typing) return
     // ↑/↓ a semitone, Ctrl+↑/↓ an octave, Suppr. to erase: on the selection, without the model.
     const action = selection ? shortcutAction(event) : undefined
     if (action) {
@@ -1417,6 +1470,8 @@
       {musicXml}
       {agentLabel}
       agentReady={!problem}
+      {models}
+      onModel={chooseModel}
       busy={!!pending}
       canUndo={canUndo(session)}
       canRedo={canRedo(session)}
@@ -1477,6 +1532,7 @@
       {pending}
       {undoableId}
       onUndo={() => update(undo(session))}
+      onRecall={(command) => commandBar?.recall(command)}
       {captureAudio}
       {captureIds}
       midiCaptureIds={(score.captures ?? []).filter((capture) => capture.midi).map((capture) => capture.id)}
@@ -1486,6 +1542,9 @@
   </main>
   <div class="bottom" bind:clientHeight={bottomHeight} onfocusin={onBottomFocus}>
     <CommandBar
+      bind:this={commandBar}
+      {suggestions}
+      {previous}
       busy={!!pending}
       selection={selectionLabel}
       notice={problem}
@@ -1600,6 +1659,7 @@
   onExportDebug={exportDebug}
   onClearDebug={clearDebugData}
   {backupAccount}
+  {backupExpired}
   {backupState}
   onBackupSignIn={(next) => void signInOneDrive(next)}
   onBackupSignOut={() => void signOutOneDrive()}

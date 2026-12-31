@@ -16,8 +16,8 @@ import { ONEDRIVE_CLIENT_ID, type TokenSource } from './onedrive'
 export interface OneDriveAuth extends TokenSource {
   /** Finishes a sign-in after the redirection, if the page comes back from one; the account's name. */
   ready(): Promise<string | undefined>
-  /** Leaves the page for Microsoft's sign-in, then comes back to it. */
-  signIn(): Promise<void>
+  /** Leaves the page for Microsoft's sign-in, then comes back to it; `account`: the one to sign in again. */
+  signIn(account?: string): Promise<void>
   /** Forgets the account in this browser (not a sign-out of Microsoft). */
   signOut(): Promise<void>
   /** Goes through Microsoft's page without a prompt and comes back signed in, if Microsoft still knows
@@ -83,9 +83,10 @@ export function msalAuth(redirectUri: string): OneDriveAuth {
       if (result?.account) client.setActiveAccount(result.account)
       return (await account())?.username
     },
-    async signIn() {
+    async signIn(again) {
       const client = await app
-      await client.loginRedirect({ scopes: SCOPES, prompt: 'select_account' })
+      // The same account again: Microsoft goes straight to it (its password only if it asks for one).
+      await client.loginRedirect({ scopes: SCOPES, ...(again ? { loginHint: again } : { prompt: 'select_account' }) })
     },
     async signOut() {
       const client = await app
@@ -115,6 +116,8 @@ export function msalAuth(redirectUri: string): OneDriveAuth {
 }
 
 const FAKE_KEY = 'btm.fakeOneDrive'
+/** Set by a test: the account is known, but its token no longer renews (24 h later). */
+const FAKE_EXPIRED_KEY = 'btm.fakeOneDriveExpired'
 
 /** Tests: an account that signs in at once, and a fixed token. */
 export function fakeAuth(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage): OneDriveAuth {
@@ -122,12 +125,15 @@ export function fakeAuth(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeI
     ready: async () => storage.getItem(FAKE_KEY) ?? undefined,
     signIn: async () => {
       storage.setItem(FAKE_KEY, 'andre@example.com')
+      storage.removeItem(FAKE_EXPIRED_KEY)
       location.reload()
     },
     signOut: async () => storage.removeItem(FAKE_KEY),
     renew: async () => {},
     token: async () => {
       if (!storage.getItem(FAKE_KEY)) throw new CloudError('Connectez-vous à OneDrive.', undefined, 'signin')
+      if (storage.getItem(FAKE_EXPIRED_KEY))
+        throw new CloudError('OneDrive demande de vous reconnecter.', undefined, 'signin')
       return 'fake-onedrive-token'
     },
   }

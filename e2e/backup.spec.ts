@@ -122,3 +122,42 @@ test('projects are backed up to OneDrive after each change, and open again from 
   await expect(page.getByTestId('history-item')).toHaveCount(1)
   await expect(page.getByTestId('history-item').first()).toContainText(CORPUS[0].reference!.summary)
 })
+
+test('an expired sign-in to OneDrive is said in the settings, with a button to sign in again', async ({ page }) => {
+  const graph = await fakeGraph(page)
+  await page.goto('/?provider=scripted&onedrive=fake')
+  await page.getByTestId('agent-button').click()
+  await page.getByTestId('backup-kind').selectOption('onedrive')
+  await page.getByRole('button', { name: 'Se connecter à OneDrive' }).click()
+  await expect(page.getByTestId('export-notice')).toContainText('Connecté à OneDrive')
+
+  // A day later: the account is still known, its token no longer renews; nothing waits for a backup.
+  await page.evaluate(() => localStorage.setItem('btm.fakeOneDriveExpired', '1'))
+  await page.reload()
+  await expect(page.getByTestId('export-notice')).toContainText('« Se reconnecter à OneDrive »')
+  // A change waits.
+  await page.getByRole('textbox', { name: 'Commande' }).fill(CORPUS[0].command)
+  await page.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(page.getByTestId('history-item')).toHaveCount(1)
+
+  await page.getByTestId('agent-button').click()
+  await expect(page.getByTestId('backup-expired')).toContainText('a expiré (andre@example.com)')
+  await expect(page.getByTestId('backup-account')).toHaveCount(0)
+  await page.getByTestId('backup-expired').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath('expired.png') })
+  await page.getByRole('button', { name: 'Se reconnecter à OneDrive' }).click()
+
+  // Signed in again: what waited is sent.
+  await expect
+    .poll(
+      () => {
+        const btm = [...graph.files.keys()].find((path) => path.endsWith('.btm'))
+        return btm && parseProject(graph.files.get(btm)!.data.toString()).session.entries.length
+      },
+      { timeout: 15000 },
+    )
+    .toBe(1)
+  await page.getByTestId('agent-button').click()
+  await expect(page.getByTestId('backup-account')).toContainText('Connecté : andre@example.com')
+  await expect(page.getByTestId('backup-expired')).toHaveCount(0)
+})
