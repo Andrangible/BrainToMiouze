@@ -302,7 +302,8 @@
               : recording.transcription === 'onsets-frames'
                 ? 'Micro (piano)'
                 : 'Micro',
-            recording.countIn ? `décompte à ${recording.tempo}` : 'sans décompte',
+            `♩ = ${recording.tempo}`,
+            recording.countIn ? 'avec décompte' : 'sans décompte',
             recording.relay && speechInput ? 'relais' : '',
           ]
             .filter(Boolean)
@@ -620,7 +621,7 @@
               </details>
             </div>
             <div class="card">
-              <h4>Décompte et métronome</h4>
+              <h4>Tempo, décompte et métronome</h4>
               <label class="check">
                 <input type="checkbox" bind:checked={draft.recording.countIn} />
                 Décompte d’une mesure avant de jouer (aussi par le bouton ♩ à côté de ⏺)
@@ -633,7 +634,7 @@
                     min={MIN_TEMPO}
                     max={MAX_TEMPO}
                     value={draft.recording.tempo}
-                    title="Tempo du décompte et du métronome ; aussi par un clic droit ou un appui long sur le bouton ♩"
+                    title="Tempo de l’écoute de la partition, du décompte et du métronome ; aussi par un clic droit ou un appui long sur le bouton ♩"
                     onchange={(event) => (draft.recording!.tempo = clampTempo(Number(event.currentTarget.value)))}
                   />
                 </label>

@@ -490,6 +490,17 @@ Demandé par André. Sous-menu Copier et coller (dixième bouton de l'anneau pri
 
 Vérifié : environ 7 000 copies, coupes et collages au hasard (6 438 collés, aucune partition invalide, le reste refusé avec une explication), `clipboard.test.ts`, et `clipboard.spec.ts` au doigt (Pixel 7, et 360 px de large) puis à la souris et au clavier. **Pas essayé** : les vrais appareils d'André.
 
+### 1er janv. 2027 — Écoute au tempo du bouton ♩
+
+Demandé par André : « Écouter » jouait toujours à ♩ = 90. Le tempo est maintenant celui du bouton ♩ à côté de ⏺ (`recording.tempo`, 40 à 208), que le décompte soit allumé ou non. Le défaut reste 90.
+
+- **Changé pendant l'écoute** : 250 ms après le dernier changement (le curseur passe par beaucoup de valeurs), l'écoute reprend au même endroit de la partition, au nouveau tempo ; les notes tenues sont réattaquées pour ce qu'il en reste (pas sous 0,15 s). L'écoute continue avec la partition telle qu'elle était au départ. Les réglages font de même, à l'enregistrement.
+- **« Écouter les notes » d'une prise** garde son propre rythme, et un changement de tempo ne la relance pas.
+- Textes : infobulles d'« Écouter » et du bouton ♩, panneau du tempo et réglages (« Tempo, décompte et métronome », tempo aussi dans le résumé de la rubrique) disent que le tempo vaut pour l'écoute.
+- Tests : `events.test.ts` (`notesFrom`), `playback.spec.ts` (écoute deux fois plus courte à 180, tempo changé pendant l'écoute avec `?player=fake-timed`, rien ne repart après l'arrêt), `midi.spec.ts` (rythme d'une prise inchangé).
+
+Reste à essayer avec les vrais sons, que le conteneur n'atteint pas : la reprise au nouveau tempo (`TODO.md`).
+
 ### 1er janv. 2027 — OneDrive : plus de faux conflits, et le choix d'une version
 
 Des copies « (conflit …) » apparaissaient encore alors qu'André n'avait changé la partition que sur un appareil.

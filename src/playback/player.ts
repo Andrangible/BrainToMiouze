@@ -10,6 +10,8 @@ export interface Player {
   /** Loads the sounds of these notes, then plays them; resolves when playback is scheduled. */
   play(notes: PlaybackNote[], duration: number, onEnd: () => void): Promise<void>
   stop(): void
+  /** Seconds played since the start of these notes; undefined while loading, or when nothing plays. */
+  position(): number | undefined
 }
 
 type Instrument = {
@@ -24,9 +26,12 @@ export function soundfontPlayer(): Player {
   const instruments = new Map<string, Instrument>()
   let endTimer: ReturnType<typeof setTimeout> | undefined
   let session = 0
+  /** When the first note sounds, on the clock of the context. */
+  let startedAt: number | undefined
 
   const stopAll = () => {
     clearTimeout(endTimer)
+    startedAt = undefined
     for (const instrument of instruments.values()) instrument.stop()
   }
 
@@ -45,6 +50,7 @@ export function soundfontPlayer(): Player {
       await Promise.all(sounds.map((sound) => instruments.get(sound)!.ready))
       if (current !== session) return
       const start = context.currentTime + 0.1
+      startedAt = start
       for (const note of notes) {
         instruments.get(getInstrument(note.instrument).soundfont)!.start({
           note: note.midi,
@@ -53,26 +59,46 @@ export function soundfontPlayer(): Player {
           velocity: note.velocity,
         })
       }
-      endTimer = setTimeout(onEnd, (duration + 0.6) * 1000)
+      endTimer = setTimeout(
+        () => {
+          startedAt = undefined
+          onEnd()
+        },
+        (duration + 0.6) * 1000,
+      )
     },
     stop() {
       session++
       stopAll()
     },
+    position: () => (context && startedAt !== undefined ? Math.max(0, context.currentTime - startedAt) : undefined),
   }
 }
 
-/** A silent player that records what it was asked to play (tests, ?player=fake in development). */
-export function fakePlayer(record: (notes: PlaybackNote[]) => void): Player {
+/**
+ * A silent player that records what it was asked to play (tests, ?player=fake in development). It ends
+ * at once, or after the real duration (?player=fake-timed), to change something while it plays.
+ */
+export function fakePlayer(record: (notes: PlaybackNote[]) => void, timed = false): Player {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let startedAt: number | undefined
   return {
-    async play(notes, _duration, onEnd) {
+    async play(notes, duration, onEnd) {
       clearTimeout(timer)
       record(notes)
-      timer = setTimeout(onEnd, 300)
+      startedAt = performance.now()
+      timer = setTimeout(
+        () => {
+          startedAt = undefined
+          onEnd()
+        },
+        timed ? duration * 1000 : 300,
+      )
     },
     stop() {
       clearTimeout(timer)
+      startedAt = undefined
     },
+    position: () => (startedAt === undefined ? undefined : (performance.now() - startedAt) / 1000),
   }
 }
