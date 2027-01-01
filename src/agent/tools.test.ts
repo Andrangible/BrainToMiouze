@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createEmptyScore } from '../engine/empty'
 import { buildTestScore } from '../engine/fixtures/testScore'
 import { formatPitch } from '../engine/model/pitch'
 import type { Score } from '../engine/model/types'
@@ -56,5 +57,18 @@ describe('pitches written as the user says them', () => {
     run(score, 'set_key_time', { measure: 5, key: { tonic: 'D', mode: 'major' } })
     run(score, 'insert_notes', { staff: 'p1', measure: 5, notes: [{ pitch: 'F5', duration: 'whole' }] })
     expect(pitches(score, 'p1', 5)).toEqual(['F#5'])
+  })
+})
+
+describe('double bass, bowed or plucked', () => {
+  it('adds a jazz double bass, and makes an existing double bass plucked with set_staff', () => {
+    const score = createEmptyScore()
+    run(score, 'add_staff', { instrument: 'contrabass' })
+    run(score, 'set_staff', { staff: 'contrebasse', instrument: 'jazz_bass' })
+    run(score, 'add_staff', { instrument: 'jazz_bass' })
+    expect(score.staves.map((s) => [s.instrument, s.name])).toEqual([
+      ['jazz_bass', 'Contrebasse jazz'],
+      ['jazz_bass', 'Contrebasse jazz 2'],
+    ])
   })
 })

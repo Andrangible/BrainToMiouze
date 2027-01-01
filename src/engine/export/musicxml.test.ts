@@ -135,6 +135,22 @@ describe('MusicXML export', () => {
     expect(out).toContain('<octave-change>-1</octave-change>')
   })
 
+  it('writes the jazz double bass as a plucked bass, an octave above its sound', () => {
+    const bass = createScore({
+      title: 'Jazz',
+      key: { fifths: 0, mode: 'major' },
+      time: { beats: 4, beatType: 4 },
+      measureCount: 1,
+    })
+    const staff = addStaff(bass, 'jazz_bass')
+    writeMeasure(bass, staff, 1, [note('E1', 'whole')])
+    const out = toMusicXml(bass)
+    expect(out).toContain('<instrument-sound>pluck.bass.acoustic</instrument-sound>')
+    expect(out).toContain('<midi-program>33</midi-program>')
+    expect(out).toMatch(/<step>E<\/step>\s*<octave>2<\/octave>/)
+    expect(out).toContain('<octave-change>-1</octave-change>')
+  })
+
   it('writes whole-measure rests without a type', () => {
     const empty = createScore({
       title: 'E',

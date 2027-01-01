@@ -462,6 +462,17 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 1er janv. 2027 — Contrebasse jazz, en pizzicato
+
+Demandé par André, qui a ajouté une piste de contrebasse : l'écoute la jouait toujours à l'archet.
+
+- **Instrument `jazz_bass`** (« Contrebasse jazz », Cb.) : mêmes clé, ambitus, registre et octave écrite que `contrabass`, son `acoustic_bass` de FluidR3. Un instrument de plus plutôt qu'un réglage : le lecteur, l'export et `set_staff` n'ont rien eu à apprendre.
+- **Piste déjà écrite** : `set_staff` (« passe la contrebasse en contrebasse jazz », « en pizzicato ») change l'instrument sans toucher aux notes ; « à l'archet » revient à `contrabass`. Le prompt dit que c'est pour toute la portée, et de répondre que ce n'est pas encore possible pour quelques mesures ou pour les autres cordes.
+- **MusicXML** : `pluck.bass.acoustic`, programme MIDI 33. À l'import, reconnue par ce son, ce programme ou le nom (« Jazz Double Bass », « Upright Bass », « Contrebasse pizz. ») ; un son `strings.contrabass` reste à l'archet.
+- **Format `.btm` 8** : une application plus ancienne ne connaît pas l'instrument ; elle demande d'être mise à jour au lieu d'échouer.
+
+Les indications « pizz. » et « arco » en cours de portée restent dans `TODO.md`. Pas essayé : le son lui-même, un vrai modèle, et `npm run check:strict` (une valeur de plus dans l'énumération d'`add_staff`, outil strict).
+
 ### 31 déc. 2026 — Les menus au-dessus du message d'erreur
 
 Signalé par André : la ligne du message d'erreur couvrait le menu ouvert. Le message et les menus de la barre d'outils avaient le même `z-index`, et le message, écrit après, passait devant ; il passait aussi devant le menu radial, la barre d'outils étant au-dessus de lui. Le message est sorti de la barre (`.notices` d'`App.svelte`, collé sous elle, sans hauteur) : au-dessus de la partition, sous les menus. Tests : `import.spec.ts` (⋯ et modèle), `radial.spec.ts`.

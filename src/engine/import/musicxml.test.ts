@@ -8,7 +8,10 @@ import { CORPUS } from '../../corpus/commands'
 import { runCorpus } from '../../corpus/run'
 import { importScoreFile } from '../../project/import'
 import { toMusicXml } from '../export/musicxml'
+import { createEmptyScore } from '../empty'
 import { buildTestScore } from '../fixtures/testScore'
+import { addStaff } from '../ops/addStaff'
+import { insertNotes } from '../ops/insertNotes'
 import { setBarline } from '../ops/setBarline'
 import { setKeyTime } from '../ops/setKeyTime'
 import { scoreView } from '../scoreView'
@@ -113,6 +116,27 @@ describe('MusicXML import: round trip with the export', () => {
 })
 
 describe('MusicXML import: other files', () => {
+  it('tells a plucked double bass from a bowed one, by sound, MIDI program or name', () => {
+    const clef = attributes('<clef><sign>F</sign><line>4</line></clef>')
+    const bass = (part: { name: string; sound?: string; program?: number }) =>
+      importXml(musicXml([{ ...part, measures: [clef + n('C3', 8, 'whole')] }])).score.staves[0].instrument
+    expect(bass({ name: 'Bass', sound: 'pluck.bass.acoustic' })).toBe('jazz_bass')
+    expect(bass({ name: 'Contrebasse', program: 33 })).toBe('jazz_bass')
+    for (const name of ['Contrebasse jazz', 'Jazz Double Bass', 'Upright Bass', 'Contrebasse (pizz.)'])
+      expect(bass({ name }), name).toBe('jazz_bass')
+    // A bowed sound wins over the program; plain names stay bowed.
+    expect(bass({ name: 'Double Bass', sound: 'strings.contrabass', program: 33 })).toBe('contrabass')
+    for (const name of ['Contrebasses', 'Double Bass', 'Kontrabass']) expect(bass({ name }), name).toBe('contrabass')
+    expect(bass({ name: 'Contrabass', program: 44 })).toBe('contrabass')
+  })
+
+  it('reads an exported jazz double bass back identically', () => {
+    const score = createEmptyScore()
+    addStaff(score, { instrument: 'jazz_bass' })
+    insertNotes(score, { staff: 'p1', measure: 1, notes: [{ pitch: 'E1', duration: 'whole' }] })
+    expectRoundTrip(score)
+  })
+
   it('maps parts to instruments and keeps their names and order', () => {
     const { score, warnings } = importXml(
       musicXml(

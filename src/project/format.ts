@@ -16,8 +16,9 @@ export const PROJECT_FORMAT = 'braintomiouze-project'
  * 5: chord symbols (`chords` of a staff measure), which version 4 apps would neither show nor export.
  * 6: double and final barlines (`barline` of a measure), hidden time signatures of free measures and grace notes, which version 5 apps would drop.
  * 7: hidden staff names (`nameHidden` of a staff) and pianos on one staff, which version 6 apps would print or add a left hand to.
+ * 8: the jazz double bass (`jazz_bass`), an instrument version 7 apps do not know.
  */
-export const PROJECT_VERSION = 7
+export const PROJECT_VERSION = 8
 export const PROJECT_EXTENSION = '.btm'
 /** JSON, so that more share sheets accept it than a custom type would. */
 export const PROJECT_MIME = 'application/json'

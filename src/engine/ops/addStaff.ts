@@ -5,7 +5,7 @@ import { EngineError, type OpResult } from './errors'
 import { emptyMeasure } from './timeline'
 
 export interface AddStaffParams {
-  /** Key of the instrument table (flute, oboe, bassoon, piano, violin, viola, cello, contrabass). */
+  /** Key of the instrument table (flute, oboe, bassoon, piano, violin, viola, cello, contrabass, jazz_bass). */
   instrument: string
   /** Name printed on the score; defaults to the instrument name. */
   name?: string

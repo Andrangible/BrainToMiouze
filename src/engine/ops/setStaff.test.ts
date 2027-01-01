@@ -116,6 +116,25 @@ describe('set_staff', () => {
     expect(setStaff(score, { staff: 'p1', instrument: 'contrabass' }).warnings.join(' ')).toMatch(/extreme register/)
   })
 
+  it('makes a double bass staff a jazz double bass and back, notes, ids and register kept', () => {
+    const score = createEmptyScore()
+    addStaff(score, { instrument: 'contrabass' })
+    insertNotes(score, {
+      staff: 'p1',
+      measure: 1,
+      notes: ['E1', 'G2', 'C2', 'D4'].map((pitch) => ({ pitch, duration: 'quarter' as const })),
+    })
+    const before = structuredClone(score.staves[0].measures)
+    const result = setStaff(score, { staff: 'p1', instrument: 'jazz_bass' })
+    expect(result.warnings).toEqual([])
+    expect(score.staves[0]).toMatchObject({ instrument: 'jazz_bass', name: 'Contrebasse jazz', clef: 'bass' })
+    expect(score.staves[0].measures).toEqual(before)
+    expect(validateScore(score)).toEqual([])
+    setStaff(score, { staff: 'contrebasse jazz', instrument: 'contrabass' })
+    expect(score.staves[0]).toMatchObject({ instrument: 'contrabass', name: 'Contrebasses' })
+    expect(score.staves[0].measures).toEqual(before)
+  })
+
   it('turns a staff into a piano on one staff, or into a hand of a two-staff piano', () => {
     const one = violins()
     setStaff(one, { staff: 'p1', instrument: 'piano', oneStaff: 'treble' })

@@ -147,6 +147,21 @@ export const INSTRUMENTS = {
     midiProgram: 44,
     soundfont: 'contrabass',
   },
+  /** The double bass of a jazz rhythm section: same notes as `contrabass`, always plucked. */
+  jazz_bass: {
+    name: 'Contrebasse jazz',
+    abbreviation: 'Cb.',
+    englishName: 'Jazz Double Bass',
+    clef: 'bass',
+    range: { low: 'E1', high: 'G4' },
+    comfortable: { low: 'E1', high: 'D4' },
+    order: 91,
+    center: 'C2',
+    writtenOctaveShift: 1,
+    sound: 'pluck.bass.acoustic',
+    midiProgram: 33,
+    soundfont: 'acoustic_bass',
+  },
 } as const satisfies Record<string, Instrument>
 
 export type InstrumentKey = keyof typeof INSTRUMENTS

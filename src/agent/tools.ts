@@ -75,7 +75,8 @@ const addStaffInput = z.strictObject({
   instrument: z.enum(STAFF_CHOICES).describe(
     `Instrument: ${Object.entries(INSTRUMENTS)
       .map(([key, i]) => `${key} (${i.name})`)
-      .join(', ')}; piano_one_staff (piano on a single treble staff), piano_one_staff_bass (single bass staff)`,
+      .join(', ')}; piano_one_staff (piano on a single treble staff), piano_one_staff_bass (single bass staff). ` +
+      'contrabass is bowed, jazz_bass is a double bass always played pizzicato',
   ),
   name: z.string().optional().describe('Name printed on the score; defaults to the French instrument name'),
 })

@@ -30,9 +30,13 @@ export interface InstrumentMatch {
 const KEYS = Object.keys(INSTRUMENTS) as InstrumentKey[]
 const table = INSTRUMENTS as Record<InstrumentKey, Instrument>
 
-/** Words that name an instrument, checked in this order (violoncelle before violon, contrebasse before basse). */
+/** Words that name an instrument, checked in this order (violoncelle before violon, plucked double bass before bowed). */
 const NAME_WORDS: [InstrumentKey, RegExp][] = [
   ['cello', /\b(violoncell[eoi]s?|cell[oi]s?|vc|vcl|vlc)\b/],
+  [
+    'jazz_bass',
+    /\b((contrebasses?|contrabass|kontrabass|double ?bass) (jazz|pizz|pizzicato)|(jazz|pizz|pizzicato) (contrebasses?|contrabass|kontrabass|(double ?)?bass)|(acoustic|upright) bass)\b/,
+  ],
   ['contrabass', /\b(contrebasses?|contrabass(es|i|o)?|contrabbass[oi]|kontrabass|double ?bass(es)?|cb|kb)\b/],
   ['viola', /\b(violas?|altos?|viole|bratschen?|vla|vle)\b/],
   ['violin', /\b(violons?|violins?|violin[oi]|violinen?|violine|geigen?|vn|vl|vln)\b/],
