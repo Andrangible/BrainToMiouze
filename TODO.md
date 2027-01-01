@@ -144,6 +144,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Écoute
 
+- **Contrebasse jazz** (André, 1er janv. 2027) : un instrument de plus, toujours en pizzicato (son `acoustic_bass`), à choisir aussi pour une contrebasse déjà écrite.
+- **Pizz. et arco** (André, 1er janv. 2027) : des indications écrites sur la partition, qui changent le son en cours de route pour toutes les cordes (son `pizzicato_strings` ; `acoustic_bass` pour la contrebasse). À faire du modèle à l'import (skill `add-notation`) : indication au-dessus d'une attaque, valable jusqu'à la suivante dans la portée, outil de l'agent, menu, export `<words>` avec `<sound pizzicato="yes|no">`, import (aujourd'hui ignorées), écoute avec deux sons par portée.
 - Suivi visuel de la lecture (la note jouée surlignée).
 - Soufflets et ornements joués, trilles comprises.
 - Tempo réglable (♩ = 90 fixe aujourd'hui).
