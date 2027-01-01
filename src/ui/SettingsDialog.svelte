@@ -48,6 +48,8 @@
     onClearDebug?: () => Promise<void>
     /** OneDrive account signed in, if any. */
     backupAccount?: string
+    /** Name given to this device when the person gave none. */
+    guessedDeviceName?: string
     /** The sign-in to OneDrive expired: nothing is saved online until the person signs in again. */
     backupExpired?: boolean
     /** Last backup, or what went wrong, for the person. */
@@ -72,6 +74,7 @@
     onExportDebug,
     onClearDebug,
     backupAccount,
+    guessedDeviceName = '',
     backupExpired = false,
     backupState,
     onBackupSignIn,
@@ -716,6 +719,21 @@
               après chaque changement, et se rouvrent sur un autre appareil depuis « Mes partitions ».
             </p>
             {#if draft.backup?.kind === 'onedrive'}
+              <label>
+                Nom de cet appareil
+                <input
+                  type="text"
+                  value={draft.deviceName ?? ''}
+                  placeholder={guessedDeviceName}
+                  maxlength="40"
+                  oninput={(event) => (draft.deviceName = event.currentTarget.value.trim() || undefined)}
+                  data-testid="device-name"
+                />
+              </label>
+              <p class="help">
+                Écrit dans les sauvegardes, pour savoir d’où vient chaque version quand une partition a changé sur deux
+                appareils.
+              </p>
               {#if backupExpired}
                 <p class="error" role="status" data-testid="backup-expired">
                   La connexion à OneDrive a expiré{(backupAccount ?? stored.backup?.account)

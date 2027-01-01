@@ -462,6 +462,20 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 1er janv. 2027 — OneDrive : plus de faux conflits, et le choix d'une version
+
+Des copies « (conflit …) » apparaissaient encore alors qu'André n'avait changé la partition que sur un appareil.
+
+- **Cause** (`backup.devices.test.ts`, deux appareils sur un même OneDrive en mémoire) : ouvrir une partition l'enregistre, donc la sauvegarde ; le `.btm` était réécrit en ligne avec un nouveau `savedAt` et rien d'autre de changé. L'autre appareil recevait alors un 412 à son prochain changement, comparait les octets, et écrivait une copie. De plus, un `.btm` ouvert par « Ouvrir un fichier… » n'était pas rattaché à son fichier en ligne : sa première sauvegarde pouvait écraser un travail plus récent.
+- **Comparer des projets, pas des fichiers** : chaque appareil garde l'empreinte du dernier contenu commun (sans heure, appareil, version du format ni ordre des clés) et la compare à ce qu'il a et à ce qui est en ligne. Un seul côté a changé : écrit, ou chargé, sans question. Les pas d'annulation comptent par leur entrée, pas par leurs partitions : sur un projet de 79 Mo, l'empreinte passe de 1,8 à 0,6 s.
+- **Les deux côtés ont changé** : fenêtre de choix, avec pour chaque version l'appareil, l'heure, ses commandes depuis la séparation et les mesures touchées (les historiques ont un début commun ; l'instantané de la première commande propre donne la partition de départ). Celle-ci, l'autre, ou les deux ; la version non choisie devient une partition à part, sauvegardée elle aussi. Tant que le choix n'est pas fait, rien n'est écrit en ligne pour cette partition.
+- **Regard en ligne** à l'ouverture d'une partition, au démarrage, au retour de l'application au premier plan et avant chaque sauvegarde (une requête quand rien n'a changé).
+- **Trouvé en route** : deux appareils peuvent donner les mêmes numéros (`5:c2`) à deux prises différentes : le son en ligne de l'un écrasait celui de l'autre (l'heure est maintenant dans le nom), et un son pouvait se retrouver sur la mauvaise prise après un changement de version (`splitSounds`).
+
+**Copies « (conflit …) » déjà dans OneDrive.** Dans un faux conflit, la copie contient le travail le plus récent, et le fichier principal est le plus ancien : l'appareil qui a écrit la copie continue d'écrire dedans. Pour chaque partition concernée : sur l'appareil où l'on a travaillé en dernier, la partition ouverte est la bonne ; comparer avec « Mes partitions → OneDrive » (le fichier principal et la copie, en répondant « Annuler » à la question pour les ouvrir à part). Si la copie est la bonne, effacer le **fichier principal** dans OneDrive (il reste dans la corbeille) : les autres appareils prennent alors la copie d'eux-mêmes. S'il y a plusieurs copies, la plus récente d'abord.
+
+Vérifié : tests unitaires (deux appareils, changement arrivé entre la comparaison et l'écriture, hors ligne, anciens réglages) et `backup.spec.ts` avec deux navigateurs (ordinateur et Pixel 7) sur le même faux OneDrive. **Pas essayé** : le vrai compte d'André et le vrai Graph. Au premier passage après la mise à jour, une question peut encore apparaître pour une partition réécrite par l'autre appareil avant (le dernier contenu commun n'était pas gardé).
+
 ### 1er janv. 2027 — Contrebasse jazz, en pizzicato
 
 Demandé par André, qui a ajouté une piste de contrebasse : l'écoute la jouait toujours à l'archet.
@@ -768,7 +782,7 @@ Premier essai d'André avec son vrai compte : des fichiers en double, « comme s
 - **Liste incomplète** : la première erreur sur une partition arrêtait la sauvegarde de toutes les suivantes. Maintenant, seules une connexion perdue ou l'absence de réseau arrêtent tout ; une partition en erreur reste en attente, et l'erreur va dans le journal de débogage (avec l'id du projet et le code HTTP), ainsi que chaque fin de sauvegarde et chaque conflit.
 - Un projet changé pendant son propre envoi restait marqué comme sauvegardé : il reste maintenant en attente.
 
-Les copies « (conflit …) » déjà écrites sont à effacer à la main dans OneDrive (`Applications/BrainToMiouze/partitions`).
+~~Les copies « (conflit …) » déjà écrites sont à effacer à la main dans OneDrive.~~ **Corrigé le 1er janv. 2027 : ne pas les effacer sans regarder.** Dans un faux conflit, la copie contient le travail le plus récent, et le fichier principal est le plus ancien (marche à suivre dans l'entrée du 1er janv. 2027).
 
 ## Essais déjà faits par André
 

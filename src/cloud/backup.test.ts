@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ProjectBackups, type BackupSource, type BackupStatus } from './backup'
+import { type BackupConflict, ProjectBackups, projectFingerprint, type BackupSource, type BackupStatus } from './backup'
 import { CloudError, type PutOptions, type RemoteDrive, type RemoteItem } from './folder'
 
 /** An online drive in memory, with versions like OneDrive's eTags. */
@@ -59,6 +59,10 @@ class MemoryDrive implements RemoteDrive {
   async list(folder: string) {
     return [...this.files.values()].filter((file) => file.path.startsWith(`${folder}/`)).map((file) => file.item)
   }
+  async stat(itemId: string) {
+    if (this.offline) throw new CloudError('hors ligne', undefined, 'offline')
+    return this.files.get(itemId)?.item
+  }
   async read(itemId: string) {
     return this.files.get(itemId)!.data
   }
@@ -93,14 +97,18 @@ function setup() {
   const source: BackupSource = {
     project: async (id) => projects.get(id),
     sounds: async () => sounds,
+    replace: async (id, online) => {
+      projects.set(id, { title: 'Sursis', btm: new TextDecoder().decode(online) })
+      return true
+    },
   }
   const statuses: BackupStatus[] = []
-  const conflicts: string[] = []
+  const conflicts: BackupConflict[] = []
   const make = () =>
     new ProjectBackups(
       drive,
       source,
-      { onStatus: (status) => statuses.push(status), onConflict: (_, copy) => conflicts.push(copy) },
+      { onStatus: (status) => statuses.push(status), onConflict: (conflict) => conflicts.push(conflict) },
       storage,
       () => new Date('2026-12-14T10:30:00Z'),
     )
@@ -145,8 +153,8 @@ describe('ProjectBackups', () => {
     expect(drive.text('partitions/Sursis II (3f2a9c1b).btm')).toBe('btm 2')
   })
 
-  it('keeps a change made on another device: this version goes next to it, and later backups follow it', async () => {
-    const { drive, projects, make, conflicts } = setup()
+  it('asks when a change was made on another device too: nothing is written until the choice', async () => {
+    const { drive, projects, make, conflicts, statuses } = setup()
     const backups = make()
     backups.schedule(ID, 0)
     await backups.flush()
@@ -154,14 +162,111 @@ describe('ProjectBackups', () => {
     projects.set(ID, { title: 'Sursis', btm: 'btm of this device' })
     backups.schedule(ID, 0)
     await backups.flush()
-    expect(conflicts).toEqual(['Sursis (3f2a9c1b) (conflit 2026-12-14 10h30).btm'])
+    expect(conflicts).toHaveLength(1)
+    expect(new TextDecoder().decode(conflicts[0].online)).toBe('btm of the Surface')
+    expect(statuses.at(-1)).toEqual({ phase: 'conflict', titles: ['Sursis'] })
     expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('btm of the Surface')
-    expect(drive.text('partitions/Sursis (3f2a9c1b) (conflit 2026-12-14 10h30).btm')).toBe('btm of this device')
-    projects.set(ID, { title: 'Sursis', btm: 'btm 3' })
+    expect(backups.pending).toEqual([ID])
+
+    // This device's version is chosen: written over the one the person saw.
+    expect(backups.isWaiting(conflicts[0])).toBe(true)
+    backups.adopt(ID, conflicts[0].item, conflicts[0].online)
+    expect(backups.isWaiting(conflicts[0])).toBe(false)
+    await backups.flush()
+    expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('btm of this device')
+    expect(backups.pending).toEqual([])
+    expect(conflicts).toHaveLength(1)
+    expect(drive.paths()).toEqual(['partitions/Sursis (3f2a9c1b).btm', 'partitions/Sursis (3f2a9c1b).musicxml'])
+  })
+
+  it('asks again when the other device changed the file after the choice', async () => {
+    const { drive, projects, make, conflicts } = setup()
+    const backups = make()
     backups.schedule(ID, 0)
     await backups.flush()
-    expect(drive.text('partitions/Sursis (3f2a9c1b) (conflit 2026-12-14 10h30).btm')).toBe('btm 3')
+    drive.touch('partitions/Sursis (3f2a9c1b).btm', 'Surface 1')
+    projects.set(ID, { title: 'Sursis', btm: 'here' })
+    backups.schedule(ID, 0)
+    await backups.flush()
+    drive.touch('partitions/Sursis (3f2a9c1b).btm', 'Surface 2')
+    backups.adopt(ID, conflicts[0].item, conflicts[0].online)
+    await backups.flush()
+    expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('Surface 2')
+    expect(new TextDecoder().decode(conflicts[1].online)).toBe('Surface 2')
+  })
+
+  it('never writes over a change that arrives between the comparison and the write', async () => {
+    const { drive, projects, make, conflicts } = setup()
+    const backups = make()
+    backups.schedule(ID, 0)
+    await backups.flush()
+    projects.set(ID, { title: 'Sursis', btm: 'here' })
+    const put = drive.put.bind(drive)
+    drive.put = async (...args) => {
+      drive.put = put
+      drive.touch('partitions/Sursis (3f2a9c1b).btm', 'Surface')
+      return put(...args)
+    }
+    backups.schedule(ID, 0)
+    await backups.flush()
+    expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('Surface')
     expect(conflicts).toHaveLength(1)
+  })
+
+  it('a check loads a newer version, writes nothing, and says nothing when offline', async () => {
+    const { drive, projects, make, conflicts, statuses } = setup()
+    const backups = make()
+    backups.check(ID) // Not backed up yet: nothing to compare.
+    await backups.settled()
+    expect(drive.paths()).toEqual([])
+    backups.schedule(ID, 0)
+    await backups.flush()
+    const told = statuses.length
+    drive.touch('partitions/Sursis (3f2a9c1b).btm', 'Surface')
+    const { version } = drive.files.get('i1')!.item
+    backups.check(ID)
+    await backups.settled()
+    expect(projects.get(ID)?.btm).toBe('Surface')
+    expect(drive.files.get('i1')!.item.version).toBe(version)
+    drive.offline = true
+    backups.check(ID)
+    await backups.settled()
+    expect(conflicts).toEqual([])
+    expect(statuses).toHaveLength(told)
+  })
+
+  it('follows a file backed up before the project fingerprint was kept', async () => {
+    const { drive, storage, projects, make, conflicts } = setup()
+    const first = make()
+    first.schedule(ID, 0)
+    await first.flush()
+    const store = JSON.parse(storage.getItem('btm.backup')!)
+    delete store.projects[ID].btm.content
+    storage.setItem('btm.backup', JSON.stringify(store))
+    projects.set(ID, { title: 'Sursis', btm: 'btm 2' })
+    const backups = make()
+    backups.schedule(ID, 0)
+    await backups.flush()
+    expect(conflicts).toEqual([])
+    expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('btm 2')
+  })
+
+  it('takes the copy left by an old conflict when the main file was deleted', async () => {
+    const { drive, projects, make, conflicts } = setup()
+    const backups = make()
+    backups.schedule(ID, 0)
+    await backups.flush()
+    const copy = 'partitions/Sursis (3f2a9c1b) (conflit 2026-12-14 10h30).btm'
+    await drive.put(copy, new TextEncoder().encode('newer work'))
+    drive.files.delete('i1')
+    backups.check(ID)
+    await backups.settled()
+    expect(projects.get(ID)?.btm).toBe('newer work')
+    projects.set(ID, { title: 'Sursis', btm: 'newer still' })
+    backups.schedule(ID, 0)
+    await backups.flush()
+    expect(drive.text(copy)).toBe('newer still')
+    expect(conflicts).toEqual([])
   })
 
   it('keeps waiting projects across reloads, and backs them up once back online', async () => {
@@ -241,5 +346,20 @@ describe('ProjectBackups', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(drive.text('partitions/Sursis (3f2a9c1b).btm')).toBe('btm 2')
     expect(backups.pending).toEqual([])
+  })
+})
+
+describe('projectFingerprint', () => {
+  const of = (value: unknown) => projectFingerprint(new TextEncoder().encode(JSON.stringify(value)))
+  it('ignores the time, the device, the format version and the order of the keys; nothing else', () => {
+    const file = { version: 7, savedAt: 'a', session: { score: { title: 'x', list: [1, 2] }, entries: [] } }
+    const same = {
+      session: { entries: [], score: { list: [1, 2], title: 'x' } },
+      savedAt: 'b',
+      device: 'c',
+      version: 8,
+    }
+    expect(of(same)).toBe(of(file))
+    expect(of({ ...file, session: { ...file.session, score: { title: 'x', list: [2, 1] } } })).not.toBe(of(file))
   })
 })

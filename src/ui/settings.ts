@@ -25,6 +25,8 @@ export interface StoredSettings {
   debug?: DebugSettings
   /** Backups of the projects online; absent: none. */
   backup?: BackupSettings
+  /** Name of this device in its backups; absent: guessed from the browser (`guessDeviceName`). */
+  deviceName?: string
 }
 
 /** Where the projects are backed up; `account` is the name of the account signed in last. */

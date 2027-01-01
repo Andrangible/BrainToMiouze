@@ -180,6 +180,15 @@ export class OneDriveFolder implements RemoteDrive {
     return items
   }
 
+  async stat(itemId: string): Promise<RemoteItem | undefined> {
+    try {
+      return toItem(await this.json<DriveItem>(`/me/drive/items/${itemId}`))
+    } catch (error) {
+      if (error instanceof CloudError && error.reason === 'missing') return undefined
+      throw error
+    }
+  }
+
   async read(itemId: string): Promise<Uint8Array> {
     // The download address is pre-authorized, on another host: fetched without the token.
     const item = await this.json<DriveItem>(`/me/drive/items/${itemId}`)

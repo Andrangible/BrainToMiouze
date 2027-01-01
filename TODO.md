@@ -9,6 +9,8 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 ## À essayer (André)
 
 - **Contrebasse jazz** (1er janv. 2027) : « passe la contrebasse en contrebasse jazz » sur la piste déjà écrite, puis Écouter (avec le réseau la première fois). Le son pincé convient-il, assez fort à côté du piano ? Et dans MuseScore, l'export est-il joué en pizzicato ?
+- **Une partition sur deux appareils** (1er janv. 2027) : mettre à jour l'application sur la Surface et sur le téléphone d'abord, et donner un nom à chacun (⚙ → Sauvegarde en ligne → « Nom de cet appareil »). Puis : ouvrir la même partition sur les deux, la changer sur l'un, revenir à l'autre : la version récente se charge-t-elle seule, en combien de temps ? La changer sur les deux (un des deux hors ligne) : la fenêtre de choix est-elle claire ? Vérifier que plus aucune copie « (conflit …) » n'apparaît.
+- **Copies « (conflit …) » déjà dans OneDrive** : ne pas les effacer sans regarder, elles contiennent souvent le travail le plus récent (marche à suivre : journal, 1er janv. 2027).
 - **Duolets et coût** (23 déc.) : la première transcription est bonne (envoi de 01 h 45). Reste à voir si, à « améliore la quantization… », Haiku dit que rien n'a changé et demande les mesures à corriger. Le coût sous chaque commande est-il assez visible, trop ?
 
 - **Correction jouée** (après la séance « Test O & F » du 18 déc.) : transcrire une prise, puis jouer quelques notes déjà transcrites et dire « les notes que je viens de jouer doivent être dans la même voix » (ou « au début de la pièce, les motifs suivants… » puis jouer) : l'agent doit les retrouver dans la partition et les changer de voix avec `set_voice`, sans réécrire le début. Dire aussi « transcris ce que j'ai enregistré » après ⏺ : la prise faite doit être prise, sans nouvel enregistrement.
@@ -165,7 +167,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 ## Fichiers et projets
 
 - Autres fournisseurs de sauvegarde, pour partager l'application : Google Drive (`drive.file` ou `appDataFolder`), Dropbox (dossier d'application), WebDAV (Nextcloud) ; GitHub aussi (historique des versions). Chacun = une classe `RemoteDrive` et un choix dans « Sauvegarder sur ».
-- Sauvegardes : si la reconnexion quotidienne gêne (jeton de 24 h, fenêtre cachée de MSAL bloquée par COEP), essayer de ne pas isoler la page quand Whisper en renfort est éteint, ou la connexion par redirection silencieuse (`prompt: none`) au démarrage ; effacer en ligne un projet effacé du navigateur (avec confirmation) ; rapatrier les sons des prises d'un projet rouvert depuis OneDrive. L'envoi à l'analyse pourrait aussi aller dans un dossier OneDrive pour qui n'a pas GitHub.
+- Sauvegardes : si la reconnexion quotidienne gêne (jeton de 24 h, fenêtre cachée de MSAL bloquée par COEP), essayer de ne pas isoler la page quand Whisper en renfort est éteint, ou la connexion par redirection silencieuse (`prompt: none`) au démarrage ; effacer en ligne un projet effacé du navigateur (avec confirmation) ; rapatrier les sons des prises d'un projet rouvert depuis OneDrive ; fusionner deux versions quand elles touchent des mesures différentes, au lieu de choisir. L'envoi à l'analyse pourrait aussi aller dans un dossier OneDrive pour qui n'a pas GitHub.
 - Ouvrir un fichier depuis le système sur ordinateur (`file_handlers` du manifeste).
 - Import d'un MIDI comme partition entière (aujourd'hui des captures à placer), MEI, ABC.
 - Mes partitions : ne charger que le résumé des projets (la liste charge aujourd'hui les instantanés).

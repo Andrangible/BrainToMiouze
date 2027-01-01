@@ -127,6 +127,15 @@ describe('OneDriveFolder', () => {
     expect(await empty.list('partitions')).toEqual([])
   })
 
+  it('tells the version of a file, and that it is gone', async () => {
+    const graph = fakeGraph((call) =>
+      call.url.endsWith('/items/x') ? { status: 200, body: { ...item('a.btm'), cTag: '"c1"' } } : { status: 404 },
+    )
+    const drive = new OneDriveFolder(tokens, graph.fetchImpl)
+    expect(await drive.stat('x')).toMatchObject({ name: 'a.btm', version: '"c1"' })
+    expect(await drive.stat('gone')).toBeUndefined()
+  })
+
   it('downloads by the pre-authorized address, without the token', async () => {
     const graph = fakeGraph((call) =>
       call.url.endsWith('/items/x')

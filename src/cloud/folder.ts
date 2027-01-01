@@ -58,6 +58,8 @@ export interface RemoteDrive extends RemoteFolder {
   put(path: string, data: Uint8Array, options?: PutOptions): Promise<RemoteItem>
   /** The files of a folder; empty if it does not exist yet. */
   list(folder: string): Promise<RemoteItem[]>
+  /** The file as it is now, to tell whether it changed; undefined when it is gone. */
+  stat(itemId: string): Promise<RemoteItem | undefined>
   read(itemId: string): Promise<Uint8Array>
   rename(itemId: string, name: string): Promise<RemoteItem>
 }

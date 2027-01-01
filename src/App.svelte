@@ -24,7 +24,7 @@
   import { buildTestScore } from './engine/fixtures/testScore'
   import type { CaptureData, Score } from './engine/model/types'
   import { measureEvents } from './engine/voices'
-  import { fileBaseName, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
+  import { fileBaseName, parseProject, PROJECT_EXTENSION, PROJECT_MIME, serializeProject } from './project/format'
   import { browserParseXml, importScoreFile } from './project/import'
   import { openFile } from './project/open'
   import { openedForSharedFile, takeSharedFile } from './project/shared'
@@ -61,6 +61,7 @@
     saveProject,
     saveSound,
     setCurrentProjectId,
+    splitSounds,
   } from './storage/db'
   import { saveFile } from './ui/files'
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
@@ -71,7 +72,9 @@
   import { type ManualAction, previewChords, runManualCommand, selectionDurationInfo } from './session/manual'
   import type { ChordAction } from './session/chords'
   import { previousCommands, suggestedCommands } from './session/suggest'
+  import { differingMeasures, keptAside, sharedTakes, versionChanges } from './session/versions'
   import CommandBar from './ui/CommandBar.svelte'
+  import ConflictDialog, { type ConflictChoice, type ConflictView } from './ui/ConflictDialog.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
   import type { PendingCommand, RecordingView } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
@@ -97,7 +100,8 @@
   import { whisperBoost, type BoostTranscriber } from './speech/boost'
   import type { WhisperState } from './ui/settings'
   import { clearDebugData, listDictations, listEvents, logEvent } from './debug/store'
-  import { ProjectBackups, type BackupStatus } from './cloud/backup'
+  import { type BackupConflict, ProjectBackups, type BackupStatus } from './cloud/backup'
+  import { guessDeviceName } from './cloud/device'
   import { OneDriveFolder } from './cloud/onedrive'
   import { fakeAuth, msalAuth, returnsFromSignIn, type OneDriveAuth } from './cloud/onedriveAuth'
   import { CloudError, type RemoteItem } from './cloud/folder'
@@ -108,6 +112,8 @@
   let session = $state.raw<SessionState>(newSession())
   /** The project in the browser's list that this session is saved to. */
   let projectId = $state(newProjectId())
+  /** When this session last changed (ms): opening it does not count. */
+  let changedAt = Date.now()
   let projects = $state<ProjectSummary[]>([])
   let projectsOpen = $state(false)
   let notice = $state<{ text: string; error: boolean } | undefined>()
@@ -349,19 +355,22 @@
       new OneDriveFolder(oneDrive),
       {
         project: async (id) => {
-          const stored = await loadProject(id)
-          if (!stored) return undefined
-          const { score } = stored.session
+          const version = await localVersion(id)
+          if (!version) return undefined
+          const { score } = version.session
           return {
             title: score.title,
-            btm: serializeProject(stored.session, id),
+            btm: serializeProject(version.session, id, new Date(version.changedAt), deviceName),
             musicXml: score.staves.length > 0 ? toMusicXml(score) : undefined,
+            revision: version.revision,
           }
         },
+        replace: loadNewerVersion,
         sounds: async (id) =>
           (await loadSounds(id)).map((sound) => ({
             key: sound.key,
-            name: `commande-${String(sound.entryId).padStart(3, '0')}-${sound.captureId}.wav`,
+            // With the time: another device's take can have the same numbers.
+            name: `commande-${String(sound.entryId).padStart(3, '0')}-${sound.captureId}-${new Date(sound.savedAt).toISOString().slice(0, 19).replace(/[-:]/g, '')}.wav`,
             wav: sound.wav,
           })),
       },
@@ -369,7 +378,7 @@
         onStatus: (status) => {
           backupStatus = status
           if (status.phase === 'error' && status.reason === 'signin') backupExpired = true
-          if (status.phase === 'idle') backupExpired = false
+          if (status.phase === 'idle' || status.phase === 'conflict') backupExpired = false
           if (status.phase !== 'saving') void logEvent('app', { backup: status })
           if (status.phase === 'error' && !backupWarned) {
             backupWarned = true
@@ -378,14 +387,12 @@
               status.reason !== 'offline',
             )
           }
-          if (status.phase === 'idle') backupWarned = false
+          if (status.phase === 'idle' || status.phase === 'conflict') backupWarned = false
         },
-        onConflict: (title, copy) => {
-          void logEvent('app', { backupConflict: { title, copy } })
-          showNotice(
-            `« ${title} » a changé sur OneDrive depuis un autre appareil : la version de cet appareil est sauvegardée à côté (${copy}).`,
-            true,
-          )
+        onConflict: (conflict) => {
+          if (postponed.has(conflictKey(conflict))) return
+          void logEvent('app', { backupConflict: { title: conflict.title, file: conflict.item.name } })
+          conflicts = [...conflicts.filter((other) => other.projectId !== conflict.projectId), conflict]
         },
         onError: (id, error) =>
           void logEvent('error', {
@@ -440,12 +447,158 @@
       showNotice(`Connecté à OneDrive (${account}) : sauvegarde de vos partitions.`)
     }
     void backups.flush()
+    backups.check(projectId)
+  }
+
+  /** A project as this device has it: the open one from the page, the others from the browser. */
+  async function localVersion(id: string) {
+    if (id === projectId) return { session, changedAt, revision: session as unknown }
+    const stored = await loadProject(id)
+    if (!stored) return undefined
+    const { updatedAt } = stored
+    return { session: stored.session, changedAt: stored.changedAt ?? updatedAt, revision: updatedAt as unknown }
+  }
+
+  const timeOf = (iso: string) => {
+    const date = new Date(iso)
+    return Number.isNaN(date.getTime())
+      ? ''
+      : date.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  }
+  const working = () => !!pending || !!recording || !!recorder || !!anticipated
+
+  /** Another version of a project takes its place here: on the screen if it is open, and in the browser. */
+  async function showVersion(id: string, next: SessionState, at: number, shared: string[], keepIn?: string) {
+    // On the screen at once: nothing can change the version replaced in the meantime.
+    const open = id === projectId
+    if (open) openProject(id, next, at)
+    else await saveProject(id, next, undefined, at)
+    await splitSounds(id, shared, keepIn)
+    if (!open || id !== projectId) return
+    forgetSounds()
+    await loadProjectSounds(id)
+  }
+
+  /** A project changed on another device and not here: its version online is taken, without a question. */
+  async function loadNewerVersion(id: string, online: Uint8Array, revision: unknown): Promise<boolean> {
+    const newer = parseProject(new TextDecoder().decode(online))
+    const local = await localVersion(id)
+    const open = id === projectId
+    if (!local || local.revision !== revision || (open && working())) return false
+    const at = Date.parse(newer.savedAt) || Date.now()
+    await showVersion(id, newer.session, at, sharedTakes(local.session, newer.session))
+    void logEvent('app', { newerVersion: { device: newer.device, savedAt: newer.savedAt } }, id)
+    if (open) {
+      const from = [newer.device, timeOf(newer.savedAt)].filter(Boolean).join(', ')
+      showNotice(`Version plus récente chargée depuis OneDrive${from ? ` (${from})` : ''}.`)
+    }
+    return true
+  }
+
+  /** Projects changed on two devices, waiting for the person's choice, one window at a time. */
+  let conflicts = $state.raw<BackupConflict[]>([])
+  let conflictView = $state.raw<{ conflict: BackupConflict; view: ConflictView } | undefined>()
+  /** « Plus tard »: not asked again for that version before the score is opened or the app comes back. */
+  const postponed = new Set<string>()
+  const conflictKey = (conflict: BackupConflict) => `${conflict.projectId} ${conflict.item.version}`
+
+  // Asked between two things, never over a command, a recording or another window.
+  $effect(() => {
+    const next = conflicts[0]
+    const busy = !!pending || !!recording || settingsOpen || projectsOpen || debugSendOpen
+    if (!next || busy) conflictView = undefined
+    else if (untrack(() => conflictView?.conflict) !== next) void askVersion(next)
+  })
+
+  async function askVersion(conflict: BackupConflict): Promise<void> {
+    try {
+      const local = await localVersion(conflict.projectId)
+      const online = parseProject(new TextDecoder().decode(conflict.online))
+      if (conflicts[0] !== conflict || working() || settingsOpen || projectsOpen || debugSendOpen) return
+      if (!local || !backups?.isWaiting(conflict)) return dropConflict(conflict)
+      radial = undefined
+      conflictView = {
+        conflict,
+        view: {
+          title: local.session.score.title,
+          here: {
+            ...versionChanges(local.session, online.session),
+            device: deviceName,
+            at: new Date(local.changedAt).toISOString(),
+          },
+          online: {
+            ...versionChanges(online.session, local.session),
+            device: online.device ?? 'Un autre appareil',
+            at: online.savedAt,
+          },
+          differing: differingMeasures(local.session, online.session),
+        },
+      }
+    } catch (error) {
+      // Damaged, or written by a newer app: nothing to choose from, both versions stay where they are.
+      postponeConflict(conflict)
+      showNotice(
+        `« ${conflict.title} » a changé aussi sur OneDrive, mais sa version en ligne ne s’ouvre pas. ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      )
+    }
+  }
+
+  function dropConflict(conflict: BackupConflict): void {
+    conflicts = conflicts.filter((other) => other.projectId !== conflict.projectId)
+    conflictView = undefined
+  }
+
+  function postponeConflict(conflict: BackupConflict): void {
+    postponed.add(conflictKey(conflict))
+    dropConflict(conflict)
+  }
+
+  async function chooseVersion(choice: ConflictChoice): Promise<void> {
+    const conflict = conflictView?.conflict
+    if (!conflict || !backups) return
+    const id = conflict.projectId
+    const online = parseProject(new TextDecoder().decode(conflict.online))
+    const local = await localVersion(id)
+    if (!local) return dropConflict(conflict)
+    const onlineAt = Date.parse(online.savedAt) || Date.now()
+    // First, the version that does not stay under this name is saved as a score of its own.
+    const aside = newProjectId()
+    const [kept, device, at] =
+      choice === 'here'
+        ? ([online.session, online.device ?? 'autre appareil', onlineAt] as const)
+        : ([local.session, deviceName, local.changedAt] as const)
+    const asideSession = keptAside(kept, device, timeOf(new Date(at).toISOString()))
+    if (!(await saveProject(aside, asideSession, undefined, at)))
+      throw new Error('L’autre version n’a pas pu être gardée dans le navigateur (espace plein ?) : rien n’a changé.')
+    const open = id === projectId
+    if (choice !== 'here') {
+      const shared = sharedTakes(local.session, online.session)
+      await backups.settled()
+      backups.adopt(id, conflict.item, conflict.online)
+      await showVersion(id, online.session, onlineAt, shared, aside)
+      if (choice === 'both' && open) openProject(aside, asideSession, at)
+    } else {
+      await backups.settled()
+      backups.adopt(id, conflict.item, conflict.online)
+      backups.schedule(id, 0)
+    }
+    backups.schedule(aside, 0)
+    void logEvent('app', { backupChoice: { choice, aside } }, id)
+    dropConflict(conflict)
+    showNotice(
+      choice === 'both'
+        ? `Deux partitions : « ${online.session.score.title} » et « ${asideSession.score.title} »${open ? ', ouverte ici' : ''}.`
+        : `Version gardée. L’autre est dans « Mes partitions » : « ${asideSession.score.title} ».`,
+    )
   }
 
   const backupState = $derived.by(() => {
     const status = backupStatus
     if (!status) return undefined
     if (status.phase === 'saving') return 'Sauvegarde en cours…'
+    if (status.phase === 'conflict')
+      return `En attente de votre choix entre deux versions : ${status.titles.map((title) => `« ${title} »`).join(', ')}.`
     if (status.phase === 'error')
       return status.reason === 'offline'
         ? 'Hors ligne : la sauvegarde reprendra au retour du réseau.'
@@ -466,6 +619,7 @@
     backupExpired = false
     backupWarned = false
     driveItems = undefined
+    conflicts = []
   }
 
   /** Settings → Sauvegarde en ligne → « Se connecter »: the settings are kept, then Microsoft's page. */
@@ -514,8 +668,11 @@
     try {
       const bytes = await new OneDriveFolder(oneDrive).read(item.id)
       projectsOpen = false
-      const opened = await openChosenFile(new File([bytes as BlobPart], item.name))
-      if (opened && item.name.includes(`(${opened.slice(0, 8)})`)) backups.adopt(opened, item, bytes)
+      await backups.settled()
+      // Before it opens, which compares it with the file this device followed until now.
+      await openChosenFile(new File([bytes as BlobPart], item.name), (opened) => {
+        if (item.name.includes(`(${opened.slice(0, 8)})`)) backups?.adopt(opened, item, bytes)
+      })
     } catch (error) {
       driveError = driveProblem(error)
     }
@@ -524,9 +681,28 @@
   onMount(() => {
     if (stored.backup?.kind === 'onedrive' || returnsFromSignIn(location.href)) void startBackups()
     const flushBackups = () => void backups?.flush()
+    // Back to the front (another tab or window, a phone taken again): changed elsewhere meanwhile?
+    let lastCheck = 0
+    const checkOpen = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 2000) return
+      lastCheck = Date.now()
+      postponed.clear()
+      backups?.check(projectId)
+    }
     addEventListener('online', flushBackups)
-    return () => removeEventListener('online', flushBackups)
+    addEventListener('focus', checkOpen)
+    document.addEventListener('visibilitychange', checkOpen)
+    return () => {
+      removeEventListener('online', flushBackups)
+      removeEventListener('focus', checkOpen)
+      document.removeEventListener('visibilitychange', checkOpen)
+    }
   })
+
+  /** Name of this device in its backups: the person's (settings), or a guess from the browser. */
+  let guessedDeviceName = $state('')
+  const deviceName = $derived(stored.deviceName || guessedDeviceName || 'Appareil sans nom')
+  void guessDeviceName().then((name) => (guessedDeviceName = name))
 
   onMount(() => {
     // Reopen the project that was open last time in this browser, then a file shared to the app
@@ -535,7 +711,9 @@
       if (saved && session.entries.length === 0 && session.score.staves.length === 0) {
         session = saved.session
         projectId = saved.id
+        changedAt = saved.changedAt ?? saved.updatedAt
         void loadProjectSounds(saved.id)
+        backups?.check(saved.id)
       }
       if (!openedForSharedFile(location.href)) return
       const url = new URL(location.href)
@@ -553,8 +731,8 @@
     noticeTimer = setTimeout(() => (notice = undefined), error ? 12000 : 8000)
   }
 
-  async function persist(id: string, next: SessionState): Promise<void> {
-    const saved = await saveProject(id, next)
+  async function persist(id: string, next: SessionState, at = Date.now()): Promise<void> {
+    const saved = await saveProject(id, next, undefined, at)
     if (saved) backups?.schedule(id)
     if (!saved && storageAvailable) {
       showNotice('Sauvegarde dans le navigateur impossible (espace plein ?) : enregistrez le projet en fichier.', true)
@@ -594,7 +772,8 @@
       }
     }
     session = next
-    void persist(projectId, next)
+    changedAt = Date.now()
+    void persist(projectId, next, changedAt)
     if (!selectionLabel) selection = undefined
   }
 
@@ -619,8 +798,8 @@
     )
   }
 
-  /** Shows another session; the previous project stays in « Mes partitions ». */
-  function openProject(id: string, next: SessionState): void {
+  /** Shows another session, last changed at `at`; the previous project stays in « Mes partitions ». */
+  function openProject(id: string, next: SessionState, at = Date.now()): void {
     selection = undefined
     usedSelections.clear()
     stopPlay()
@@ -630,9 +809,12 @@
     forgetSounds()
     session = next
     projectId = id
+    changedAt = at
     void loadProjectSounds(id)
-    void persist(id, next)
+    void persist(id, next, at)
     void setCurrentProjectId(id)
+    postponed.clear()
+    backups?.check(id)
   }
 
   /** A new project; an untouched empty project is reused instead of piling up in the list. */
@@ -653,7 +835,7 @@
       return
     }
     projectsOpen = false
-    openProject(project.id, project.session)
+    openProject(project.id, project.session, project.changedAt ?? project.updatedAt)
   }
 
   async function duplicateStoredProject(id: string): Promise<void> {
@@ -667,7 +849,7 @@
     if (id !== projectId) return
     // The open project was deleted: show the most recent other one, or an empty score.
     const next = projects[0] ? await loadProject(projects[0].id) : undefined
-    if (next) openProject(next.id, next.session)
+    if (next) openProject(next.id, next.session, next.changedAt ?? next.updatedAt)
     else openProject(newProjectId(), newSession())
     projects = await listProjects()
   }
@@ -726,8 +908,8 @@
     if (hint) showNotice(hint)
   }
 
-  /** Opens a file; resolves with the id of the project it opened, if it opened one. */
-  async function openChosenFile(file: File): Promise<string | undefined> {
+  /** Opens a file; `beforeOpening` gets the id of a .btm's project just before it shows. */
+  async function openChosenFile(file: File, beforeOpening?: (id: string) => void): Promise<void> {
     try {
       const opened = await openFile(file, (bytes, name) => importScoreFile(bytes, name, browserParseXml))
       // A MIDI file: its tracks become captures of the score already open, to place with a command.
@@ -746,7 +928,7 @@
       }
       if (opened.kind === 'import') {
         openNewProject(opened.session)
-        return projectId
+        return
       }
       const existing = await loadProject(opened.id)
       const replace =
@@ -755,8 +937,8 @@
           `« ${existing.title} » est déjà dans Mes partitions. OK : remplacer la version du navigateur par celle du fichier. Annuler : ouvrir le fichier comme une copie.`,
         )
       const id = replace ? opened.id : newProjectId()
-      openProject(id, opened.session)
-      return id
+      beforeOpening?.(id)
+      openProject(id, opened.session, Date.parse(opened.savedAt) || undefined)
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error), true)
     }
@@ -1435,7 +1617,7 @@
       event.target instanceof HTMLInputElement ||
       event.target instanceof HTMLTextAreaElement ||
       (event.target instanceof HTMLElement && event.target.isContentEditable)
-    if (pending || settingsOpen || projectsOpen || debugSendOpen) return
+    if (pending || settingsOpen || projectsOpen || debugSendOpen || conflictView) return
     // Alt+M, in the command field too: the next model (« µ » is what Alt+M types on a Mac).
     if (event.altKey && !event.ctrlKey && !event.metaKey && /^[mµ]$/i.test(event.key)) {
       event.preventDefault()
@@ -1650,6 +1832,12 @@
   }}
 />
 
+<ConflictDialog
+  view={conflictView?.view}
+  onChoose={chooseVersion}
+  onLater={() => conflictView && postponeConflict(conflictView.conflict)}
+/>
+
 <SettingsDialog
   open={settingsOpen}
   {stored}
@@ -1665,6 +1853,7 @@
   onExportDebug={exportDebug}
   onClearDebug={clearDebugData}
   {backupAccount}
+  {guessedDeviceName}
   {backupExpired}
   {backupState}
   onBackupSignIn={(next) => void signInOneDrive(next)}

@@ -25,6 +25,8 @@ export interface StoredProject {
   title: string
   /** Milliseconds since 1970. */
   updatedAt: number
+  /** When its content last changed: opening a project saves it too. Absent before 1 Jan. 2027. */
+  changedAt?: number
   session: SessionState
 }
 
@@ -147,10 +149,21 @@ export async function loadProject(id: string, factory = defaultFactory()): Promi
 }
 
 /** Saves the session as the project `id` (created if needed). False when it could not be stored (quota…). */
-export async function saveProject(id: string, session: SessionState, factory = defaultFactory()): Promise<boolean> {
+export async function saveProject(
+  id: string,
+  session: SessionState,
+  factory = defaultFactory(),
+  changedAt = Date.now(),
+): Promise<boolean> {
   if (!factory) return false
   try {
-    const project: StoredProject = { id, title: session.score.title, updatedAt: Date.now(), session: plain(session) }
+    const project: StoredProject = {
+      id,
+      title: session.score.title,
+      updatedAt: Date.now(),
+      changedAt,
+      session: plain(session),
+    }
     await run(factory, [PROJECTS], 'readwrite', (t) => t.objectStore(PROJECTS).put(project))
     return true
   } catch {
@@ -287,5 +300,33 @@ export async function loadSounds(projectId: string, factory = defaultFactory()):
       }))
   } catch {
     return []
+  }
+}
+
+/**
+ * A project takes another version of itself (changed on another device): the sounds of the takes the new
+ * version does not have (`shared`, their keys) leave it, since its own takes may have the same numbers.
+ * With `to`, every sound is first copied to that project, which keeps the version replaced.
+ */
+export async function splitSounds(
+  from: string,
+  shared: string[],
+  to?: string,
+  factory = defaultFactory(),
+): Promise<void> {
+  if (!factory) return
+  const sounds = await loadSounds(from, factory)
+  if (sounds.length === 0) return
+  try {
+    await run(factory, [SOUNDS], 'readwrite', (t) => {
+      const store = t.objectStore(SOUNDS)
+      for (const { key, entryId, captureId, savedAt, wav } of sounds) {
+        if (to) store.put({ key: soundKey(to, entryId, captureId), projectId: to, entryId, captureId, savedAt, wav })
+        if (!shared.includes(key)) store.delete(soundKey(from, entryId, captureId))
+      }
+      return undefined
+    })
+  } catch {
+    // The sounds stay where they were.
   }
 }

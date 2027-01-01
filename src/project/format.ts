@@ -29,6 +29,8 @@ export interface ProjectFile {
   /** Id of the project in the browser's list, so that opening the file again can find it. */
   id: string
   savedAt: string
+  /** The device that wrote the file, in online backups only (a file given to someone does not say it). */
+  device?: string
   session: SessionState
 }
 
@@ -228,18 +230,20 @@ const projectSchema = z.looseObject({
   version: z.literal(PROJECT_VERSION),
   id,
   savedAt: z.string(),
+  device: z.string().optional(),
   session: sessionSchema,
 })
 
 /** A project file that cannot be opened; the message is meant for the user (French). */
 export class ProjectError extends Error {}
 
-export function serializeProject(session: SessionState, projectId: string, now = new Date()): string {
+export function serializeProject(session: SessionState, projectId: string, now = new Date(), device?: string): string {
   const file: ProjectFile = {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
     id: projectId,
     savedAt: now.toISOString(),
+    ...(device ? { device } : {}),
     session,
   }
   return JSON.stringify(file, null, 1)
@@ -267,7 +271,7 @@ function scoreProblems(score: Score): string[] {
 }
 
 /** Reads a project file and checks every score it holds. Throws ProjectError with a French message. */
-export function parseProject(text: string): { id: string; savedAt: string; session: SessionState } {
+export function parseProject(text: string): { id: string; savedAt: string; device?: string; session: SessionState } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -299,7 +303,8 @@ export function parseProject(text: string): { id: string; savedAt: string; sessi
       throw new ProjectError(`Projet BrainToMiouze abîmé (${label}) : ${problems.slice(0, 3).join(' ; ')}.`)
     }
   }
-  return { id: parsed.data.id, savedAt: parsed.data.savedAt, session }
+  const { id, savedAt, device } = parsed.data
+  return { id, savedAt, ...(device ? { device } : {}), session }
 }
 
 /** File name for a project: the score title, made safe for file systems. */

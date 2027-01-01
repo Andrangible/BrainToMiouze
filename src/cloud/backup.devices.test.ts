@@ -1,15 +1,15 @@
 /**
  * Two devices signed in to the same OneDrive, each with its own browser storage: what one sees after
  * the other opened or changed the same score. `Device` follows the app (App.svelte): `openProject`
- * saves the project, and every save schedules a backup; `openFromDrive` then adopts the file.
+ * saves the project, and every save schedules a backup; `openFromDrive` first adopts the file.
  *
- * `it.fails`: what should happen and does not yet (1 Jan. 2027). Such a test turns red once the
- * behaviour is fixed: make it a plain `it` then.
+ * Until 1 Jan. 2027, opening a score was enough to rewrite its file, and the next device to change it
+ * wrote a « (conflit …) » copy.
  */
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from '../project/format'
 import { newSession, renameSession, type SessionEntry, type SessionState } from '../session/session'
-import { ProjectBackups } from './backup'
+import { type BackupConflict, ProjectBackups } from './backup'
 import { CloudError, type PutOptions, type RemoteDrive, type RemoteItem } from './folder'
 
 const ID = '3f2a9c1b-0000-4000-8000-000000000000'
@@ -52,6 +52,9 @@ class SharedDrive implements RemoteDrive {
   async list(folder: string) {
     return [...this.files.values()].filter((file) => file.path.startsWith(`${folder}/`)).map((file) => file.item)
   }
+  async stat(itemId: string) {
+    return this.files.get(itemId)?.item
+  }
   async read(itemId: string) {
     return this.files.get(itemId)!.data
   }
@@ -70,7 +73,7 @@ const clock = () => new Date(Date.UTC(2027, 0, 1, 10, ++minutes))
 /** A browser with its own projects and its own record of what it backed up. */
 class Device {
   readonly projects = new Map<string, SessionState>()
-  readonly conflicts: string[] = []
+  readonly conflicts: BackupConflict[] = []
   private readonly storage = new Map<string, string>()
   private readonly backups: ProjectBackups
 
@@ -80,11 +83,17 @@ class Device {
       {
         project: async (id) => {
           const session = this.projects.get(id)
-          return session && { title: session.score.title, btm: serializeProject(session, id, clock()) }
+          if (!session) return undefined
+          return { title: session.score.title, btm: serializeProject(session, id, clock()), revision: session }
+        },
+        replace: async (id, online, revision) => {
+          if (this.projects.get(id) !== revision) return false
+          this.save(parseProject(new TextDecoder().decode(online)).session)
+          return true
         },
         sounds: async () => [],
       },
-      { onConflict: (_, copy) => this.conflicts.push(copy) },
+      { onConflict: (conflict) => this.conflicts.push(conflict) },
       { getItem: (key) => this.storage.get(key) ?? null, setItem: (key, value) => void this.storage.set(key, value) },
       clock,
     )
@@ -95,12 +104,12 @@ class Device {
     this.projects.set(ID, session)
     this.backups.schedule(ID, 60_000)
   }
-  /** « Mes partitions → Sur OneDrive »: `openChosenFile`, then `adopt`. */
+  /** « Mes partitions → Sur OneDrive »: `adopt`, then `openChosenFile`. */
   async openFromDrive(path = FILE): Promise<void> {
     const item = this.drive.item(path)
     const bytes = await this.drive.read(item.id)
-    this.save(parseProject(new TextDecoder().decode(bytes)).session)
     this.backups.adopt(ID, item, bytes)
+    this.save(parseProject(new TextDecoder().decode(bytes)).session)
   }
   /** « Ouvrir un fichier… » or a file shared to the app: the same file, not known as OneDrive's. */
   openAsFile(text: string): void {
@@ -125,6 +134,17 @@ class Device {
     } satisfies SessionEntry
     this.save({ ...session, entries: [...session.entries, entry], nextEntryId: session.nextEntryId + 1 })
   }
+  /** The app back to the front. */
+  async front(): Promise<void> {
+    this.backups.check(ID)
+    await this.backups.settled()
+  }
+  /** The person keeps this device's version (the app saves the other one as a score of its own). */
+  keepHere(): void {
+    const { item, online } = this.conflicts.at(-1)!
+    this.backups.adopt(ID, item, online)
+  }
+  commands = () => this.projects.get(ID)!.entries.map((entry) => entry.command)
   /** The few seconds after a change, then the backup. */
   backup = () => this.backups.flush()
 }
@@ -140,18 +160,15 @@ async function surfaceCreates() {
 }
 
 describe('two devices on the same OneDrive', () => {
-  it('opening a score from OneDrive writes it back at once, with the saving time as the only change', async () => {
+  it('opening a score from OneDrive does not write it back', async () => {
     const { drive, phone } = await surfaceCreates()
-    const before = { version: drive.item(FILE).version, file: JSON.parse(drive.text(FILE)) }
+    const { version } = drive.item(FILE)
     await phone.openFromDrive()
     await phone.backup()
-    const after = { version: drive.item(FILE).version, file: JSON.parse(drive.text(FILE)) }
-    expect(after.version).not.toBe(before.version)
-    expect(after.file.savedAt).not.toBe(before.file.savedAt)
-    expect({ ...after.file, savedAt: '' }).toEqual({ ...before.file, savedAt: '' })
+    expect(drive.item(FILE).version).toBe(version)
   })
 
-  it.fails('opened on the phone without a change: the next change on the Surface is no conflict', async () => {
+  it('opened on the phone without a change: the next change on the Surface is no conflict', async () => {
     const { drive, surface, phone } = await surfaceCreates()
     await phone.openFromDrive()
     await phone.backup()
@@ -160,7 +177,7 @@ describe('two devices on the same OneDrive', () => {
     expect(drive.conflictCopies()).toEqual([])
   })
 
-  it.fails('opened on the phone, then only shown again on the Surface: no conflict', async () => {
+  it('opened on the phone, then only shown again on the Surface: no conflict', async () => {
     const { drive, surface, phone } = await surfaceCreates()
     await phone.openFromDrive()
     await phone.backup()
@@ -169,7 +186,7 @@ describe('two devices on the same OneDrive', () => {
     expect(drive.conflictCopies()).toEqual([])
   })
 
-  it.fails('an old copy only shown again on the phone is no conflict', async () => {
+  it('an old copy only shown again on the phone is no conflict', async () => {
     const { drive, surface, phone } = await surfaceCreates()
     await phone.openFromDrive()
     await phone.backup()
@@ -181,33 +198,50 @@ describe('two devices on the same OneDrive', () => {
     expect(drive.conflictCopies()).toEqual([])
   })
 
-  it('changed on both devices: a real conflict, both versions kept, each device then follows its own file', async () => {
+  it('changed on the Surface only: the phone takes that version when it comes back to the front', async () => {
+    const { drive, surface, phone } = await surfaceCreates()
+    await phone.openFromDrive()
+    await phone.backup()
+    surface.edit('Surface 2')
+    await surface.backup()
+    const { version } = drive.item(FILE)
+    await phone.front()
+    await phone.backup()
+    expect(phone.commands()).toEqual(['Surface 1', 'Surface 2'])
+    expect(drive.item(FILE).version).toBe(version)
+    phone.edit('Phone 3')
+    await phone.backup()
+    await surface.front()
+    expect(surface.commands()).toEqual(['Surface 1', 'Surface 2', 'Phone 3'])
+    expect([...surface.conflicts, ...phone.conflicts]).toEqual([])
+  })
+
+  it('changed on both devices: asked, nothing written before the choice, then both go on together', async () => {
     const { drive, surface, phone } = await surfaceCreates()
     await phone.openFromDrive()
     phone.edit('Phone 1')
     await phone.backup()
     surface.edit('Surface 2')
     await surface.backup()
-    const [copy] = drive.conflictCopies()
+    expect(surface.conflicts).toHaveLength(1)
     expect(drive.commands(FILE)).toEqual(['Surface 1', 'Phone 1'])
-    expect(drive.commands(copy)).toEqual(['Surface 1', 'Surface 2'])
-    phone.edit('Phone 2')
-    await phone.backup()
-    surface.edit('Surface 3')
+    surface.keepHere()
     await surface.backup()
-    expect(drive.conflictCopies()).toEqual([copy])
-    expect(drive.commands(FILE)).toEqual(['Surface 1', 'Phone 1', 'Phone 2'])
-    expect(drive.commands(copy)).toEqual(['Surface 1', 'Surface 2', 'Surface 3'])
+    expect(drive.commands(FILE)).toEqual(['Surface 1', 'Surface 2'])
+    await phone.front()
+    expect(phone.commands()).toEqual(['Surface 1', 'Surface 2'])
+    expect(phone.conflicts).toEqual([])
+    expect(drive.conflictCopies()).toEqual([])
   })
 
-  it.fails('opened as a file rather than from « Sur OneDrive »: never written over a newer version', async () => {
+  it('opened as a file rather than from « Sur OneDrive »: never written over a newer version', async () => {
     const { drive, surface, phone } = await surfaceCreates()
     const downloaded = drive.text(FILE)
     surface.edit('Surface 2')
     await surface.backup()
     phone.openAsFile(downloaded)
     await phone.backup()
-    const kept = [FILE, ...drive.conflictCopies()].map((path) => drive.commands(path))
-    expect(kept).toContainEqual(['Surface 1', 'Surface 2'])
+    expect(drive.commands(FILE)).toEqual(['Surface 1', 'Surface 2'])
+    expect(phone.conflicts).toHaveLength(1)
   })
 })

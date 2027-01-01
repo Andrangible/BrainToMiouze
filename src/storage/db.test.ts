@@ -15,6 +15,7 @@ import {
   saveSound,
   setCurrentProjectId,
   SOUNDS_PER_PROJECT,
+  splitSounds,
 } from './db'
 
 /** Writes a version 1 database, as the app did before projects: one session under "current". */
@@ -132,5 +133,20 @@ describe('sounds of the captures', () => {
     expect(await loadSounds('a', factory)).toEqual([])
     expect(await loadSounds('b', factory)).toHaveLength(1)
     expect(await listProjects(factory)).toEqual([])
+  })
+})
+
+describe('sounds of two versions of a project', () => {
+  it('copies every sound to the version kept aside, and leaves only the shared ones', async () => {
+    const factory = new IDBFactory()
+    await saveSound('a', 1, 'c1', new Uint8Array([1]), factory)
+    await saveSound('a', 2, 'c2', new Uint8Array([2]), factory)
+    await splitSounds('a', ['1:c1'], 'b', factory)
+    expect((await loadSounds('a', factory)).map((sound) => sound.key)).toEqual(['1:c1'])
+    const aside = await loadSounds('b', factory)
+    expect(aside.map((sound) => [sound.key, [...sound.wav]]).sort()).toEqual([
+      ['1:c1', [1]],
+      ['2:c2', [2]],
+    ])
   })
 })

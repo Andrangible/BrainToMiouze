@@ -10,7 +10,7 @@ import type { SessionState } from '../session/session'
 import { parseProject, ProjectError } from './format'
 
 export type OpenedFile =
-  | { kind: 'project'; id: string; session: SessionState }
+  | { kind: 'project'; id: string; savedAt: string; session: SessionState }
   | { kind: 'import'; session: SessionState }
   | { kind: 'midi'; name: string; read: MidiFileRead }
   | { kind: 'audio'; name: string; bytes: Uint8Array }
@@ -43,8 +43,8 @@ export function openBytes(bytes: Uint8Array, fileName: string, importScore?: Imp
   if (!zip) {
     const start = decodeText(bytes.subarray(0, 512)).trimStart()
     if (start.startsWith('{')) {
-      const { id, session } = parseProject(decodeText(bytes))
-      return { kind: 'project', id, session }
+      const { id, savedAt, session } = parseProject(decodeText(bytes))
+      return { kind: 'project', id, savedAt, session }
     }
     if (!start.startsWith('<')) {
       throw new ProjectError(
