@@ -24,7 +24,7 @@ export interface PlaybackNote {
 }
 
 export interface PlaybackOptions {
-  /** Quarter notes per minute. */
+  /** Quarter notes per minute (the application passes the tempo of the ♩ button). */
   tempo?: number
   /** 1-based measure to start from. */
   fromMeasure?: number
@@ -129,4 +129,16 @@ export function playbackNotes(
   }
   notes.sort((a, b) => a.time - b.time)
   return { notes, duration: total }
+}
+
+/** A note already started is played again only if at least this much of it is left, in seconds. */
+const MIN_REMAINDER = 0.15
+
+/** What is left to play from a position (seconds): later notes, and the end of the held ones. */
+export function notesFrom(notes: PlaybackNote[], position: number): PlaybackNote[] {
+  return notes.flatMap((note) => {
+    if (note.time >= position) return [{ ...note, time: note.time - position }]
+    const left = note.time + note.duration - position
+    return left >= MIN_REMAINDER ? [{ ...note, time: 0, duration: left }] : []
+  })
 }

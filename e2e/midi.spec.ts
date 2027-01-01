@@ -45,6 +45,19 @@ test('the MIDI keyboard is chosen in the settings, and ⏺ records what is playe
   )
   expect(velocities).toEqual([90, 80, 70, 100])
 
+  // With its own timing, whatever the tempo of the ♩ button.
+  type Timed = Window & { __played?: { time: number; duration: number }[] }
+  const timing = () => page.evaluate(() => (window as Timed).__played?.map((note) => [note.time, note.duration]))
+  const own = await timing()
+  await page.getByRole('button', { name: 'Décompte', exact: true }).click({ button: 'right' })
+  const tempo = page.getByTestId('tempo-panel').getByRole('spinbutton', { name: 'Tempo' })
+  await tempo.fill('180')
+  await tempo.press('Enter')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => delete (window as Timed).__played)
+  await entry.getByRole('button', { name: 'Écouter les notes' }).click()
+  await expect.poll(timing).toEqual(own)
+
   // Downloaded as a MIDI file, with its notes and pedal.
   const download = page.waitForEvent('download')
   await entry.getByRole('button', { name: 'Fichier MIDI' }).click()

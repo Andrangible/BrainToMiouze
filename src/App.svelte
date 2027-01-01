@@ -44,7 +44,7 @@
     type UISelection,
     undo,
   } from './session/session'
-  import { playbackNotes } from './playback/events'
+  import { notesFrom, type PlaybackNote, playbackNotes } from './playback/events'
   import { fakePlayer, type Player, soundfontPlayer } from './playback/player'
   import { matchChoice } from './speech/choice'
   import { webSpeechInput } from './speech/input'
@@ -132,11 +132,20 @@
   let settingsOpen = $state(false)
   let controller: AbortController | undefined
   // Control listening. Development only: ?player=fake records the notes in window.__played (tests).
+  // ?player=fake-timed plays for the real duration.
+  const fakePlayerMode = import.meta.env.DEV ? new URLSearchParams(location.search).get('player') : null
   const player: Player =
-    import.meta.env.DEV && new URLSearchParams(location.search).get('player') === 'fake'
-      ? fakePlayer((notes) => ((window as unknown as { __played: unknown[] }).__played = notes))
+    fakePlayerMode === 'fake' || fakePlayerMode === 'fake-timed'
+      ? fakePlayer(
+          (notes) => ((window as unknown as { __played: unknown[] }).__played = notes),
+          fakePlayerMode === 'fake-timed',
+        )
       : soundfontPlayer()
   let playState = $state<'idle' | 'loading' | 'playing'>('idle')
+  /** The score being played (not a take): as it was at the start, and where, in seconds at its tempo. */
+  let listening: { score: Score; fromMeasure: number; tempo: number; from: number } | undefined
+  let playRun = 0
+  const TEMPO_SETTLE_MS = 250
   let playError = $state<string | undefined>()
   // Voice: the browser's speech recognition and synthesis, when it has them.
   // Whisper en renfort (setting): the sound of each phrase is also read by Whisper, loaded on demand.
@@ -1494,39 +1503,69 @@
       velocity: note.velocity ?? 80,
     }))
     const duration = Math.max(...notes.map((note) => note.time + note.duration))
+    // A take keeps its own timing, whatever the tempo of the ♩ button.
+    listening = undefined
+    await startPlayback(notes, duration)
+  }
+
+  /** Gives the notes to the player; only the latest call changes the state of the button. */
+  async function startPlayback(notes: PlaybackNote[], duration: number): Promise<void> {
+    const run = ++playRun
     playError = undefined
-    playState = 'loading'
+    if (playState === 'idle') playState = 'loading'
     try {
-      await player.play(notes, duration, () => (playState = 'idle'))
-      if (playState === 'loading') playState = 'playing'
+      await player.play(notes, duration, endPlayback)
+      if (run === playRun && playState === 'loading') playState = 'playing'
     } catch (error) {
-      playState = 'idle'
+      if (run !== playRun) return
+      endPlayback()
       playError = `Sons indisponibles : ${error instanceof Error ? error.message : String(error)}`
     }
   }
 
-  /** Plays the score from the selected measure, or from the start. */
+  function endPlayback(): void {
+    listening = undefined
+    playState = 'idle'
+  }
+
+  /** Plays the score from the selected measure, or from the start, at the tempo of the ♩ button. */
   async function play(): Promise<void> {
     playError = undefined
     const fromMeasure = selectionFocus(score, selection)?.from ?? 1
-    const { notes, duration } = playbackNotes(score, { fromMeasure })
+    const tempo = recordingPrefs.tempo
+    const { notes, duration } = playbackNotes(score, { fromMeasure, tempo })
     if (notes.length === 0) {
       playError = 'Aucune note à écouter.'
       return
     }
-    playState = 'loading'
-    try {
-      await player.play(notes, duration, () => (playState = 'idle'))
-      if (playState === 'loading') playState = 'playing'
-    } catch (error) {
-      playState = 'idle'
-      playError = `Sons indisponibles : ${error instanceof Error ? error.message : String(error)}`
-    }
+    listening = { score, fromMeasure, tempo, from: 0 }
+    await startPlayback(notes, duration)
   }
 
+  /** The tempo changed while the score plays: goes on from the same place, at the new tempo. */
+  function followTempo(tempo: number): void {
+    if (!listening || listening.tempo === tempo) return
+    const { score: played, fromMeasure } = listening
+    const from = ((listening.from + (player.position() ?? 0)) * listening.tempo) / tempo
+    const { notes, duration } = playbackNotes(played, { fromMeasure, tempo })
+    const left = notesFrom(notes, from)
+    // The last notes are fading: let them end.
+    if (left.length === 0) return
+    listening = { score: played, fromMeasure, tempo, from }
+    void startPlayback(left, duration - from)
+  }
+
+  // Once the tempo has settled: the slider of the ♩ button goes through many values.
+  $effect(() => {
+    const { tempo } = recordingPrefs
+    const timer = setTimeout(() => followTempo(tempo), TEMPO_SETTLE_MS)
+    return () => clearTimeout(timer)
+  })
+
   function stopPlay(): void {
+    playRun++
     player.stop()
-    playState = 'idle'
+    endPlayback()
   }
 
   /**
@@ -1671,6 +1710,7 @@
       onTestScore={() => replaceScore(buildTestScore())}
       onSettings={() => (settingsOpen = true)}
       {playState}
+      tempo={recordingPrefs.tempo}
       onPlay={play}
       onStopPlay={stopPlay}
     />

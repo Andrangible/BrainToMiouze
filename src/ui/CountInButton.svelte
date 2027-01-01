@@ -3,7 +3,8 @@
   import { clampTempo, MAX_TEMPO, MIN_TEMPO, type RecordingSettings } from './settings'
 
   // Next to ⏺: a click turns the count-in on or off; a right click or a long press opens the tempo
-  // (also the metronome during the take). Every change is saved at once.
+  // (also the metronome during the take). The tempo is also the one of « Écouter », count-in or not.
+  // Every change is saved at once.
 
   interface Props {
     countIn: boolean
@@ -27,7 +28,7 @@
   let taps: number[] = []
 
   const title = $derived(
-    `${countIn ? 'Décompte' : 'Sans décompte'} : ♩ = ${tempo}. Clic droit ou appui long : changer le tempo`,
+    `Tempo de l’écoute et du décompte : ♩ = ${tempo}, ${countIn ? 'avec' : 'sans'} décompte. Clic : décompte ; clic droit ou appui long : changer le tempo`,
   )
 
   function openPanel(): void {
@@ -119,7 +120,7 @@
     <span class="note" aria-hidden="true">♩</span><span class="value">{tempo}</span>
   </button>
   {#if open}
-    <div class="panel" role="dialog" aria-label="Tempo du décompte" data-testid="tempo-panel">
+    <div class="panel" role="dialog" aria-label="Tempo" data-testid="tempo-panel">
       <div class="tempo">
         <button type="button" aria-label="Plus lent" onclick={() => setTempo(tempo - 1)}>−</button>
         <label>
@@ -143,6 +144,7 @@
         value={tempo}
         oninput={(event) => setTempo(Number(event.currentTarget.value))}
       />
+      <p class="help">Pour écouter la partition, le décompte et le métronome.</p>
       <button type="button" class="tap" onclick={tap}>Taper le tempo</button>
       <label class="check">
         <input

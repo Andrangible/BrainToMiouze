@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- **Écoute au tempo du bouton ♩** (1er janv. 2027) : appui long sur ♩, changer le tempo, puis Écouter ; le changer aussi pendant l'écoute, au curseur. La reprise au nouveau tempo est-elle assez nette (les notes tenues sont réattaquées) ?
 - **Contrebasse jazz** (1er janv. 2027) : « passe la contrebasse en contrebasse jazz » sur la piste déjà écrite, puis Écouter (avec le réseau la première fois). Le son pincé convient-il, assez fort à côté du piano ? Et dans MuseScore, l'export est-il joué en pizzicato ?
 - **Une partition sur deux appareils** (1er janv. 2027) : mettre à jour l'application sur la Surface et sur le téléphone d'abord, et donner un nom à chacun (⚙ → Sauvegarde en ligne → « Nom de cet appareil »). Puis : ouvrir la même partition sur les deux, la changer sur l'un, revenir à l'autre : la version récente se charge-t-elle seule, en combien de temps ? La changer sur les deux (un des deux hors ligne) : la fenêtre de choix est-elle claire ? Vérifier que plus aucune copie « (conflit …) » n'apparaît.
 - **Copies « (conflit …) » déjà dans OneDrive** : ne pas les effacer sans regarder, elles contiennent souvent le travail le plus récent (marche à suivre : journal, 1er janv. 2027).
@@ -150,7 +151,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 - **Pizz. et arco** (André, 1er janv. 2027) : des indications écrites sur la partition, qui changent le son en cours de route pour toutes les cordes (son `pizzicato_strings` ; `acoustic_bass` pour la contrebasse). À faire du modèle à l'import (skill `add-notation`) : indication au-dessus d'une attaque, valable jusqu'à la suivante dans la portée, outil de l'agent, menu, export `<words>` avec `<sound pizzicato="yes|no">`, import (aujourd'hui ignorées), écoute avec deux sons par portée.
 - Suivi visuel de la lecture (la note jouée surlignée).
 - Soufflets et ornements joués, trilles comprises.
-- Tempo réglable (♩ = 90 fixe aujourd'hui).
+- Tempo gardé avec la partition (indication ♩ = … écrite, exportée et importée, aujourd'hui ignorée) : l'écoute suit pour l'instant le bouton ♩, commun à toutes les partitions.
 - smplr 1.3 (veille du 10 déc. 2026) : la poignée rendue par `start` a `fadeTo(db, durée, temps)`, de quoi jouer les soufflets sur une note tenue, et `glideTo` ; `velocityCurve` (`soft`, `hard` ou points) pour adapter la réponse aux vélocités des prises MIDI du FP-7.
 
 ## Entrée audio

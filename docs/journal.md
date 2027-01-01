@@ -462,6 +462,17 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 1er janv. 2027 — Écoute au tempo du bouton ♩
+
+Demandé par André : « Écouter » jouait toujours à ♩ = 90. Le tempo est maintenant celui du bouton ♩ à côté de ⏺ (`recording.tempo`, 40 à 208), que le décompte soit allumé ou non. Le défaut reste 90.
+
+- **Changé pendant l'écoute** : 250 ms après le dernier changement (le curseur passe par beaucoup de valeurs), l'écoute reprend au même endroit de la partition, au nouveau tempo ; les notes tenues sont réattaquées pour ce qu'il en reste (pas sous 0,15 s). L'écoute continue avec la partition telle qu'elle était au départ. Les réglages font de même, à l'enregistrement.
+- **« Écouter les notes » d'une prise** garde son propre rythme, et un changement de tempo ne la relance pas.
+- Textes : infobulles d'« Écouter » et du bouton ♩, panneau du tempo et réglages (« Tempo, décompte et métronome », tempo aussi dans le résumé de la rubrique) disent que le tempo vaut pour l'écoute.
+- Tests : `events.test.ts` (`notesFrom`), `playback.spec.ts` (écoute deux fois plus courte à 180, tempo changé pendant l'écoute avec `?player=fake-timed`, rien ne repart après l'arrêt), `midi.spec.ts` (rythme d'une prise inchangé).
+
+Reste à essayer avec les vrais sons, que le conteneur n'atteint pas : la reprise au nouveau tempo (`TODO.md`).
+
 ### 1er janv. 2027 — OneDrive : plus de faux conflits, et le choix d'une version
 
 Des copies « (conflit …) » apparaissaient encore alors qu'André n'avait changé la partition que sur un appareil.

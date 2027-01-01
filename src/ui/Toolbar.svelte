@@ -27,6 +27,8 @@
     onSettings: () => void
     /** Control listening: idle, loading the sounds, or playing. */
     playState: 'idle' | 'loading' | 'playing'
+    /** Tempo of the listening (♩ button next to ⏺), in quarter notes per minute. */
+    tempo: number
     /** Why listening failed (no network for the sounds…), shown next to the button. */
     /** Where an exported or saved file went (phone), or why a file could not be opened or saved. */
     onPlay: () => void
@@ -59,6 +61,7 @@
     onRename,
     onSettings,
     playState,
+    tempo,
     onPlay,
     onStopPlay,
     lastSound,
@@ -188,7 +191,7 @@
         onclick={onPlay}
         disabled={!musicXml}
         aria-label="Écouter"
-        title="Écouter, depuis la sélection sinon depuis le début"
+        title={`Écouter à ♩ = ${tempo} (bouton ♩), depuis la sélection sinon depuis le début`}
       >
         {@render icon(ICONS.play)}
       </button>

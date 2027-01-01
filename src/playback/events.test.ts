@@ -3,7 +3,7 @@ import { addDynamic, addInstrument, addStaff, createScore, note, rest, triplet, 
 import { buildTestScore } from '../engine/fixtures/testScore'
 import { frac, ZERO } from '../engine/model/fraction'
 import { parsePitch } from '../engine/model/pitch'
-import { playbackNotes } from './events'
+import { notesFrom, playbackNotes } from './events'
 
 function score() {
   const s = createScore({
@@ -98,5 +98,20 @@ describe('playback notes', () => {
       [72, 4, 4, 50],
       [59, 6, 2, 50],
     ])
+  })
+
+  it('goes on from a position: later notes, and the end of the notes still held', () => {
+    const { s, flute } = score()
+    writeMeasure(s, flute, 1, [note('C5', 'quarter'), note('D5', 'half'), note('E5', 'quarter')])
+    const { notes } = playbackNotes(s, { tempo: 60 })
+    const left = (position: number) => notesFrom(notes, position).map((n) => [n.midi, n.time, n.duration])
+    expect(left(0)).toEqual(notes.map((n) => [n.midi, n.time, n.duration]))
+    expect(left(2)).toEqual([
+      [74, 0, 1],
+      [76, 1, 1],
+    ])
+    // Almost over: not struck again.
+    expect(left(2.9).map(([midi]) => midi)).toEqual([76])
+    expect(left(4)).toEqual([])
   })
 })
