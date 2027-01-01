@@ -63,7 +63,7 @@ Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits
 
 ## Commandes manuelles
 
-Modifier la sélection sans passer par le modèle. Fait les 8 et 9 déc. (`docs/journal.md`) : menu radial à la sélection, ouvert par un second toucher, sous-menus autour de leur bouton (Hauteur au demi-ton et à l'octave, insérer une note ou un silence avant ou après, effacer, durée et point, décaler d'une valeur, n-olets de tout rapport, lier et délier ; insérer ou écraser au choix), raccourcis ↑/↓, Ctrl+↑/↓, Suppr. ; une entrée `manual` de l'historique, annulable, vue par le modèle. Reste, dans cet ordre :
+Modifier la sélection sans passer par le modèle. Fait les 8 et 9 déc. (`docs/journal.md`) : menu radial à la sélection, ouvert par un second toucher, sous-menus autour de leur bouton (Hauteur au demi-ton et à l'octave, insérer une note ou un silence avant ou après, effacer, durée et point, décaler d'une valeur, n-olets de tout rapport, lier et délier ; insérer ou écraser au choix), raccourcis ↑/↓, Ctrl+↑/↓, Suppr. ; copier, couper et coller (1er janv. 2027 ; Ctrl+C, Ctrl+X, Ctrl+V) ; une entrée `manual` de l'historique, annulable, vue par le modèle. Reste, dans cet ordre :
 
 - **Hauteur diatonique** : degré suivant ou précédent de la tonalité (`stepPitches`, opération du moteur non exposée au modèle, pour ne pas ajouter de paramètre optionnel à `transpose`) ; Maj+↑/↓ au clavier ; plus tard le centre tonal de la section (voir « Notation et moteur »).
 - **Note ↔ silence** : une note en silence de même durée (soupir pour une noire…) et inversement ; un silence devenu note prend la hauteur de la note précédente, ou celle qu'on dicte ensuite (la note reste sélectionnée, la dictée part au modèle).
@@ -73,7 +73,13 @@ Modifier la sélection sans passer par le modèle. Fait les 8 et 9 déc. (`docs/
 - Décaler : raccourcis ←/→ (avec la valeur et le mode gardés) ; décaler d'un n-olet ou d'une valeur pointée ; les nuances et soufflets ne suivent pas les notes décalées.
 - N-olets : n-olets imbriqués (refusés) ; un n-olet à cheval sur une barre de mesure (refusé) ; diviser plusieurs notes chacune en n-olet d'un seul geste (aujourd'hui, plusieurs notes sont groupées) ; changer le rapport d'un n-olet existant sans le retirer d'abord.
 - Lier : lier deux notes de hauteurs différentes n'a pas de sens (refusé) ; lier vers une note d'une autre portée (piano, d'une main à l'autre) pas encore.
-- Dans le menu, plus tard : articulations (staccato, accent), liaisons d'expression, copier et coller.
+- Copier et coller : **à essayer par André** sur la Tab S9, le Pixel 9 Pro et la Surface (anneau de dix boutons, stylet). Plus tard, si l'usage le demande :
+  - remplacer des notes à l'intérieur d'un n-olet (coller au milieu d'un n-olet est refusé) ;
+  - répéter la sélection à sa suite en un geste (touche R de MuseScore) ;
+  - copier une nuance, un soufflet ou un accord chiffré avec des notes choisies une à une (aujourd'hui, seulement avec des mesures entières) ;
+  - en mode insérer, faire suivre les nuances, soufflets et accords des notes décalées ;
+  - garder ce qui est copié après un rechargement de la page, ou le passer par le presse-papiers du système (d'un appareil à l'autre, ou vers MuseScore en MusicXML).
+- Dans le menu, plus tard : articulations (staccato, accent), liaisons d'expression.
 
 ## Entrée MIDI (jalon 6)
 

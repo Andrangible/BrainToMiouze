@@ -11,6 +11,7 @@ import {
   untieDangling,
   voiceEvents,
 } from '../voices'
+import { reanchorDirections } from './directions'
 import { EngineError, type OpResult } from './errors'
 import { describeSelection, resolveSelection, type SelectionInput } from './selection'
 import { findStaff } from './staves'
@@ -40,12 +41,12 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
   const removed = new Set<Id>()
   const changed: string[] = []
   if (selection.byNotes) {
-    for (const { staff, measure, event, head, voice } of selection.events) {
+    for (const { staff, measure, event, heads, voice } of selection.events) {
       const staffMeasure = staff.measures[measure]
       if (event.kind === 'rest') continue
-      if (head && event.heads.length > 1) {
-        // One head of a chord: the rest of the chord stays.
-        event.heads = event.heads.filter((h) => h.id !== head.id)
+      if (heads && heads.length < event.heads.length) {
+        // Some heads of a chord: the rest of the chord stays.
+        event.heads = event.heads.filter((head) => !heads.includes(head))
         continue
       }
       const rest: Event = {
@@ -71,6 +72,8 @@ function deleteNotes(score: Score, params: DeleteParams): OpResult {
         setVoiceEvents(staffMeasure, voice, collapseRests(score, events)),
       )
       trimVoices(staffMeasure)
+      // A measure left empty is one rest: a dynamic in the middle of it has no onset any more.
+      reanchorDirections(score, staff, measure, measure)
     }
     for (const staff of selection.staves) dropReferences(score, staff, removed)
     // A note tied to a deleted note keeps no tie (one head of a chord too).

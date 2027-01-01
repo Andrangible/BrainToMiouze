@@ -28,14 +28,14 @@ import { collapseRests } from './delete'
 import { findStaff } from './staves'
 
 /** An event of a staff with its measure index and its offset in the measure. */
-interface Placed {
+export interface Placed {
   event: Event
   measure: number
   start: Fraction
 }
 
 /** One voice of one staff: the commands below work on each voice of the selection on its own. */
-interface Lane {
+export interface Lane {
   staff: Staff
   /** 0-based. */
   voice: number
@@ -44,7 +44,7 @@ interface Lane {
 }
 
 /** The voices of the selection, staff after staff, each with its selected events. */
-function lanesOf(selection: ResolvedSelection): Lane[] {
+export function lanesOf(selection: ResolvedSelection): Lane[] {
   const lanes = new Map<string, Lane>()
   for (const entry of selection.events) {
     const key = `${entry.staff.id}/${entry.voice}`
@@ -57,14 +57,14 @@ function lanesOf(selection: ResolvedSelection): Lane[] {
 }
 
 /** The staff's name, with the voice when it is not the first ("Piano main droite, voix 2"). */
-const laneName = (lane: Pick<Lane, 'staff' | 'voice'>) =>
+export const laneName = (lane: Pick<Lane, 'staff' | 'voice'>) =>
   lane.voice > 0 ? `${lane.staff.name}, voix ${lane.voice + 1}` : lane.staff.name
 
 /**
  * The events of one voice of a staff, in order. A measure without the voice counts as a
  * whole-measure rest (not in the score: it is never written as such, only its place is).
  */
-function placedEvents(score: Score, lane: Pick<Lane, 'staff' | 'voice'>): Placed[] {
+export function placedEvents(score: Score, lane: Pick<Lane, 'staff' | 'voice'>): Placed[] {
   const list: Placed[] = []
   lane.staff.measures.forEach((measure, index) => {
     const len = measureLength(score.measures[index].time)
@@ -85,7 +85,7 @@ const headOf = (event: Event | undefined, pitch: Pitch): NoteHead | undefined =>
   event?.kind === 'note' ? event.heads.find((head) => samePitch(head.pitch, pitch)) : undefined
 
 /** A note head and the heads tied to it, before and after: they sound as one note and move together. */
-function tieChain(flat: Placed[], index: number, head: NoteHead): { head: NoteHead; placed: Placed }[] {
+export function tieChain(flat: Placed[], index: number, head: NoteHead): { head: NoteHead; placed: Placed }[] {
   const chain = [{ head, placed: flat[index] }]
   for (let i = index - 1; i >= 0; i--) {
     const previous = headOf(flat[i].event, head.pitch)
@@ -149,11 +149,11 @@ function rewritePitches(
   const touched = new Map<Staff, Set<Event>>()
   const flats = new Map(lanesOf(selection).map((lane) => [`${lane.staff.id}/${lane.voice}`, placedEvents(score, lane)]))
 
-  for (const { staff, event, head, voice } of selection.events) {
+  for (const { staff, event, heads, voice } of selection.events) {
     if (event.kind !== 'note') continue
     const flat = flats.get(`${staff.id}/${voice}`)!
     const index = flat.findIndex((placed) => placed.event === event)
-    for (const target of head ? [head] : event.heads) {
+    for (const target of heads ?? event.heads) {
       if (moved.has(target)) continue
       const chain = tieChain(flat, index, target)
       const to = move(target.pitch, chain[0].placed.measure)
@@ -184,19 +184,19 @@ export type WriteMode = 'insert' | 'overwrite'
 
 // Positions on a staff, from the start of the score: the operations below lay out their events there.
 
-function measureStart(score: Score, index: number): Fraction {
+export function measureStart(score: Score, index: number): Fraction {
   let total = ZERO
   for (let i = 0; i < index; i++) total = add(total, measureLength(score.measures[i].time))
   return total
 }
 
-const startOf = (score: Score, placed: Placed) => add(measureStart(score, placed.measure), placed.start)
-const endOf = (score: Score, placed: Placed) =>
+export const startOf = (score: Score, placed: Placed) => add(measureStart(score, placed.measure), placed.start)
+export const endOf = (score: Score, placed: Placed) =>
   add(startOf(score, placed), lengthIn(placed.event, measureLength(score.measures[placed.measure].time)))
-const staffEnd = (score: Score) => measureStart(score, score.measures.length)
+export const staffEnd = (score: Score) => measureStart(score, score.measures.length)
 
 /** The measure and offset of a position; measures are added past the end of the score. */
-function positionAt(score: Score, at: Fraction): { measure: number; offset: Fraction } {
+export function positionAt(score: Score, at: Fraction): { measure: number; offset: Fraction } {
   let start = ZERO
   for (let index = 0; ; index++) {
     ensureMeasureCount(score, index + 1)
@@ -207,7 +207,7 @@ function positionAt(score: Score, at: Fraction): { measure: number; offset: Frac
 }
 
 /** Rests from one position to a later one, measure by measure. */
-function restsBetween(score: Score, from: Fraction, to: Fraction): Event[] {
+export function restsBetween(score: Score, from: Fraction, to: Fraction): Event[] {
   const rests: Event[] = []
   if (compare(from, to) >= 0) return rests
   let { measure, offset } = positionAt(score, from)
@@ -227,7 +227,7 @@ function restsBetween(score: Score, from: Fraction, to: Fraction): Event[] {
 }
 
 /** Whether a note sounds somewhere between two positions (it would be written over). */
-function notesBetween(score: Score, flat: Placed[], from: Fraction, to: Fraction): boolean {
+export function notesBetween(score: Score, flat: Placed[], from: Fraction, to: Fraction): boolean {
   return flat.some(
     (placed) =>
       placed.event.kind === 'note' &&
@@ -240,7 +240,7 @@ function notesBetween(score: Score, flat: Placed[], from: Fraction, to: Fraction
  * The events after `from` pushed later by `length`: up to the plain rests that absorb it (they are
  * left out: the rewrite shortens or removes them). Without such rests, the staff runs on.
  */
-function pushedEvents(score: Score, flat: Placed[], from: number, length: Fraction): Event[] {
+export function pushedEvents(score: Score, flat: Placed[], from: number, length: Fraction): Event[] {
   let remaining = length
   const moved: Event[] = []
   for (let i = from; i < flat.length && !isZero(remaining); i++) {
@@ -282,7 +282,7 @@ function movable(score: Score, placed: Placed): Event[] {
  * Writes events from a position, with the errors in French: `verb` names the command ("Insertion",
  * "Durée", "Décalage"). Returns the placed events, each with the written event it comes from.
  */
-function writeAt(
+export function writeAt(
   score: Score,
   lane: Pick<Lane, 'staff' | 'voice'>,
   at: Fraction,
@@ -372,7 +372,7 @@ function referencePitch(score: Score, staff: Staff, flat: Placed[], selected: Se
  * tie chain or a tuplet so that the new event does not cut them. Returns an index into `flat`
  * (flat.length: after the end of the staff).
  */
-function insertionIndex(flat: Placed[], selected: SelectedEvent[], where: 'before' | 'after'): number {
+export function insertionIndex(flat: Placed[], selected: SelectedEvent[], where: 'before' | 'after'): number {
   if (where === 'before') {
     let index = flat.findIndex((placed) => placed.event === selected[0].event)
     while (index > 0) {
@@ -489,7 +489,7 @@ function selectedUnits(flat: Placed[], selected: SelectedEvent[]): Unit[] {
     const unit = unitAt(flat, index)
     const known = units.get(unit.first)
     // Single heads of a chord stay single; a whole event selected makes it the whole chord.
-    const heads = entry.head ? [...(known ? (known.heads ?? []) : []), entry.head.pitch] : undefined
+    const heads = entry.heads && [...(known?.heads ?? []), ...entry.heads.map((head) => head.pitch)]
     units.set(unit.first, { ...unit, heads: known && !known.heads ? undefined : heads })
   }
   return [...units.values()].sort((a, b) => a.first - b.first)
@@ -562,7 +562,7 @@ export interface ChangeDurationResult extends OpResult, TimeEffects {
 }
 
 /** A unit as written again with its new duration: the first event, not tied, outside any tuplet. */
-function rewritten(event: Event, duration: Duration): Event {
+export function rewritten(event: Event, duration: Duration): Event {
   if (event.kind === 'rest') return { kind: 'rest', id: event.id, ...duration }
   const copy = structuredClone(event)
   copy.value = duration.value
@@ -794,7 +794,7 @@ function following(
 }
 
 /** The single (possibly dotted) value of a length, if there is one. */
-function durationOf(length: Fraction): Duration | undefined {
+export function durationOf(length: Fraction): Duration | undefined {
   for (const value of NOTE_VALUES) {
     for (const dots of [0, 1]) if (equals(dottedLength(value, dots), length)) return { value, dots }
   }

@@ -348,6 +348,8 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await expect(items(page).last()).toContainText('Enharmonie → sol5')
     await expect(chip(page)).toContainText('G5, ronde')
     await page.keyboard.press('Escape')
+    // The score is drawn again without the double sharp: the note is back at its place.
+    await expect(page.getByTestId('score').locator('g.note').first().locator('g.accid use')).toHaveCount(0)
 
     await click(page, firstHead(page), 'right')
     await expect(menu(page).locator('button').first()).toBeVisible()
@@ -356,7 +358,9 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await click(page, firstHead(page))
     await expect(menu(page).locator('button').first()).toBeVisible()
     // A sub-menu is centred on its button, which leads back; near the toolbar (the buttons above
-    // the selection here), it moves down to stay on screen.
+    // the selection here), it moves down to stay on screen,
+    // and a little to the right near the left edge (the rests), a few pixels down for the side buttons.
+    const moved: Record<string, number> = { nudge: 6, rest: 24 }
     for (const key of ['pitch', 'duration', 'nudge', 'rest', 'note']) {
       await settled(page)
       const parent = (await item(page, key).boundingBox())!
@@ -366,7 +370,7 @@ test.describe('radial menu with a mouse and a keyboard', () => {
       const back = (await item(page, 'back').boundingBox())!
       const dx = back.x + back.width / 2 - (parent.x + parent.width / 2)
       const dy = back.y + back.height / 2 - (parent.y + parent.height / 2)
-      expect(Math.abs(dx) + Math.abs(dy)).toBeLessThan(key === 'nudge' || key === 'rest' ? 2 : 80)
+      expect(Math.abs(dx) + Math.abs(dy)).toBeLessThan(moved[key] ?? 80)
       await item(page, 'back').click()
       await expect(menu(page)).toHaveAttribute('data-level', 'root')
     }

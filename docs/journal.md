@@ -462,6 +462,34 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 1er janv. 2027 — Copier, couper et coller au menu radial
+
+Demandé par André. Sous-menu Copier et coller (dixième bouton de l'anneau principal) et Ctrl+C, Ctrl+X, Ctrl+V, sans le modèle. Le `Cloner` de `double.ts` est partagé (`src/engine/ops/clone.ts`) ; le morceau copié, ses règles et le collage sont dans `src/engine/ops/clipboard.ts`.
+
+**Choix faits** (MuseScore pour modèle, sauf mention) :
+
+- **Mode** : écraser par défaut ; insérer au choix, gardé d'une fois à l'autre, et suivi par Ctrl+V.
+- **Place** : le début de la première note (ou du premier silence, ou de la première mesure) choisie, sur la portée du haut de la sélection ; la suite de la portée défile dans les mesures, quel que soit leur chiffrage. En mode insérer, devant une note liée ou un n-olet plutôt que dedans.
+- **Notes choisies une à une** : avec leurs articulations, ornements, petites notes et les liaisons d'expression entre elles ; sans nuances, soufflets ni accords chiffrés. L'écart entre elles est gardé : en écrasant, ce qui se trouve dans l'écart reste ; en insérant, des silences. Une tête d'accord choisie seule se copie seule.
+- **Mesures entières** : toutes les voix, les silences, les nuances, les soufflets contenus, les liaisons et les accords chiffrés ; en écrasant, elles remplacent tout ce que la portée avait là ; en insérant, toutes ses voix se décalent.
+- **Liaisons de prolongation** : une note liée compte pour une note, copiée entière ; une plage de mesures les coupe à son bord ; une note collée n'est jamais liée à ce qui était là.
+- **N-olets** : copiés entiers, les notes non choisies en silences (MuseScore prend toutes les notes du n-olet). Coller au milieu d'un n-olet, ou un n-olet à cheval sur une barre, est refusé avec l'explication.
+- **Barres de mesure** : une note qui passe une barre est coupée et liée ; au-delà de la dernière mesure, des mesures s'ajoutent.
+- **Voix et portées** : les voix gardent leur numéro, sauf une seule voix collée sur une note ou un silence, qui va dans la voix de celui-ci. Plusieurs portées vont sur la portée choisie et les suivantes ; refusé s'il n'y en a pas assez.
+- **Hauteurs** : les sons ne changent pas ; avertissement hors de l'ambitus.
+- **Accords chiffrés** : laissés de côté, et dit, quand on colle à la main gauche d'un piano ; couper des mesures entières retire les leurs.
+- **Historique** : copier n'y entre pas (un message le dit) ; couper et coller sont chacun une étape annulable. Ce qui est copié reste dans la page, aussi en ouvrant une autre partition ; perdu au rechargement.
+
+**Trois bogues trouvés en chemin**, présents dans la version d'avant et corrigés :
+
+- effacer plusieurs notes choisies d'un même accord n'en retirait qu'une ;
+- effacer les dernières notes d'une mesure qui portait une nuance en son milieu échouait (« Erreur interne du moteur ») ;
+- monter ou descendre un accord choisi tête par tête n'en déplaçait que la première note.
+
+**Test `radial.spec.ts`** : « a click selects… » échouait déjà 5 fois sur 6 dans la version d'avant (il mesurait la note avant que la partition ne soit redessinée sans son double dièse). Il attend maintenant ce dessin, et passe 8 fois sur 8 ; ses tolérances disent le décalage réel des sous-menus près du bord (3 px de plus avec dix boutons). Même sorte de course, plus rare (une fois sur treize), dans `agent.spec.ts` : il attend maintenant la double barre de la dernière commande avant de compter les notes.
+
+Vérifié : environ 7 000 copies, coupes et collages au hasard (6 438 collés, aucune partition invalide, le reste refusé avec une explication), `clipboard.test.ts`, et `clipboard.spec.ts` au doigt (Pixel 7, et 360 px de large) puis à la souris et au clavier. **Pas essayé** : les vrais appareils d'André.
+
 ### 1er janv. 2027 — OneDrive : plus de faux conflits, et le choix d'une version
 
 Des copies « (conflit …) » apparaissaient encore alors qu'André n'avait changé la partition que sur un appareil.

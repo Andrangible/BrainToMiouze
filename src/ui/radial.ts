@@ -18,7 +18,8 @@ import {
 } from '../session/manual'
 import type { GlyphName } from './glyphs'
 
-export type RadialLevel = 'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet' | 'voice' | 'chords'
+export type RadialLevel =
+  'root' | 'pitch' | 'note' | 'rest' | 'duration' | 'nudge' | 'tuplet' | 'voice' | 'chords' | 'clipboard'
 
 export interface RadialItem {
   key: string
@@ -83,7 +84,7 @@ export function initialNudgeValue(durations: SelectionDurations | undefined): No
 }
 
 /** The sub-menus with a choice between insert and overwrite. */
-export type ModeMenu = 'insert' | 'duration' | 'nudge' | 'tuplet'
+export type ModeMenu = 'insert' | 'duration' | 'nudge' | 'tuplet' | 'paste'
 
 /** The items of a level of the menu, clockwise from the top. The way back is the center of a sub-menu. */
 export function radialItems(
@@ -111,10 +112,31 @@ export function radialItems(
           title: 'Accords : trouver ou écrire les symboles d’accords au-dessus de la portée',
           open: 'chords',
         },
+        { key: 'clipboard', glyph: 'clipboard', title: 'Copier, couper ou coller', open: 'clipboard' },
         { key: 'delete', glyph: 'erase', title: 'Effacer la sélection (Suppr.)', action: { kind: 'delete' } },
         { key: 'rest', glyph: 'add-rest', title: 'Insérer un silence', open: 'rest' },
         { key: 'note', glyph: 'add-note', title: 'Insérer une note', open: 'note' },
       ]
+    case 'clipboard': {
+      const copy: RadialItem[] = [
+        { key: 'copy', glyph: 'copy', title: 'Copier la sélection (Ctrl+C)', action: { kind: 'copy' } },
+        {
+          key: 'cut',
+          glyph: 'cut',
+          title: 'Couper la sélection : silences à la place (Ctrl+X)',
+          action: { kind: 'cut' },
+        },
+      ]
+      if (!durations.clipboard) return copy
+      const mode = prefs.modes.paste
+      const paste: RadialItem = {
+        key: 'paste',
+        glyph: 'paste',
+        title: `Coller ${durations.clipboard} à partir de la sélection (Ctrl+V)`,
+        action: { kind: 'paste', mode },
+      }
+      return [paste, ...copy, modeItem(prefs, 'paste')]
+    }
     case 'duration': {
       const { rests } = durations
       const mode = prefs.modes.duration
@@ -474,6 +496,7 @@ export const DEFAULT_PREFS: RadialPrefs = {
     duration: defaultMode('duration'),
     nudge: defaultMode('nudge'),
     tuplet: defaultMode('tuplet'),
+    paste: defaultMode('paste'),
   },
   chordGrid: 'measure',
   chordStyle: 'standard',
@@ -494,7 +517,13 @@ export function loadRadialPrefs(storage: Pick<Storage, 'getItem'> | undefined = 
     return {
       where: raw.where === 'before' ? 'before' : 'after',
       ...(value(raw.value) ? { value: raw.value } : {}),
-      modes: { insert: mode('insert'), duration: mode('duration'), nudge: mode('nudge'), tuplet: mode('tuplet') },
+      modes: {
+        insert: mode('insert'),
+        duration: mode('duration'),
+        nudge: mode('nudge'),
+        tuplet: mode('tuplet'),
+        paste: mode('paste'),
+      },
       ...(ratio ? { ratio } : {}),
       chordGrid: CHORD_GRIDS.includes(raw.chordGrid as ChordGrid) ? raw.chordGrid! : DEFAULT_PREFS.chordGrid,
       chordStyle: raw.chordStyle === 'jazz' ? 'jazz' : 'standard',
@@ -524,9 +553,10 @@ function globalStorage(): Storage | undefined {
   }
 }
 
-/** The manual command of a key press on the score, if any (desktop shortcuts). */
+/** The manual command of a key press on the score, if any (desktop shortcuts); a paste takes `pasteMode`. */
 export function shortcutAction(
   event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'> & { code?: string; shiftKey?: boolean },
+  pasteMode: WriteMode = defaultMode('paste'),
 ): ManualAction | undefined {
   // Ctrl+Alt+1 to 4, as in MuseScore: the selection goes to that voice (the code, since Alt changes the key).
   const digit =
@@ -541,6 +571,12 @@ export function shortcutAction(
   if (event.key === 'ArrowUp') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: 1 }
   if (event.key === 'ArrowDown') return { kind: 'pitch', by: octave ? 'octave' : 'semitone', direction: -1 }
   if (!octave && (event.key === 'Delete' || event.key === 'Backspace')) return { kind: 'delete' }
+  if (octave && !event.shiftKey) {
+    const key = event.key.toLowerCase()
+    if (key === 'c') return { kind: 'copy' }
+    if (key === 'x') return { kind: 'cut' }
+    if (key === 'v') return { kind: 'paste', mode: pasteMode }
+  }
   // V, as in MuseScore: hides the rests of the selection, or shows them.
   if (!octave && (event.key === 'v' || event.key === 'V')) return { kind: 'hide' }
   // J, as in MuseScore: the other name of each note (F♯ ↔ G♭).

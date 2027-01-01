@@ -532,3 +532,66 @@ describe('chord symbols from the menu', () => {
     expect(failed.state.entries.at(-1)!.summary).toMatch(/commence par une note/)
   })
 })
+
+describe('copy, cut and paste', () => {
+  const notes = (...ids: string[]): UISelection => ({ kind: 'notes', ids })
+
+  it('copies without touching the score or the history, then pastes as one undoable step', () => {
+    const state = start()
+    const [g, f] = headIds(state.score, 0)
+    const copied = runManualCommand(state, { kind: 'copy' }, notes(g, f))
+    expect(copied.state).toBe(state)
+    expect(copied.notice).toBe('Copié : 2 notes (Flûte, mesure 1). Choisissez où coller.')
+    const [c] = headIds(state.score, 1)
+    const pasted = runManualCommand(state, { kind: 'paste' }, notes(c), copied.clipboard)
+    expect(pasted.state.entries.at(-1)).toMatchObject({
+      kind: 'manual',
+      status: 'done',
+      command: 'Coller',
+      summary: 'Collé : 2 notes → Violoncelles, mesure 1\u00a0; ce qui était là est écrasé',
+    })
+    expect(pasted.state.lastChangedIds).toEqual(headIds(pasted.state.score, 1).slice(0, 2))
+    expect(pasted.selection).toEqual(notes(...headIds(pasted.state.score, 1).slice(0, 2)))
+    expect(undo(pasted.state).score).toEqual(state.score)
+    // The clipboard outlives the score it came from.
+    const other = newSession(start().score)
+    const range = { kind: 'range' as const, staffId: other.score.staves[1].id, from: 1, to: 1 }
+    const insert = runManualCommand(other, { kind: 'paste', mode: 'insert' }, range, copied.clipboard)
+    expect(insert.state.entries.at(-1)).toMatchObject({
+      command: 'Coller (en insérant)',
+      summary: 'Collé : 2 notes → Violoncelles, mesure 1\u00a0; la suite est décalée jusqu’au silence suivant',
+    })
+  })
+
+  it('cuts to the clipboard, and selects the pasted measures', () => {
+    const state = start()
+    const [flute, cello] = state.score.staves.map((staff) => staff.id)
+    const both: UISelection = { kind: 'range', staffId: flute, lastStaffId: cello, from: 1, to: 1 }
+    const cut = runManualCommand(state, { kind: 'cut' }, both)
+    expect(cut.state.entries.at(-1)).toMatchObject({
+      command: 'Couper',
+      summary: 'Coupé : 1 mesure (Flûte et Violoncelles), mesure 1\u00a0; silences à la place',
+    })
+    expect(cut.state.score.staves.every((staff) => staff.measures[0].events[0].kind === 'rest')).toBe(true)
+    const back = runManualCommand(
+      cut.state,
+      { kind: 'paste' },
+      { kind: 'range', staffId: flute, from: 1, to: 1 },
+      cut.clipboard,
+    )
+    expect(back.selection).toEqual(both)
+    expect(back.state.entries.at(-1)?.summary).toBe(
+      'Collé : 1 mesure (Flûte et Violoncelles) → Flûte et Violoncelles, mesure 1',
+    )
+  })
+
+  it('explains an empty clipboard, and leaves the score alone', () => {
+    const state = start()
+    const failed = runManualCommand(state, { kind: 'paste' }, notes(headIds(state.score, 0)[0]))
+    expect(failed.state.entries.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: expect.stringMatching(/^Rien à coller/),
+    })
+    expect(failed.state.score).toBe(state.score)
+  })
+})

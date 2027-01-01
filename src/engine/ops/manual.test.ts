@@ -98,6 +98,17 @@ describe('movePitches', () => {
     expectValid(score)
   })
 
+  it('moves every chosen head of a chord, and keeps them selected when their length changes', () => {
+    const score = flute([{ chord: ['C5', 'E5', 'G5'], duration: 'half' }])
+    const chord = score.staves[0].measures[0].events[0]
+    const notes = chord.kind === 'note' ? chord.heads.map((head) => head.id) : []
+    movePitches(score, { selection: { notes }, by: 'octave', direction: 1 })
+    expect(measures(score)[0]).toBe('C6+E6+G6/half r/half')
+    movePitches(score, { selection: { notes: notes.slice(0, 2) }, by: 'octave', direction: -1 })
+    expect(measures(score)[0]).toBe('C5+E5+G6/half r/half')
+    expect(changeDuration(score, { selection: { notes }, change: { value: 'quarter' } }).selected).toEqual(notes)
+  })
+
   it('moves the whole range of a staff, and refuses rests only', () => {
     const score = flute([{ pitch: 'C5', duration: 'quarter' }])
     movePitches(score, { selection: { staff: 'flute', measures: { from: 1, to: 1 } }, by: 'semitone', direction: -1 })

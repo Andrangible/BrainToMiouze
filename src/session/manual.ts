@@ -4,6 +4,7 @@
  * the model sees them in its history (« encore », « annule ça »).
  */
 import { EngineError, type OpResult } from '../engine/ops/errors'
+import { copyFragment, cutFragment, type Fragment, pasteFragment } from '../engine/ops/clipboard'
 import { deleteSelection } from '../engine/ops/delete'
 import {
   changeDuration,
@@ -70,11 +71,17 @@ export type ManualAction =
   | { kind: 'hand'; direction?: 1 | -1 }
   /** Hides the rests of the selection, or shows them again when they are all hidden. */
   | { kind: 'hide' }
+  /** Keeps the selection in the clipboard; the score does not change, and the history gets no entry. */
+  | { kind: 'copy' }
+  /** Copies the selection, then erases it. */
+  | { kind: 'cut' }
+  /** Writes the clipboard from the start of the selection. */
+  | { kind: 'paste'; mode?: WriteMode }
   /** Chord symbols above the staff: named by the engine, written from the form, or erased. */
   | ChordAction
 
 /** The commands that change lengths, with an insert or overwrite mode. */
-type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet'
+type ModeKind = 'insert' | 'duration' | 'dot' | 'nudge' | 'tuplet' | 'untuplet' | 'paste'
 
 /** The mode of each command when none is given: insert for an insertion, overwrite otherwise. */
 export function defaultMode(kind: ModeKind): WriteMode {
@@ -234,6 +241,12 @@ export function manualLabel(action: ManualAction, rests = false): string {
       return 'Passer à l’autre main'
     case 'hide':
       return 'Cacher ou montrer les silences'
+    case 'copy':
+      return 'Copier'
+    case 'cut':
+      return 'Couper'
+    case 'paste':
+      return `Coller${modeSuffix(action)}`
     case 'chords-detect':
       return `Trouver les accords ${GRID_NAMES[action.grid]}`
     case 'chords-set':
@@ -272,7 +285,24 @@ function whereText(score: Score, ids: string[]): string {
 
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
 
+/** What the clipboard holds: "4 notes", "1 silence", "2 mesures (Flûte et Altos)". */
+export function fragmentText(fragment: Fragment): string {
+  if (fragment.measures === undefined) {
+    return fragment.notes > 0 ? plural(fragment.notes, 'note') : plural(fragment.rests, 'silence')
+  }
+  const names = fragment.staves.map((staff) => staff.name)
+  const staves =
+    names.length > 3
+      ? `${names.length} portées`
+      : names.length > 1
+        ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
+        : names[0]
+  return `${plural(fragment.measures, 'mesure')} (${staves})`
+}
+
 interface Applied {
+  /** What a cut put in the clipboard. */
+  clipboard?: Fragment
   /** The name of the command, when the result tells it better (a dot added or removed). */
   command?: string
   results: OpResult[]
@@ -302,6 +332,8 @@ export interface SelectionInfo {
   chords?: ChordFormInfo
   /** The other hand of the piano the selected notes are on; absent: not all on one hand of a piano. */
   otherHand?: 'droite' | 'gauche'
+  /** What the clipboard holds (`fragmentText`), given by the app; absent: nothing to paste. */
+  clipboard?: string
 }
 
 /**
@@ -358,6 +390,7 @@ function apply(
   selection: UISelection,
   inputs: SelectionInput[],
   rests: boolean,
+  clipboard?: Fragment,
 ): Applied {
   switch (action.kind) {
     case 'pitch': {
@@ -569,6 +602,45 @@ function apply(
         summary: `${count} à la main ${hand}${result.merged ? ', en accords avec les notes déjà là' : ''}${where ? ` (${where})` : ''}`,
       }
     }
+    case 'copy':
+      throw new Error('a copy does not change the score')
+    case 'cut': {
+      const where = selectionWhere(score, selection)
+      const { fragment, result } = cutFragment(score, inputs)
+      const left = result.changedIds.filter((id) => locate(score, id))
+      return {
+        clipboard: fragment,
+        results: [result],
+        selection: selection.kind === 'range' ? selection : left.length > 0 ? { kind: 'notes', ids: left } : undefined,
+        summary: `Coupé : ${fragmentText(fragment)}${where}\u00a0; silences à la place`,
+      }
+    }
+    case 'paste': {
+      if (!clipboard) throw new EngineError('Rien à coller : copiez d’abord des notes ou des mesures.')
+      // A range starts at its first staff: the others follow the copy.
+      const result = pasteFragment(score, clipboard, { selection: inputs[0], mode: action.mode })
+      const { measures, staves, measuresAdded: added } = result
+      const pasted: UISelection = measures
+        ? {
+            kind: 'range',
+            staffId: staves[0].id,
+            ...(staves.length > 1 ? { lastStaffId: staves.at(-1)!.id } : {}),
+            ...measures,
+          }
+        : { kind: 'notes', ids: result.pasted }
+      const where = measures ? selectionLabel(score, pasted) : whereText(score, result.pasted)
+      const effects = [
+        result.overwrote ? 'ce qui était là est écrasé' : '',
+        result.pushed ? 'la suite est décalée jusqu’au silence suivant' : '',
+        added > 0 ? `${plural(added, 'mesure')} ajoutée${added > 1 ? 's' : ''}` : '',
+        result.chordsLeftOut ? 'accords chiffrés laissés de côté (ils vont sur la portée du haut)' : '',
+      ].filter(Boolean)
+      return {
+        results: [result],
+        selection: pasted,
+        summary: `Collé : ${fragmentText(clipboard)}${where ? ` → ${where}` : ''}${effects.length > 0 ? `\u00a0; ${effects.join(', ')}` : ''}`,
+      }
+    }
     case 'chords-detect':
     case 'chords-set':
     case 'chords-clear': {
@@ -598,6 +670,20 @@ export interface ManualOutcome {
   state: SessionState
   /** The selection after the command (undefined: no selection). */
   selection: UISelection | undefined
+  /** After a copy or a cut: what the clipboard holds now. */
+  clipboard?: Fragment
+  /** After a copy, which leaves no entry in the history: what was copied, in words. */
+  notice?: string
+}
+
+/** " (Flûte, mesure 2)": where the selection is, when the text of the clipboard does not say it. */
+function selectionWhere(score: Score, selection: UISelection): string {
+  if (selection.kind === 'notes') {
+    const where = whereText(score, selection.ids)
+    return where && ` (${where})`
+  }
+  const { from, to } = selection
+  return `, ${from === to ? `mesure ${from}` : `mesures ${from}–${to}`}`
 }
 
 /**
@@ -623,7 +709,12 @@ export function previewChords(
   }
 }
 
-export function runManualCommand(state: SessionState, action: ManualAction, selection: UISelection): ManualOutcome {
+export function runManualCommand(
+  state: SessionState,
+  action: ManualAction,
+  selection: UISelection,
+  clipboard?: Fragment,
+): ManualOutcome {
   const inputs = selectionInputs(state.score, selection)
   const rests = onlyRests(state.score, inputs)
   const command = manualLabel(action, rests)
@@ -644,10 +735,21 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
   }
   if (inputs.length === 0 || !selectionLabel(state.score, selection)) return fail('La sélection n’existe plus.')
 
+  if (action.kind === 'copy') {
+    try {
+      const { fragment } = copyFragment(state.score, inputs)
+      const notice = `Copié : ${fragmentText(fragment)}${selectionWhere(state.score, selection)}. Choisissez où coller.`
+      return { state, selection, clipboard: fragment, notice }
+    } catch (error) {
+      if (error instanceof EngineError) return fail(error.message)
+      throw error
+    }
+  }
+
   const score = structuredClone(state.score)
   let applied: Applied
   try {
-    applied = apply(score, action, selection, inputs, rests)
+    applied = apply(score, action, selection, inputs, rests, clipboard)
   } catch (error) {
     if (error instanceof EngineError) return fail(error.message)
     return fail(`Erreur interne du moteur : ${error instanceof Error ? error.message : String(error)}`)
@@ -749,5 +851,6 @@ export function runManualCommand(state: SessionState, action: ManualAction, sele
       lastChangedIds: changedIds,
     },
     selection: applied.selection,
+    ...(applied.clipboard ? { clipboard: applied.clipboard } : {}),
   }
 }

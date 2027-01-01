@@ -384,7 +384,8 @@
       if (item.action.kind === 'insert') onPrefs({ ...prefs, value: item.action.value })
       onAction(item.action)
       // Erasing ends the work on the selection; a pitch, a duration or an insertion goes on from there.
-      if (item.action.kind === 'delete') onClose()
+      // After a copy or a cut, the next tap chooses where to paste; after a paste, the result is seen whole.
+      if (['delete', 'copy', 'cut', 'paste'].includes(item.action.kind)) onClose()
     }
   }
 

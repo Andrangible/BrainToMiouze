@@ -40,6 +40,10 @@ export type GlyphName =
   | 'hide-rest'
   | 'hand-up'
   | 'hand-down'
+  | 'clipboard'
+  | 'copy'
+  | 'cut'
+  | 'paste'
   | 'chords'
   | 'chords-detect'
   | 'chords-write'
@@ -208,6 +212,25 @@ Object.assign(OTHERS, {
   // A note leaving one staff for the other, under or over it: the other hand of the piano.
   'hand-down': handMove(1),
   'hand-up': handMove(-1),
+})
+
+const outline = (d: string, width = 1.8) =>
+  `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`
+/** A small quarter note, drawn on a sheet. */
+const smallNote = (x: number, y: number) => `<g transform="translate(${x} ${y}) scale(0.55)">${NOTES.quarter}</g>`
+const board = outline('M8 4.5H5.5v17h13v-17H16') + `<rect x="8" y="2.5" width="8" height="4" rx="1.2"/>`
+
+Object.assign(OTHERS, {
+  // Two sheets, one over the other.
+  clipboard: outline('M15.5 7V3h-12v14H8') + outline('M8.5 7h12v14.5h-12z') + smallNote(8.3, 7.5),
+  copy: outline('M15.5 7V3h-12v14H8') + outline('M8.5 7h12v14.5h-12zM14.5 10.8v7M11 14.3h7'),
+  // Scissors.
+  cut:
+    `<circle cx="6.5" cy="18" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/>` +
+    `<circle cx="17.5" cy="18" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/>` +
+    outline('M8 15.6 16.5 3M16 15.6 7.5 3'),
+  // A clipboard, and an arrow onto it.
+  paste: board + outline('M12 9v8.5M8.8 14.5l3.2 3.2 3.2-3.2', 2),
 })
 
 /** A chord symbol written above a line of the staff (fixed texts of this module only). */

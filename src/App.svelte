@@ -67,9 +67,16 @@
   import ProjectsDialog from './ui/ProjectsDialog.svelte'
   import DebugSendDialog from './ui/DebugSendDialog.svelte'
   import { destinationLabel, openDestination } from './cloud/destinations'
+  import type { Fragment } from './engine/ops/clipboard'
   import RadialMenu from './ui/RadialMenu.svelte'
   import { loadRadialPrefs, type RadialPrefs, saveRadialPrefs, shortcutAction } from './ui/radial'
-  import { type ManualAction, previewChords, runManualCommand, selectionDurationInfo } from './session/manual'
+  import {
+    fragmentText,
+    type ManualAction,
+    previewChords,
+    runManualCommand,
+    selectionDurationInfo,
+  } from './session/manual'
   import type { ChordAction } from './session/chords'
   import { previousCommands, suggestedCommands } from './session/suggest'
   import { differingMeasures, keptAside, sharedTakes, versionChanges } from './session/versions'
@@ -116,12 +123,14 @@
   let changedAt = Date.now()
   let projects = $state<ProjectSummary[]>([])
   let projectsOpen = $state(false)
-  let notice = $state<{ text: string; error: boolean } | undefined>()
+  let notice = $state<{ text: string; error: boolean; copied?: boolean } | undefined>()
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   const storageAvailable = typeof indexedDB !== 'undefined'
   let selection = $state<UISelection | undefined>()
   /** The radial menu of the selection, where it opened (client coordinates); a new object reopens it. */
   let radial = $state<{ x: number; y: number } | undefined>()
+  /** Music copied or cut, for the page only: it stays when another score is opened, and can be pasted there. */
+  let clipboard = $state.raw<Fragment | undefined>()
   let scoreView = $state<ReturnType<typeof ScoreView>>()
   let radialPrefs = $state<RadialPrefs>(loadRadialPrefs())
   /** Heights of the toolbar and of the command bar, which stay on screen while the score scrolls. */
@@ -1126,11 +1135,21 @@
     if (!selection || pending) return
     chordPreview = undefined
     const before = $state.snapshot(selection)
-    const outcome = runManualCommand(session, action, before)
+    const outcome = runManualCommand(session, action, before, clipboard)
+    if (outcome.clipboard) clipboard = outcome.clipboard
+    if (outcome.notice) {
+      // A copy: the score and the history stay as they are.
+      void logEvent('manual', { action, selection: before, status: 'done', summary: outcome.notice }, projectId)
+      showNotice(outcome.notice)
+      if (notice) notice.copied = true
+      return
+    }
     const entry = outcome.state.entries.at(-1)
     void logEvent('manual', { action, selection: before, status: entry?.status, summary: entry?.summary }, projectId)
     selection = outcome.selection
     update(outcome.state)
+    // « Copié… Choisissez où coller » is over once something else is done.
+    if (notice?.copied) notice = undefined
     if (entry?.status === 'failed') showNotice(entry.summary, true)
   }
 
@@ -1627,8 +1646,15 @@
     }
     if (typing) return
     // ↑/↓ a semitone, Ctrl+↑/↓ an octave, Suppr. to erase: on the selection, without the model.
-    const action = selection ? shortcutAction(event) : undefined
-    if (action) {
+    // Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste.
+    const action = shortcutAction(event, radialPrefs.modes.paste)
+    // Text selected in the page (a summary of the history): the browser copies it.
+    if ((action?.kind === 'copy' || action?.kind === 'cut') && !getSelection()?.isCollapsed) return
+    if (action?.kind === 'paste' && !selection && clipboard) {
+      showNotice('Choisissez où coller : une note, un silence ou une mesure.', true)
+      return
+    }
+    if (action && selection) {
       event.preventDefault()
       manualCommand(action)
       return
@@ -1787,7 +1813,10 @@
       y={radial.y}
       busy={!!pending}
       prefs={radialPrefs}
-      durations={selectionDurationInfo(score, selection)}
+      durations={{
+        ...selectionDurationInfo(score, selection),
+        ...(clipboard ? { clipboard: fragmentText(clipboard) } : {}),
+      }}
       margins={{ top: topHeight, bottom: bottomHeight }}
       onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
       onAction={manualCommand}

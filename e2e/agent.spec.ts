@@ -77,6 +77,15 @@ test('runs the whole corpus in the app: selection, undo and a question', async (
   await expect(items(page).nth(12)).not.toContainText('Sélection')
 
   // Undo the last two changes with the toolbar, then redo them.
+  // The score is drawn a little after the history: wait for the double barline of the last command,
+  // between measures 2 and 3 (twice the lines of the barline before it).
+  const measures = page.getByTestId('score').locator('g.measure')
+  const lines = (measure: number) =>
+    measures
+      .nth(measure - 1)
+      .locator('> g.barLine path')
+      .count()
+  await expect.poll(async () => (await lines(2)) > (await lines(1))).toBe(true)
   const before = await notes(page).count()
   for (const back of [1, 2]) {
     await page.getByRole('button', { name: 'Annuler', exact: true }).click()

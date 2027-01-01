@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BUTTON_SIZE,
   chordFormSide,
   clampBox,
   placeChordForm,
@@ -7,6 +8,7 @@ import {
   initialNudgeValue,
   loadRadialPrefs,
   radialItems,
+  ringRadius,
   shortcutAction,
   validRatio,
 } from './radial'
@@ -27,6 +29,7 @@ describe('radial menu', () => {
       duration: 'overwrite',
       nudge: 'overwrite',
       tuplet: 'overwrite',
+      paste: 'overwrite',
     })
     expect(radialItems('note', toggled).find((item) => item.key === 'half')?.action).toMatchObject({
       mode: 'overwrite',
@@ -115,6 +118,33 @@ describe('radial menu', () => {
     expect(loadRadialPrefs(storage({ ratio: { actual: 3, normal: 3 } })).ratio).toBeUndefined()
   })
 
+  it('copies and cuts, and offers to paste once something is copied', () => {
+    const keys = (items: { key: string }[]) => items.map((item) => item.key)
+    expect(radialItems('root', DEFAULT_PREFS).find((item) => item.key === 'clipboard')?.open).toBe('clipboard')
+    // The widest ring still fits on a small phone (320 px, less the margins of the zone).
+    const root = radialItems('root', DEFAULT_PREFS).length
+    expect(2 * (ringRadius(root) + BUTTON_SIZE / 2 + 6)).toBeLessThanOrEqual(312)
+    expect(keys(radialItems('clipboard', DEFAULT_PREFS))).toEqual(['copy', 'cut'])
+    const full = radialItems('clipboard', DEFAULT_PREFS, { rests: false, clipboard: '4 notes' })
+    expect(keys(full)).toEqual(['paste', 'copy', 'cut', 'mode'])
+    expect(full[0]).toMatchObject({
+      title: 'Coller 4 notes à partir de la sélection (Ctrl+V)',
+      action: { kind: 'paste', mode: 'overwrite' },
+    })
+    const insert = full.find((item) => item.key === 'mode')!.toggle!
+    expect(insert.modes).toEqual({ ...DEFAULT_PREFS.modes, paste: 'insert' })
+    expect(loadRadialPrefs(storage(insert)).modes.paste).toBe('insert')
+
+    const press = (key: string, more = {}) =>
+      shortcutAction({ key, ctrlKey: true, metaKey: false, altKey: false, ...more }, 'insert')
+    expect(press('c')).toEqual({ kind: 'copy' })
+    expect(press('X')).toEqual({ kind: 'cut' })
+    expect(press('v')).toEqual({ kind: 'paste', mode: 'insert' })
+    expect(press('c', { ctrlKey: false, metaKey: true })).toEqual({ kind: 'copy' })
+    expect(press('c', { shiftKey: true })).toBeUndefined()
+    expect(press('c', { ctrlKey: false })).toBeUndefined()
+  })
+
   it('ties or unties from the duration sub-menu', () => {
     const tie = (tied?: boolean) =>
       radialItems('duration', DEFAULT_PREFS, { rests: false, ...(tied === undefined ? {} : { tied }) }).find(
@@ -173,7 +203,8 @@ describe('radial menu', () => {
     expect(show?.title).toContain('Montrer')
     expect(shortcutAction({ key: 'v', ctrlKey: false, metaKey: false, altKey: false })).toEqual({ kind: 'hide' })
     expect(shortcutAction({ key: 'j', ctrlKey: false, metaKey: false, altKey: false })).toEqual({ kind: 'enharmonic' })
-    expect(shortcutAction({ key: 'v', ctrlKey: true, metaKey: false, altKey: false })).toBeUndefined()
+    // With Ctrl, V pastes.
+    expect(shortcutAction({ key: 'v', ctrlKey: true, metaKey: false, altKey: false })?.kind).toBe('paste')
   })
 })
 

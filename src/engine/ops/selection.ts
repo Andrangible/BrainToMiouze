@@ -24,6 +24,8 @@ export interface SelectedEvent {
   event: Event
   /** When a single head of a chord was selected. */
   head?: NoteHead
+  /** All the heads selected one by one in this event; absent when the event was selected whole. */
+  heads?: NoteHead[]
   /** 0-based voice of the event in its measure. */
   voice: number
 }
@@ -44,15 +46,22 @@ export function resolveSelection(score: Score, selection: SelectionInput = {}): 
   if (score.staves.length === 0) throw new EngineError('The score has no staff yet')
   if (selection.notes && selection.notes.length > 0) {
     const events: SelectedEvent[] = []
-    const seen = new Set<string>()
+    const seen = new Map<string, SelectedEvent>()
     for (const id of selection.notes) {
       // The score view writes "C4#n274": accept the id copied with its pitch or its "#".
       const location = locate(score, id.slice(id.lastIndexOf('#') + 1))
       if (!location) throw new EngineError(`Unknown note id "${id}": use ids from the score view or the selection`)
-      if (seen.has(location.event.id)) continue
-      seen.add(location.event.id)
       const { staff, measureIndex: measure, event, head, voice } = location
-      events.push({ staff, measure, event, head, voice })
+      const known = seen.get(event.id)
+      if (known) {
+        // Another head of the same chord, or the whole chord.
+        if (!head) delete known.heads
+        else if (known.heads && !known.heads.includes(head)) known.heads.push(head)
+        continue
+      }
+      const entry: SelectedEvent = { staff, measure, event, head, voice, ...(head ? { heads: [head] } : {}) }
+      seen.set(event.id, entry)
+      events.push(entry)
     }
     const order = (entry: SelectedEvent) => score.staves.indexOf(entry.staff) * 1e6 + entry.measure * 10 + entry.voice
     const indexIn = (entry: SelectedEvent) =>

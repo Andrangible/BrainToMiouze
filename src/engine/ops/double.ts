@@ -1,9 +1,8 @@
-import { restValuesToFill } from '../measure'
 import { eventLength, measureLength } from '../model/duration'
 import { add, type Fraction, ZERO } from '../model/fraction'
 import { newId } from '../model/ids'
-import { transposeOctaves } from '../model/pitch'
-import type { Event, Score, Spanner, Staff, TupletRef } from '../model/types'
+import type { Event, Score, Spanner, Staff } from '../model/types'
+import { Cloner, writtenOut } from './clone'
 import { EngineError, type OpResult } from './errors'
 import { changedIdsOf } from './insertNotes'
 import { rangeWarnings } from './pitches'
@@ -21,65 +20,6 @@ export interface DoubleParams {
   octaves?: number
 }
 
-class Cloner {
-  readonly ids = new Map<string, string>()
-  private readonly tuplets = new Map<string, TupletRef>()
-
-  constructor(
-    private readonly score: Score,
-    private readonly octaves: number,
-  ) {}
-
-  event(event: Event): Event {
-    let tuplet: TupletRef | undefined
-    if (event.tuplet) {
-      tuplet = this.tuplets.get(event.tuplet.id) ?? { ...event.tuplet, id: newId(this.score, 't') }
-      this.tuplets.set(event.tuplet.id, tuplet)
-    }
-    const base = { id: newId(this.score, 'e'), value: event.value, dots: event.dots, ...(tuplet ? { tuplet } : {}) }
-    this.ids.set(event.id, base.id)
-    if (event.kind === 'rest') return { kind: 'rest', ...base }
-    return {
-      kind: 'note',
-      ...base,
-      heads: event.heads.map((head) => ({
-        id: newId(this.score, 'n'),
-        pitch: transposeOctaves(head.pitch, this.octaves),
-        tieToNext: head.tieToNext,
-      })),
-      articulations: [...event.articulations],
-      ...(event.ornament
-        ? {
-            ornament:
-              event.ornament.type === 'trill'
-                ? {
-                    type: 'trill' as const,
-                    ...(event.ornament.auxiliary
-                      ? { auxiliary: transposeOctaves(event.ornament.auxiliary, this.octaves) }
-                      : {}),
-                    ...(event.ornament.lineEnd ? { lineEnd: event.ornament.lineEnd } : {}),
-                  }
-                : { ...event.ornament },
-          }
-        : {}),
-      ...(event.tremolo ? { tremolo: event.tremolo } : {}),
-      ...(event.graces
-        ? { graces: event.graces.map((grace) => ({ pitch: transposeOctaves(grace.pitch, this.octaves) })) }
-        : {}),
-    }
-  }
-
-  /** Trill lines point to the copied events, or are dropped when their end was not copied. */
-  fixTrillLines(events: Event[]): void {
-    for (const event of events) {
-      if (event.kind !== 'note' || event.ornament?.type !== 'trill' || !event.ornament.lineEnd) continue
-      const mapped = this.ids.get(event.ornament.lineEnd)
-      if (mapped) event.ornament.lineEnd = mapped
-      else delete event.ornament.lineEnd
-    }
-  }
-}
-
 interface Placed {
   measure: number
   offset: Fraction
@@ -95,16 +35,7 @@ function staffTimeline(score: Score, staff: Staff, voice: number): Placed[] {
   staff.measures.forEach((measure, index) => {
     let position = ZERO
     for (const event of voiceEvents(measure, voice) ?? []) {
-      const parts: Event[] =
-        event.kind === 'rest' && event.fullMeasure
-          ? restValuesToFill(ZERO, measureLength(score.measures[index].time)).map((value) => ({
-              kind: 'rest',
-              id: event.id,
-              value,
-              dots: 0,
-            }))
-          : [event]
-      for (const part of parts) {
+      for (const part of writtenOut(event, measureLength(score.measures[index].time))) {
         result.push({ measure: index, offset: position, event: part })
         position = add(position, eventLength(part))
       }
