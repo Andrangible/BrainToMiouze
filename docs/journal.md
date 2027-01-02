@@ -867,6 +867,13 @@ Demandé par André : passer à la figure précédente ou suivante sans fermer l
   - **Dans l'application actuelle**, en simulation : deux contacts de la paume pendant un trait de sélection l'annulent et commencent un zoom. La bande d'essai fait son propre défilement et ignore les touchers pendant que le stylet écrit et une demi-seconde après.
   - **La page** : huit essais de l'appareil ; deux séances de 30 pages (18 formes, 8 fois chacune, têtes, groupes, gestes, 12 mesures), mélangées mais les mêmes sur chaque appareil ; reprise où l'on s'est arrêté ; export JSON. Seulement essayée avec le stylet simulé de Chromium.
 
+- **Écriture manuscrite : séance 1 d'André et premières règles** (2 janv. 2027, Surface, Chrome). 30 pages, 203 cases, aucune vide, aucun trait annulé par le navigateur.
+  - **Stylet de la Surface** : survol vu, pression, inclinaison, 230 à 270 points par seconde. Gomme : `button` 5, `buttons` 32. Bouton enfoncé avant le contact : `button` 2, puis menu contextuel au lever ; enfoncé pendant un trait : rien n'est signalé. Stylet immobile : menu contextuel au lever, trait non annulé. Paume : aucun toucher pendant la séance.
+  - **Son écriture** : très régulière. Têtes noires en court trait oblique, hampes droites, têtes d'abord, puis hampes, puis ligatures. Hampe et crochet d'une croche descendante en un seul trait.
+  - **Règles sur les traits** (`src/ink/recognize.ts`) : 175 cases sur 203 au premier passage, avant tout réglage ; 203 sur 203 après réglage **sur ces mêmes tracés** (dont les 12 mesures entières), hauteurs 198 sur 202. Ce score n'est pas une justesse attendue. Tracés déformés (largeur, inclinaison de 6°, traits déplacés de 0,1 ou 0,2 interligne, ordre mélangé) : 193 à 203.
+  - **Par symbole entier**, sur les 144 symboles isolés : réseau entraîné sur HOMUS, sans rien de son écriture, 144 sur 144 (deux entraînements ; échelle des tailles calée sur ses tracés) ; modèles de sa main 88 % avec un exemple par forme, 94 % avec quatre. Le réseau ne lit ni ligature, ni accord, ni hauteur, ni mesure.
+  - **Suite** : règles figées jusqu'à la séance 2, qui les jugera (`scripts/ink-bench.ts --session 2`).
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

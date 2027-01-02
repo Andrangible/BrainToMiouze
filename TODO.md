@@ -8,7 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
-- **Page d'essai du stylet** (2 janv. 2027) : ouvrir `ink-test.html` sur la Surface et la Tab S9 (Chrome). Faire les huit essais de l'appareil sur les deux, puis la séance 1 sur l'appareil préféré et la séance 2 **un autre jour** ; sur l'autre appareil, une dizaine de pages suffisent. « Exporter les tracés » et joindre les fichiers à la conversation. La bande est-elle assez grande, le défilement au doigt commode, la paume gênante ?
+- **Page d'essai du stylet** : séance 1 faite sur la Surface (2 janv. 2027). Reste la séance 2, **un autre jour**, sur la Surface ; et sur la Tab S9 les huit essais de l'appareil et une dizaine de pages de la séance 1. « Exporter les tracés » et joindre les fichiers à la conversation.
 - « Transcrire » sans le modèle (2 janv. 2027) : une prise au FP-7 et une au micro, sur une partition vide et sur une partition à plusieurs portées ; les questions posées (portée, mesure) conviennent-elles ? Chanter trop bas ou trop haut pour un instrument : l'octave est-elle bien choisie ?
 - **Flèches autour du menu radial** (2 janv. 2027) : ouvrir le menu sur une note, passer de note en note avec ← et →, aussi dans le sous-menu Durée ; ↑ et ↓ dans un accord ou entre deux voix. Le menu rejoint la note 0,6 s après le dernier toucher : trop tôt, trop tard ? Les flèches sont-elles assez grandes sur le Pixel, et la note assez visible sous un bouton translucide ? Des raccourcis clavier (←/→, Alt+↑/↓ comme dans MuseScore) seraient-ils utiles ?
 - **Écoute au tempo du bouton ♩** (1er janv. 2027) : appui long sur ♩, changer le tempo, puis Écouter ; le changer aussi pendant l'écoute, au curseur. La reprise au nouveau tempo est-elle assez nette (les notes tenues sont réattaquées) ?
@@ -70,7 +70,7 @@ Le marqueur, le lasso, le stylet et les plages sur plusieurs portées sont faits
 Décisions dans `CLAUDE.md` (« Plus tard : stylet »), comparaison des approches dans `docs/journal.md` (2 janv. 2027).
 
 1. **Page d'essai** (`ink-test.html`) : faite, à essayer par André (ci-dessus).
-2. **Banc d'essai hors de l'application**, sur ses tracés : règles sur les traits, modèles de sa main (nuage de points et nombre de traits), petit réseau entraîné sur HOMUS, chacun avec et sans la durée de la mesure. Régler sur la séance 1, tester sur la séance 2. Compter à part les erreurs signalées, les erreurs silencieuses, les hauteurs fausses et les symboles laissés en attente. Prendre le réseau s'il enlève au moins la moitié des erreurs restantes.
+2. **Banc d'essai** : règles sur les traits écrites et réglées sur la séance 1 (`src/ink/`, `scripts/ink-bench.ts`). Ne plus les régler avant d'avoir mesuré la séance 2. Ajouter le petit réseau seulement s'il enlève au moins la moitié des erreurs restantes. Compter à part les erreurs silencieuses, les hauteurs fausses et les symboles laissés en attente.
 3. **Bande d'écriture dans l'application**, sans reconnaissance : portée, clé, armure et notes des mesures choisies, défilement, annulation trait par trait.
 4. **Opération du moteur** qui écrit les symboles reconnus (`writeEvents`) : refuser une mesure trop pleine (elle écraserait la suivante sans erreur), garder les ids, liaisons et articulations des notes présentes. Une étape d'annulation par reconnaissance.
 5. **Reconnaissance** par le bouton de la bande. Première version, une voix : ronde à croche (crochet ou ligature simple), point, silences correspondants, ♯ ♭ ♮, effacement.
