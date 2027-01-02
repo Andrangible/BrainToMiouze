@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Essai du stylet — BrainToMiouze</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --accent: #2f6fde;
+        --muted: color-mix(in srgb, currentColor 65%, transparent);
+        --line: color-mix(in srgb, currentColor 18%, transparent);
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 90rem;
+        padding: 1rem;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      section {
+        border-top: 1px solid var(--line);
+        padding-top: 0.25rem;
+      }
+      button,
+      select {
+        font: inherit;
+      }
+      button {
+        min-height: 2.75rem;
+        padding: 0.4rem 1rem;
+        border-radius: 0.5rem;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      .end {
+        margin-left: auto;
+      }
+      #error {
+        color: #d33;
+      }
+      #steps {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.4rem 0.75rem;
+        align-items: center;
+      }
+      #pad {
+        display: grid;
+        place-items: center;
+        height: 11rem;
+        margin: 0.75rem 0;
+        padding: 0 1rem;
+        border: 2px dashed var(--line);
+        border-radius: 0.5rem;
+        text-align: center;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #strip {
+        margin: 0.5rem 0;
+        overflow: hidden;
+        border: 1px solid #bbb;
+        border-radius: 0.5rem;
+        background: #fff;
+        color: #111;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #models {
+        display: flex;
+        width: max-content;
+        background: #f3f5f9;
+      }
+      .model {
+        box-sizing: border-box;
+        flex: none;
+        padding: 0.4rem 0.5rem;
+        border-right: 1px solid #ccc;
+        text-align: center;
+        font-size: 0.85rem;
+      }
+      .model > span {
+        display: block;
+        min-height: 2.4em;
+        line-height: 1.2;
+      }
+      .model > div {
+        display: grid;
+        place-items: center;
+        height: 8.5rem;
+        overflow: hidden;
+      }
+      .model svg {
+        display: block;
+      }
+      #ink {
+        display: block;
+        width: 100%;
+        cursor: crosshair;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Essai du stylet</h1>
+    <p class="hint">
+      Cette page enregistre votre écriture pour choisir comment la reconnaître. Elle ne reconnaît encore rien. Les
+      tracés restent sur cet appareil jusqu’à ce que vous les exportiez.
+    </p>
+    <p id="error" role="alert"></p>
+
+    <section>
+      <h2>1. Le stylet et l’appareil</h2>
+      <p class="hint">Choisissez un essai, puis suivez la consigne dans le cadre.</p>
+      <div id="steps"></div>
+      <div id="pad">Choisissez un essai ci-dessus.</div>
+    </section>
+
+    <section>
+      <h2>2. Écrire</h2>
+      <p class="hint">
+        Recopiez chaque modèle dessous, à votre façon habituelle. Le stylet écrit, le doigt fait défiler. Vous pouvez
+        vous arrêter quand vous voulez et reprendre plus tard. Faites la séance 2 un autre jour : elle sert à vérifier.
+      </p>
+      <div class="row">
+        <button id="session-1" class="primary">Séance 1</button>
+        <span id="session-1-info" class="hint"></span>
+        <button id="session-2">Séance 2</button>
+        <span id="session-2-info" class="hint"></span>
+      </div>
+      <div id="writing" hidden>
+        <h2 id="page-title"></h2>
+        <div id="board">
+          <div class="row">
+            <button id="undo">Annuler le trait</button>
+            <button id="clear">Tout refaire</button>
+            <button id="left" aria-label="Défiler vers la gauche">◀</button>
+            <button id="right" aria-label="Défiler vers la droite">▶</button>
+            <label class="hint"
+              >Taille
+              <select id="size">
+                <option value="12">petite</option>
+                <option value="16" selected>moyenne</option>
+                <option value="20">grande</option>
+                <option value="24">très grande</option>
+              </select></label
+            >
+            <button id="previous" class="end">Page précédente</button>
+            <button id="validate" class="primary">Valider</button>
+          </div>
+          <p id="page-info" class="hint" role="status"></p>
+          <div id="strip">
+            <div id="models"></div>
+            <canvas id="ink"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Les tracés</h2>
+      <div class="row">
+        <button id="export" disabled>Exporter les tracés</button>
+        <button id="erase">Tout effacer…</button>
+        <span id="export-info" class="hint" role="status"></span>
+      </div>
+    </section>
+
+    <script type="module" src="/src/ink-test/main.ts"></script>
+  </body>
+</html>

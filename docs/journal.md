@@ -858,6 +858,15 @@ Demandé par André : passer à la figure précédente ou suivante sans fermer l
 - Sur un téléphone, l'anneau et ses flèches prennent presque toute la largeur (344 px sur 360) : il ne peut plus guère se décaler vers la note. Les boutons qui couvrent la sélection sont donc translucides, dès l'ouverture du menu. Essayé d'abord avec tout l'anneau pâle : les symboles devenaient difficiles à lire.
 - Essayé seulement dans Chromium (Pixel 7, 360 px, ordinateur) : reste à essayer par André.
 
+- **Écriture manuscrite : exploration et page d'essai** (2 janv. 2027, demandé par André). Comparaison de quatre approches, puis `ink-test.html` pour les mesurer sur sa propre écriture.
+  - **Mesures sur HOMUS** (15 200 symboles, 100 musiciens), hors du dépôt, sur 13 symboles utiles, isolés, musiciens de test absents de l'entraînement : réseau à convolutions de 118 000 paramètres 97,0 % (de 82 à 100 % selon le musicien), 98,8 % avec quelques exemples du musicien ; nuage de points ($P) 90,0 % avec trois quarts des exemples du musicien, environ 95 % en comptant aussi les traits (un peu optimiste), 60 à 71 % avec quelques tracés d'autres personnes. Ce sont des plafonds : symboles déjà séparés, sans portée ni voisins.
+  - **Durée de la mesure** (mesures en 4/4 simulées, séparation parfaite) : mesures entièrement justes de 84 à 93 % avec le réseau ; elle signale environ 9 mesures fausses sur 10, mais ni une hauteur ni une altération fausse.
+  - **Incertain** : regrouper les traits, les ligatures et la hauteur dans une vraie mesure, rien de mesuré ni de trouvé. La page fait donc aussi recopier des mesures entières.
+  - **Sources** : HOMUS « License: Unknown » dans apacha/OMR-Datasets, page officielle inaccessible depuis le conteneur. Deux brevets de MyScript (US 9,424,823 et 9,711,117), non lus : risque accepté par André.
+  - **Stylet** : Chromium sur Android prend un contact avec le bouton du S Pen enfoncé pour une sélection de texte (lu dans son code) ; aucune fonction importante ne doit en dépendre.
+  - **Dans l'application actuelle**, en simulation : deux contacts de la paume pendant un trait de sélection l'annulent et commencent un zoom. La bande d'essai fait son propre défilement et ignore les touchers pendant que le stylet écrit et une demi-seconde après.
+  - **La page** : huit essais de l'appareil ; deux séances de 30 pages (18 formes, 8 fois chacune, têtes, groupes, gestes, 12 mesures), mélangées mais les mêmes sur chaque appareil ; reprise où l'on s'est arrêté ; export JSON. Seulement essayée avec le stylet simulé de Chromium.
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

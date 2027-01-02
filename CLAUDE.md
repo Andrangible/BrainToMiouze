@@ -210,7 +210,13 @@ La voix est le mode d'utilisation principal, sur ordinateur comme sur téléphon
 
 **Plus tard : stylet**
 
-Le stylet viendra après le MVP, en deux temps : d'abord entourer une zone pour la sélectionner, puis l'écriture manuscrite de notes. Le LLM pourra alors aider à corriger la reconnaissance. Pistes pour la sélection (lasso à la souris ou au stylet, marqueur au doigt) : `TODO.md`.
+Le stylet viendra après le MVP, en deux temps : d'abord entourer une zone pour la sélectionner, puis l'écriture manuscrite de notes. Pistes pour la sélection (lasso à la souris ou au stylet, marqueur au doigt) : `TODO.md`.
+
+Écriture manuscrite, décidé avec André le 2 janv. 2027 (plan et étapes dans `TODO.md`, comparaison et mesures dans `docs/journal.md`) :
+
+- On écrit dans une **bande agrandie**, séparée de la partition, qui défile pour montrer plusieurs mesures. Un bouton de la bande lance la reconnaissance : rien ne change sous le stylet avant.
+- Approche mélangée : règles sur les traits, petit classeur, puis durée de la mesure pour repérer les erreurs. Pas de LLM dans la boucle du stylet.
+- HOMUS (données de recherche sans licence affichée) peut servir à entraîner et à mesurer ; ses fichiers n'entrent jamais dans le dépôt.
 
 ## Lecture audio
 
@@ -456,12 +462,13 @@ Lancement local : Node 22.12 ou plus (`.nvmrc` : 24 ; le Node 18 d'Ubuntu ne dé
 | `npm run check:strict` | Envoie les outils stricts à la vraie API de Claude (Haiku, quelques centimes) et dit si elle les accepte : la taille de la grammaire stricte n'est connue que d'elle. `-- --margin` mesure la place restante, en paramètres entiers obligatoires. Clé : `ANTHROPIC_API_KEY` ou `BTM_ANTHROPIC_API_KEY` |
 | `npm run validate:xml` | Régénère `examples/test-score.musicxml` et le valide avec la XSD MusicXML 4.0 (`tools/musicxml-xsd/`) |
 | `npm run format` | Prettier (sans point-virgule, guillemets simples, 120 colonnes) |
-| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) : l'application (`index.html`) et la page d'essai de Whisper (`whisper-test.html`) |
+| `npm run build` | Build statique dans `dist/` (`BASE_PATH=/BrainToMiouze/` pour GitHub Pages) : l'application (`index.html`) et les pages d'essai de Whisper (`whisper-test.html`) et du stylet (`ink-test.html`) |
 
 Tests Playwright (`e2e/`) : jamais de vrai micro ni de vrai modèle, les API du navigateur sont simulées.
 
 - `agent.spec.ts` : tout le corpus rejoué dans l'application avec les appels de référence (une seconde série d'appels peut se calculer sur les résultats de la première, `then` de `ReferenceAnswer` : ids lus par `get_score_view`) (sélection de mesure, « Annule », question `ask_user`, annuler/rétablir).
 - `voice.spec.ts` : reconnaissance et synthèse vocales simulées (commande dictée puis envoyée, corrigée avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, phrases ajoutées en mode manuel, tournures listées dans les réglages) ; `whisper-boost.spec.ts` : faux Whisper (`?whisper=fake`, `window.__whisperText`) ; `whisper-test.spec.ts` : page d'essai de Whisper (chargement raté expliqué, `?models=`, isolée par le service worker et hors de son cache).
+- `ink-test.spec.ts` : page d'essai du stylet (traits au stylet gardés, exportés en interlignes, défilement au doigt, paume pendant un trait, essai de l'appareil, hors des fichiers hors ligne).
 - `cost.spec.ts` : API de Claude simulée (`page.route`) : coût d'une commande et total, liste des modèles du compte, prix dans les réglages.
 - `voice-colors.spec.ts` : bouton des couleurs à trois états (note changée au menu en bleu, puis en vert dans sa voix, puis en noir ; choix gardé).
 - `zoom.spec.ts` : pincement par les événements tactiles de Chromium, qui suit les doigts, Ctrl+molette, boutons et mémoire du zoom, sélection gardée visible, défilement de côté ; `touch.spec.ts` : glisser pour sélectionner, historique replié et partage de l'export sur téléphone, sélection gardée visible quand le clavier s'ouvre (page raccourcie de 300 px) ; `selection.spec.ts` : plage sur plusieurs portées (glisser vers le bas, Maj+clic) sans texte sélectionné, marqueur à la souris (Alt), lasso au stylet (événements `pen` de Chromium), marqueur au doigt sans défilement, fenêtre des réglages qui ne fait pas défiler la page ; `history.spec.ts` : repli de l'historique.
@@ -518,6 +525,10 @@ src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts 
                        de l'application, modèle du renfort ; chargé à la demande), decode.ts (son d'une phrase décodé à 16 kHz),
                        whisperWorker.ts / whisperClient.ts (Whisper en renfort dans un worker, et son côté page), boost.ts
                        (Whisper en renfort : son enregistré pendant la dictée, lecture de Whisper qui suit la phrase)
+src/ink-test/          page d'essai du stylet (ink-test.html), rien n'y est reconnu : plan.ts (symboles et mesures à recopier,
+                       notation compacte, modèles MEI), strip.ts (bande agrandie : le stylet écrit, le doigt fait
+                       défiler, paume ignorée), record.ts (traits en interlignes, essai de l'appareil), store.ts
+                       (IndexedDB à part), main.ts (séances, export JSON)
 src/whisper-test/      page d'essai de Whisper (whisper-test.html) : appareil, chargement, dictée ou fichiers, comparaison, rapport
 src/audio/             entrée audio : input.ts (AudioInput : micro, AudioWorklet, décompte), monitor.ts (attaques en
                        direct, fin après un silence), latency.ts (latence du décompte mesurée sur ses clics), anticipate.ts (tournures qui annoncent de la musique : anticipation et relais), beat.ts (témoin des temps, tempo tapé),
