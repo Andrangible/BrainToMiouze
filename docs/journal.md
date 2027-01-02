@@ -462,6 +462,19 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 2 janv. 2027 — « Transcrire » sans le modèle
+
+Demandé par André : le bouton « Transcrire » proposé après une prise écrit la prise par des règles fixes (`src/session/transcribe.ts`), sans modèle, sans clé d'API et hors ligne. Le moteur écrivait déjà les notes (`insertCapture`) ; seuls les choix du modèle sont remplacés. Les règles sont dans `CLAUDE.md` (« Transcription directe »).
+
+**Comparaison avec les choix du modèle**, rejoués sur le moteur d'aujourd'hui (`transcribe.test.ts` lit les exports de `corpus-dictee/`) :
+
+- Prises du 7 au 13 déc. : même partition pour la plupart (c1, c2, c3, c6, c8 et c9 des premières séances, prises au clavier et fichiers des 10 et 11 déc.), et pour celle du 13 déc. une fois la même mesure choisie.
+- Différences : c7 du 7 déc. (le modèle n'avait gardé que la note du haut et donné un tempo) ; c1 du 10 déc. (le modèle avait écrit la prise deux fois, haut puis bas) ; c2 du 10 déc. (le modèle n'avait pas posé d'armure, la règle pose mi bémol majeur, et ne passe pas de tempo) ; prélude de Chopin du 12 déc. (le modèle avait écrit en 4/4 sans demander, la règle demande).
+- Prises du 18 au 21 déc. (comparées hors du dépôt) : même partition pour les « transcris » sans consigne, à mesure égale. Trois prises sans instantané (une du 15 déc., deux du 18) n'ont pas pu être comparées.
+- **Un cas moins bon** : la prise au micro du 20 déc., avec un décompte à 90. Sans tempo passé, le suivi du moteur dérive de 90 à 120 : 46 mesures et 246 liaisons de prolongation, contre 37 et 79 quand le modèle passait 89. La règle « décompte : pas de tempo » est gardée (elle vient de c2 du 10 déc., que le tempo estimé change) ; c'est le suivi du tempo après un décompte qu'il faut revoir (`TODO.md`).
+
+**Pas vérifié** : le changement d'octave sur du vrai chant (testé sur des mélodies synthétiques seulement).
+
 ### 1er janv. 2027 — Copier, couper et coller au menu radial
 
 Demandé par André. Sous-menu Copier et coller (dixième bouton de l'anneau principal) et Ctrl+C, Ctrl+X, Ctrl+V, sans le modèle. Le `Cloner` de `double.ts` est partagé (`src/engine/ops/clone.ts`) ; le morceau copié, ses règles et le collage sont dans `src/engine/ops/clipboard.ts`.

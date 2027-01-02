@@ -181,7 +181,15 @@ const UNCHANGED =
   'Another call with the same tempo or a rewriting by hand would not make it cleaner: tell the user that the score is ' +
   'the same as before, and ask which measures are wrong if the command does not say'
 
-export function insertCapture(score: Score, params: InsertCaptureParams): OpResult {
+/** What `insertCapture` wrote, for a summary made without the model. */
+export interface InsertCaptureResult extends OpResult {
+  /** Tempo read: quarter notes per minute, where it comes from, and the slowest and fastest followed. */
+  reading: Pick<Rendered, 'qpm' | 'tempo' | 'clickQpm' | 'range'>
+  /** The staves written, with their first and last measures (1-based). */
+  places: { staff: Staff; from: number; to: number }[]
+}
+
+export function insertCapture(score: Score, params: InsertCaptureParams): InsertCaptureResult {
   const before = writtenText(score)
   const capture = findCapture(score, params.capture)
   const staff = findStaff(score, params.staff)
@@ -235,6 +243,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   const changedIds: string[] = []
   const warnings: string[] = []
   const written: string[] = []
+  const places: InsertCaptureResult['places'] = []
   let first: Rendered | undefined
   const render = (target: { staff: Staff; hand?: Hand }, layer?: 1 | 2): Rendered =>
     renderCapture({
@@ -306,6 +315,7 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
           `measures ${start.index + 1}–${lastMeasure + 1}: ${layer.rendered.count} note(s) or chord(s)${register}`,
       )
     }
+    places.push({ staff: target.staff, from: Math.min(...measures) + 1, to: Math.max(...measures) + 1 })
     if (layers.length > 1) {
       const held = layers[rendered.heldLayer === 1 ? 0 : 1].voice
       hideHeldRests(
@@ -320,9 +330,12 @@ export function insertCapture(score: Score, params: InsertCaptureParams): OpResu
   }
   if (!first) throw new EngineError(`${capture.id} is empty: nothing was heard`)
   const section = sectionText(params.from, params.to)
+  const { qpm, tempo, clickQpm, range } = first
   return {
     changedIds,
     warnings,
+    reading: { qpm, tempo, clickQpm, range },
+    places,
     summary:
       `Wrote ${capture.id}${section ? ` ${section}` : ''} (keep ${params.keep}${split ? ', shared between the hands' : ''}) ` +
       `${written.join('; ')}; ` +

@@ -14,6 +14,8 @@ export interface PendingCommand {
   /** Date.now() when the command was sent, for the elapsed time shown while it runs. */
   startedAt: number
   calls: ToolCallLog[]
+  /** Done by fixed rules, without the model. */
+  direct?: boolean
   notice?: string
   question?: PendingQuestion
 }

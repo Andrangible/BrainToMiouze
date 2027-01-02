@@ -252,11 +252,20 @@ export function agentHistory(state: SessionState): HistoryEntry[] {
     .map((entry) => ({
       command:
         entry.kind === 'manual'
-          ? `(done by the user from the menu, without you) ${entry.command}${entry.selection ? `; selection: ${entry.selection}` : ''}`
+          ? `(done by the user from the menu, without you) ${entry.command}${entry.selection ? `; selection: ${entry.selection}` : ''}${captureCalls(entry)}`
           : `${entry.command}${entry.selection ? ` [selection: ${entry.selection}]` : ''}`,
       summary: entry.summary,
       status: entry.status,
     }))
+}
+
+/**
+ * The captures written without the model (`transcribe.ts`), as calls: « Corrige le rythme » writes them
+ * again with the same staff, chords and tempo.
+ */
+function captureCalls(entry: SessionEntry): string {
+  const calls = entry.calls.filter((call) => call.ok && call.name === 'insert_capture')
+  return calls.map((call) => `; insert_capture ${JSON.stringify(call.input)}`).join('')
 }
 
 const FRENCH_STEPS: Record<Pitch['step'], string> = { C: 'do', D: 'ré', E: 'mi', F: 'fa', G: 'sol', A: 'la', B: 'si' }

@@ -36,6 +36,7 @@
     onClearSelection: () => void
     /** Likely next commands, sent with one tap. */
     suggestions?: Suggestion[]
+    onSuggest?: (suggestion: Suggestion) => void
     /** Previous commands, the last one first: ↑ and ↓ in the field go through them, as in a shell. */
     previous?: string[]
     /** The browser can record music: shows the record button. */
@@ -81,6 +82,7 @@
     onStop,
     onClearSelection,
     suggestions = [],
+    onSuggest,
     previous = [],
     recorder = false,
     recording,
@@ -174,10 +176,10 @@
   }
 
   /** A suggestion is sent as it is; what is being written stays in the field. */
-  function suggest(command: string): void {
+  function suggest(suggestion: Suggestion): void {
     if (busy) return
     cancelAutoSend()
-    onSubmit(command)
+    onSuggest?.(suggestion)
   }
 
   const showSuggestions = $derived(
@@ -492,12 +494,7 @@
       {#if showSuggestions}
         <span class="suggestions" role="group" aria-label="Commandes proposées" data-testid="suggestions">
           {#each suggestions as suggestion (suggestion.label)}
-            <button
-              type="button"
-              class="suggestion"
-              title={suggestion.command}
-              onclick={() => suggest(suggestion.command)}
-            >
+            <button type="button" class="suggestion" title={suggestion.command} onclick={() => suggest(suggestion)}>
               {suggestion.label}
             </button>
           {/each}
