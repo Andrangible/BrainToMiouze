@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { findTool } from '../agent/tools'
 import { pianoNotes } from '../audio/analyze'
 import { expectsRecording } from '../audio/anticipate'
@@ -17,6 +17,9 @@ import type { UISelection } from './selection'
 import { agentHistory, newSession, recordCapture, redo, type SessionEntry, type SessionState, undo } from './session'
 import { suggestedCommands } from './suggest'
 import { type DirectAction, frenchWarning, octaveShift, runDirect } from './transcribe'
+
+// The long takes of the corpus take a few seconds each, more on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 
 /** What is written, whatever the ids. */
 const written = (score: Score) =>

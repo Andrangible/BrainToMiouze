@@ -230,6 +230,61 @@ describe('renderCapture', () => {
     expect(steady.rendered.clickQpm).toBeUndefined()
   })
 
+  describe('long takes after a count-in at 90', () => {
+    /** Timing errors of a player (ms), up to 40, without a pattern the music could follow. */
+    const human = [12, -34, 39, -8, 27, -36, 5, 33, -21, -29, 40, 16, -38, 9, -14, 36, -40, 22, 3, -25, 31, -11, 38]
+    /** Plays the measures after a count-in, `bend` giving the played time of each written time (seconds). */
+    const play = (measures: string[], bend = (time: number) => time, time: [number, number] = [4, 4]) => {
+      const s = score(...time)
+      const played = performance(measures.join(' | '), { click: true, jitter: human })
+      const notes = played.notes.map((note) => ({ ...note, start: bend(note.start) }))
+      const capture = addCapture(s, { ...played, notes })
+      const timeline = new Timeline(s)
+      const rendered = renderCapture({ capture, timeline, anchor: 0, grid: 'auto', keep: 'both' })
+      return { text: inputsText(rendered.notes, timeline, rendered.regionStart), rendered }
+    }
+    const repeated = (...measures: string[]) => Array.from({ length: 24 }, (_, i) => measures[i % measures.length])
+    const melody = repeated('C3q E4q G4e A4e G4q', 'F3h A4q G4q', 'G3q. D4e F4q E4q', 'C3q G4q E4h')
+
+    it('stays at the tempo of a player who stays at it', () => {
+      const { text, rendered } = play(melody)
+      expect(text).toBe(melody.join(' | '))
+      expect(Math.abs(rendered.qpm! - 90)).toBeLessThan(2)
+    })
+
+    it('follows a tempo that breathes by phrases, or settles away from the count-in', () => {
+      // ±6 % over four measures (10.7 s).
+      const breathing = (time: number) => time + 0.06 * (10.67 / (2 * Math.PI)) * Math.sin((time * 2 * Math.PI) / 10.67)
+      expect(play(melody, breathing).text).toBe(melody.join(' | '))
+      expect(play(melody, (time) => time * 1.12).text).toBe(melody.join(' | '))
+    })
+
+    it('keeps the beat of the count-in under syncopations', () => {
+      const syncopated = repeated('C3e E4q G4e A4q G4q', 'F3q. A4q. G4q')
+      // The second note of 3 + 3 + 2 is written across the middle of the measure.
+      const written = syncopated.join(' | ').replaceAll('A4q.', 'A4e~ A4q')
+      expect(play(syncopated).text).toBe(written)
+    })
+
+    it('ends off the beat, and reads 6/8', () => {
+      const offbeat = [...melody.slice(0, 23), 'C3q G4q E4e D4e C4e E4e']
+      expect(play(offbeat).text).toBe(offbeat.join(' | '))
+      const compound = repeated('C3e E4e G4e A4q G4e', 'F3q. A4e G4e F4e')
+      expect(play(compound, undefined, [6, 8]).text).toBe(compound.join(' | '))
+    })
+
+    it('puts the barlines back on the basses after a free passage', () => {
+      // One measure played much slower: the pulse of the count-in would find a beat more in it.
+      const slowed = (time: number) => {
+        const [from, to] = [10.5 + 0.67, 10.5 + 0.67 + 8 / 3]
+        return time + 0.25 * (Math.min(Math.max(time, from), to) - from)
+      }
+      const text = play(melody, slowed).text.split(' | ')
+      expect(text).toHaveLength(24)
+      expect(text.slice(8)).toEqual(melody.slice(8))
+    })
+  })
+
   it('puts a tapped rhythm on given pitches', () => {
     const taps = render('xq xq xe xe xq', { taps: true }, { keep: 'rhythm', sequence: [['C4'], ['E4']] })
     expect(taps.text).toBe('C4q E4q C4e E4e C4q')

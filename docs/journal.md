@@ -462,6 +462,18 @@ Web MIDI sous Android : des rapports contradictoires selon les appareils ; aucun
   - **Vérifié.** Tests de `OneDriveFolder` (faux Graph : envoi simple et par morceaux sans jeton sur l'adresse d'envoi, `If-Match`, erreurs, pages de liste, téléchargement), de `ProjectBackups` (OneDrive en mémoire : délai, renommage, conflit, hors ligne puis rechargement, fichier rouvert), `backup.spec.ts` (parcours complet avec faux compte et faux Graph). La vraie MSAL a été lancée dans Chromium jusqu'à la page de Microsoft : `client_id`, `redirect_uri`, PKCE S256, `Files.ReadWrite.AppFolder openid profile offline_access`, réponse dans le fragment. **Pas encore essayé avec le vrai compte d'André** (le retour de connexion et Graph réels).
   - **À surveiller.** Le jeton de renouvellement d'une page sans serveur dure 24 h ; après, MSAL essaie une fenêtre cachée, sans doute bloquée par COEP : il faudrait alors se reconnecter chaque jour. Si c'est le cas, pistes dans `TODO.md`.
 
+### 2 janv. 2027 — Suivi du tempo après un décompte
+
+Demandé par André, après la prise du 20 déc. (ci-dessous). Une longue prise avec décompte se lisait pas à pas (`followTempo`) : chaque fenêtre de temps avec le tempo des quatre dernières noires. Une fois un temps perdu, rien ne le retrouvait. Mesuré sur des prises synthétiques dont l'écriture est connue (24 mesures, quatre styles, décompte à 90) : avec 30 ms d'imprécision et un tempo pourtant stable, 15 à 35 % des notes à leur place.
+
+**Nouveau suivi** (`followClick`, `countedBeats`) : le suivi global des temps, déjà utilisé sans décompte, mais avec le pouls et le premier temps du décompte.
+
+- Notes à leur place, avec 30 ms d'imprécision : 95 à 99 % à tempo stable, ralenti, accéléré ou réglé 15 % à côté du décompte ; 94 à 99 % avec un tempo qui respire de ±8 %, sauf une mélodie très clairsemée sans basse (78 %). En 6/8, 98 à 99 %. Jeu parfaitement régulier : 100 %, comme avant.
+- Essais intermédiaires : sans les croches intérieures, les syncopes tiraient le pouls à contretemps (14 à 50 %) ; avec les barres de mesure placées librement (suivi sans décompte), un jeu en croches régulières glissait d'une croche (10 %) ; un dernier temps forcé sur la dernière attaque resserrait les fins à contretemps.
+- Prise du 20 déc. : 36 mesures et 99 liaisons de prolongation (46 et 246 avant ; 37 et 79 en passant 89), tempo 62 à 103 : le creux est l'introduction libre.
+- c9 du 7 déc. : un des deux triolets de la descente (jouée en triolets) est maintenant écrit, et les notes tombent sur leurs temps.
+- **c2 du 10 déc. change**, à raison pour l'essentiel : après un si♭ tenu à 7 s, l'ancienne lecture écrivait tout une double croche trop tôt ; ces attaques tombent maintenant sur les temps du décompte. La fin très ralentie (après 18 s) est en revanche moins lisible (`TODO.md`).
+
 ### 2 janv. 2027 — « Transcrire » sans le modèle
 
 Demandé par André : le bouton « Transcrire » proposé après une prise écrit la prise par des règles fixes (`src/session/transcribe.ts`), sans modèle, sans clé d'API et hors ligne. Le moteur écrivait déjà les notes (`insertCapture`) ; seuls les choix du modèle sont remplacés. Les règles sont dans `CLAUDE.md` (« Transcription directe »).
@@ -471,7 +483,7 @@ Demandé par André : le bouton « Transcrire » proposé après une prise écri
 - Prises du 7 au 13 déc. : même partition pour la plupart (c1, c2, c3, c6, c8 et c9 des premières séances, prises au clavier et fichiers des 10 et 11 déc.), et pour celle du 13 déc. une fois la même mesure choisie.
 - Différences : c7 du 7 déc. (le modèle n'avait gardé que la note du haut et donné un tempo) ; c1 du 10 déc. (le modèle avait écrit la prise deux fois, haut puis bas) ; c2 du 10 déc. (le modèle n'avait pas posé d'armure, la règle pose mi bémol majeur, et ne passe pas de tempo) ; prélude de Chopin du 12 déc. (le modèle avait écrit en 4/4 sans demander, la règle demande).
 - Prises du 18 au 21 déc. (comparées hors du dépôt) : même partition pour les « transcris » sans consigne, à mesure égale. Trois prises sans instantané (une du 15 déc., deux du 18) n'ont pas pu être comparées.
-- **Un cas moins bon** : la prise au micro du 20 déc., avec un décompte à 90. Sans tempo passé, le suivi du moteur dérive de 90 à 120 : 46 mesures et 246 liaisons de prolongation, contre 37 et 79 quand le modèle passait 89. La règle « décompte : pas de tempo » est gardée (elle vient de c2 du 10 déc., que le tempo estimé change) ; c'est le suivi du tempo après un décompte qu'il faut revoir (`TODO.md`).
+- **Un cas moins bon** : la prise au micro du 20 déc., avec un décompte à 90. Sans tempo passé, le suivi du moteur dérive de 90 à 120 : 46 mesures et 246 liaisons de prolongation, contre 37 et 79 quand le modèle passait 89. La règle « décompte : pas de tempo » est gardée (elle vient de c2 du 10 déc., que le tempo estimé change) ; c'est le suivi du tempo après un décompte qu'il fallait revoir (fait le même jour, ci-dessus).
 
 **Pas vérifié** : le changement d'octave sur du vrai chant (testé sur des mélodies synthétiques seulement).
 

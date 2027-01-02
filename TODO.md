@@ -164,7 +164,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Entrée audio
 
-- Suivi du tempo après un décompte : sur la prise au micro du 20 déc. (décompte à 90), il dérive jusqu'à 120 et remplit la partition de liaisons ; passer 89 donne une partition bien plus propre. À corriger dans le moteur (`followTempo`), en gardant c2 du 10 déc. intacte.
+- Ralenti libre à la fin d'une prise avec décompte : le suivi reste près du décompte, et la fin de c2 du 10 déc. (après 18 s) s'écrit avec des liaisons et un triolet là où l'on entend des noires ralenties. Piste : laisser le pouls ralentir davantage sur les dernières mesures.
+- Essayer (André) une longue prise avec décompte, au FP-7 et au micro : les barres tombent-elles sur les basses ?
 - **Transcription du piano au micro, suite** (référence exacte depuis le 13 déc. : prise double et `scripts/compare-take.ts`, `docs/journal.md`). Sur la prise du 13 déc., restent : basses jouées doucement pas entendues (20 sur 82 sous do3), octaves fausses (21), harmoniques gardés (21), octaves inférieures fantômes (15). Refaire la comparaison sur d'autres prises doubles avant de toucher aux seuils (risque de régler sur une seule prise) ; Onsets & Frames, essayé sur la même prise, fait mieux sans nettoyage (ci-dessous).
 - **Mesure d'une prise** : estimée depuis le 13 déc. (`capture/time.ts`, question si incertaine ; `docs/journal.md`). Reste : l'essayer sur d'autres vraies prises (seuils réglés sur des exemples synthétiques, la ballade et le prélude) ; 2/4, 2/2, 9/8 et 12/8 pas proposés ; une levée lue comme premier temps (pas encore de prise d'essai qui en ait une : le prélude commence sur le premier temps) ; changements de mesure dans une prise.
 - **Modèle de piano** : Onsets & Frames (ci-dessous) prend tout son intérêt avec les prises au micro de pièces polyphoniques (pédale, accords répétés).
