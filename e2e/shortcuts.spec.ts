@@ -72,6 +72,45 @@ test('the model changes from the toolbar or with Alt+M, and stays chosen', async
   await expect(button).toHaveAccessibleName('Modèle : Haiku 5.5')
 })
 
+test('a take is written without the model nor its key, after asking for the staff, and undone at once', async ({
+  page,
+}) => {
+  await fakeMidi(page)
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'braintomiouze.settings',
+      JSON.stringify({ active: 'claude', byKind: {}, recording: { source: 'midi' } }),
+    ),
+  )
+  await page.goto('/')
+  await openTestScore(page)
+  const noteheads = page.getByTestId('score').locator('g.note')
+  await expect(noteheads.first()).toBeVisible()
+  const before = await noteheads.count()
+  await page.getByRole('button', { name: 'Enregistrer de la musique' }).click()
+  await expect(page.getByTestId('recording')).toContainText('À vous : jouez au clavier')
+  await page.evaluate((motif) => (window as unknown as MidiWindow).__midiPlay(motif), MOTIF)
+  await expect(items(page)).toHaveCount(1, { timeout: 12000 })
+
+  const transcribe = page.getByRole('button', { name: 'Transcrire', exact: true })
+  const question = page.getByTestId('ask-user')
+  await transcribe.click()
+  await question.getByRole('button', { name: 'Ignorer' }).click()
+  await expect(items(page).last()).toContainText('Aucune portée choisie')
+  expect(await noteheads.count()).toBe(before)
+
+  await transcribe.click()
+  await expect(question).toContainText('Sur quelle portée')
+  await page.screenshot({ path: test.info().outputPath('question.png') })
+  await question.getByRole('button', { name: 'Flûte' }).click()
+  await expect(items(page).last()).toContainText('c1 transcrite : Flûte')
+  await expect.poll(() => noteheads.count()).toBeGreaterThan(before)
+  await page.screenshot({ path: test.info().outputPath('transcribed.png') })
+  await items(page).last().getByRole('button', { name: 'Annuler cette commande' }).click()
+  await expect.poll(() => noteheads.count()).toBe(before)
+  await expect(transcribe).toBeVisible()
+})
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true })
 
@@ -103,11 +142,22 @@ test.describe('phone', () => {
     expect(boxes.at(-1)!.right).toBeLessThanOrEqual(360)
 
     await page.getByRole('button', { name: 'Transcrire', exact: true }).tap()
-    await expect(items(page)).toContainText('Transcris la prise c1')
-    await expect(page.getByTestId('suggestions')).toHaveCount(0)
+    // The phone shows the last entry only.
+    await expect(items(page)).toContainText('c1 transcrite : Piano, mesure')
+    await page.screenshot({ path: test.info().outputPath('phone-transcribed.png') })
+    // Written by the rules: the model was not called.
+    expect(
+      await page.evaluate(() => (window as unknown as { __scriptedProviders?: unknown[] }).__scriptedProviders),
+    ).toBeUndefined()
+    await expect(page.getByTestId('suggestions').getByRole('button')).toHaveText([
+      'Corriger le rythme',
+      'Trouver les accords',
+    ])
+    await page.getByRole('button', { name: 'Trouver les accords', exact: true }).tap()
+    await expect(items(page)).toContainText('Trouve les accords')
     // Recalled with a finger: in the field, without opening the keyboard.
     await page.getByRole('button', { name: 'Reprendre' }).tap()
-    await expect(field(page)).toHaveValue('Transcris la prise c1')
+    await expect(field(page)).toHaveValue('Trouve les accords')
     await expect(field(page)).not.toBeFocused()
 
     await page.getByTestId('model-button').tap()

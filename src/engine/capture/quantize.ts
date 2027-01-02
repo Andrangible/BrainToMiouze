@@ -5,7 +5,7 @@
  */
 import { RHYTHMS } from '../ops/insertPattern'
 import { EngineError } from '../ops/errors'
-import { trackMeasures } from './beats'
+import { countedBeats, pulseIndex, trackMeasures } from './beats'
 import type { Onset } from './chords'
 import { tidyCompound } from './compound'
 import { estimateTimeOf, type TimeEstimate } from './time'
@@ -531,8 +531,7 @@ export function followTempo(times: number[], options: QuantizeOptions): Followed
  * Measures and beats tracked over the whole take (`trackMeasures`), for long takes: the beats found map
  * played time onto one tempo, as `followTempo` does, but a measure slowed down by a third at the end
  * of a phrase keeps its beats. Undefined for short takes, or when the beats found do not fit the meter.
- * Only without a count-in: after one, the tempo is known and `followTempo` stays closer to it (with the
- * tracker, a slow sparse melody after a count-in at 90 was read at 140).
+ * Only without a count-in: after one, the beat is known (`followClick`).
  */
 export function followBeats(onsets: Onset[], options: QuantizeOptions): FollowedTempo | undefined {
   if (onsets.length < FOLLOW_ONSETS || options.fixed || options.click) return undefined
@@ -558,24 +557,52 @@ export function followBeats(onsets: Onset[], options: QuantizeOptions): Followed
   const lengths = beats.slice(1).map((time, i) => time - beats[i])
   const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
   const timing: Timing = { secondsPerTick: median / ticks, phase: start }
-  const indexAt = (time: number): number => {
-    const n = beats.length
-    if (time <= beats[0]) return (time - beats[0]) / (beats[1] - beats[0])
-    if (time >= beats[n - 1]) return n - 1 + (time - beats[n - 1]) / (beats[n - 1] - beats[n - 2])
-    let [low, high] = [0, n - 1]
-    while (high - low > 1) {
-      const middle = (low + high) >> 1
-      if (beats[middle] <= time) low = middle
-      else high = middle
-    }
-    return low + (time - beats[low]) / (beats[high] - beats[low])
-  }
   return {
-    warp: (time) => start + indexAt(time) * ticks * timing.secondsPerTick,
+    warp: (time) => start + pulseIndex(beats, time) * ticks * timing.secondsPerTick,
     timing,
     tempo: qpm !== undefined ? 'given' : 'estimated',
     range: track.range,
     ...(track.measures ? { measures: track.measures } : {}),
+  }
+}
+
+/**
+ * Long takes after a count-in: the beats tracked over the whole take, near the count-in's (`countedBeats`).
+ * Read step by step (`followTempo`), a take that had lost the beat never found it again: played at 90, one
+ * drifted to 120 (20 Dec. 2026), and others were a sixteenth early after a held note. Undefined for short
+ * takes, or when the measure does not hold whole beats.
+ */
+export function followClick(onsets: Onset[], options: QuantizeOptions): FollowedTempo | undefined {
+  const { plan, anchor, click } = options
+  if (onsets.length < FOLLOW_ONSETS || options.fixed || !click) return undefined
+  const { index, local } = plan.timeline.locate(anchor)
+  const meter = plan.timeline.meter(index)
+  const beat = meter.window
+  if (meter.length % beat !== 0) return undefined
+  // The phase of the start: the player may come in late.
+  const times = onsets.slice(0, FOLLOW_START).map((onset) => onset.time)
+  const { phase } = quantizeOnsets(times, options).timing
+  const period = (60 / click.qpm) * (beat / QUARTER)
+  // The first beat: the anchor, or the next beat when it is between two.
+  const toBeat = (beat - (local % beat)) % beat
+  const start = phase + (toBeat / beat) * period
+  const perMeasure = meter.length / beat
+  const beats = countedBeats(onsets, {
+    start,
+    toBarline: (meter.length - local - toBeat) / beat || perMeasure,
+    perMeasure,
+    beat: { period, eighths: beat / EIGHTH },
+  })
+  if (beats.length < 2) return undefined
+  const lengths = beats.slice(1).map((time, i) => time - beats[i])
+  const median = [...lengths].sort((a, b) => a - b)[lengths.length >> 1]
+  const secondsPerTick = median / beat
+  const qpmOf = (length: number) => (60 * (beat / QUARTER)) / length
+  return {
+    warp: (time) => phase + (toBeat + pulseIndex(beats, time) * beat) * secondsPerTick,
+    timing: { secondsPerTick, phase },
+    tempo: 'click',
+    range: [qpmOf(Math.max(...lengths)), qpmOf(Math.min(...lengths))],
   }
 }
 
@@ -628,6 +655,7 @@ export function placeOnsets(
     : options.free
       ? followBeats(played, options)
       : (followBeats(played, options) ??
+        followClick(played, options) ??
         followTempo(
           played.map((onset) => onset.time),
           options,

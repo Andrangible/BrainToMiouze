@@ -164,13 +164,27 @@ export function mainPeriod(curve: Curve): number {
   return peaks.find((peak) => peak.value >= FASTEST_PEAK * best)!.lag * curve.step
 }
 
-/** Pass 1: the pulse, from a beat at `curve.origin` to the last attack, near the take's main period. */
-export function trackPulse(curve: Curve, lastTime: number): number[] {
+/** The beat of a count-in: its period (seconds), and the eighths it holds (2, or 3 in compound meters). */
+export interface KnownBeat {
+  period: number
+  eighths: number
+}
+/**
+ * With a count-in, the attacks on the eighths inside a beat count for this much of an attack on it: they
+ * are expected there. Without it, a syncopated passage pulled the pulse onto the off-beats.
+ */
+const INNER_WEIGHT = 0.7
+
+/**
+ * Pass 1: the pulse, from a beat at `curve.origin` to the last attack, near the take's main period, or
+ * near the beat of the count-in (`known`).
+ */
+export function trackPulse(curve: Curve, lastTime: number, known?: KnownBeat): number[] {
   const values = curve.values
   const frames = values.length
-  const main = mainPeriod(curve)
+  const main = known?.period ?? mainPeriod(curve)
   const minP = Math.round(Math.max(MIN_PERIOD, main / PULSE_BAND) / curve.step)
-  const maxP = Math.round(Math.min(MAX_PERIOD, main * PULSE_BAND) / curve.step)
+  const maxP = Math.round(Math.min(known ? Infinity : MAX_PERIOD, main * PULSE_BAND) / curve.step)
   const periods = maxP - minP + 1
   const score = new Float32Array(frames * periods).fill(-Infinity)
   const back = new Int16Array(frames * periods).fill(-1)
@@ -206,7 +220,9 @@ export function trackPulse(curve: Curve, lastTime: number): number[] {
       }
       const index = f * periods + k
       const drift = Math.log((p * curve.step) / main)
-      const own = values[f] - PULSE_COST - PERIOD_WEIGHT * drift * drift
+      let own = values[f] - PULSE_COST - PERIOD_WEIGHT * drift * drift
+      if (known)
+        for (let n = 1; n < known.eighths; n++) own += INNER_WEIGHT * values[Math.round(f - (n * p) / known.eighths)]
       if (arg >= 0 && best + own > score[index]) {
         score[index] = best + own
         back[index] = arg
@@ -215,8 +231,10 @@ export function trackPulse(curve: Curve, lastTime: number): number[] {
   }
   const lastFrame = curve.frame(lastTime)
   let end = { f: 0, k: -1, value: -Infinity }
-  for (let f = Math.max(0, lastFrame - 3); f < frames; f++)
+  // The last attack is on a pulse, or, when the beat is known, within the beat after the last pulse.
+  for (let f = Math.max(0, lastFrame - (known ? maxP : 3)); f < frames; f++)
     for (let k = 0; k < periods; k++) {
+      if (known && f + minP + k <= lastFrame) continue
       const value = score[f * periods + k]
       if (value > end.value) end = { f, k, value }
     }
@@ -234,7 +252,7 @@ export function trackPulse(curve: Curve, lastTime: number): number[] {
 }
 
 /** Fractional index of a time among sorted pulse times (extrapolated at the ends). */
-function pulseIndex(pulses: number[], time: number): number {
+export function pulseIndex(pulses: number[], time: number): number {
   const n = pulses.length
   if (n === 1) return 0
   if (time <= pulses[0]) return (time - pulses[0]) / (pulses[1] - pulses[0])
@@ -543,4 +561,68 @@ function freeTrack(
     range: [Math.min(...qpms), Math.max(...qpms)],
     measures: [...counts, lastCount],
   }
+}
+
+/** After a count-in, a measure read with one beat too many or too few costs this × ln²(ratio). */
+const COUNTED_WEIGHT = 100
+/** A pulse takes the strength of the attacks within this part of a beat. */
+const PULSE_REACH = 0.15
+
+export interface CountedOptions {
+  /** Time of the first beat (seconds), on the downbeat of the count-in or later in its measure. */
+  start: number
+  /** Beats from `start` to the next barline. */
+  toBarline: number
+  /** Beats per measure. */
+  perMeasure: number
+  beat: KnownBeat
+}
+
+/**
+ * The beats of a take played after a count-in, from `start`: the pulse stays near the count-in's, and the
+ * measures hold whole pulses. In a free passage the pulse may count a beat too many or too few, which
+ * would leave every barline after it beside the basses: a measure may then hold one pulse more or less,
+ * at a high cost, and its beats are found again between its barlines.
+ */
+export function countedBeats(onsets: Onset[], options: CountedOptions): number[] {
+  const { start, toBarline, perMeasure, beat } = options
+  const lastTime = Math.max(...onsets.map((onset) => onset.time))
+  const curve = new Curve(onsets, start, lastTime + 0.05)
+  const pulse = trackPulse(curve, lastTime, beat)
+  const attacks = onsets.map((_, i) => downbeatStrength(onsets, i))
+  const typical = [...attacks].sort((a, b) => a - b)[attacks.length >> 1]
+  const strengths = pulse.map((time) => {
+    const near = attacks.filter((_, i) => Math.abs(onsets[i].time - time) <= PULSE_REACH * beat.period)
+    return Math.max(0, ...near) - typical
+  })
+  // best[j]: best barlines up to pulse j, the last one there.
+  const best: number[] = pulse.map(() => -Infinity)
+  const back: number[] = pulse.map(() => -1)
+  for (let j = 1; j < pulse.length; j++) {
+    const from = (i: number, value: number, expected: number) => {
+      const total = value + strengths[j] - COUNTED_WEIGHT * Math.log((j - i) / expected) ** 2
+      if (total > best[j]) [best[j], back[j]] = [total, i]
+    }
+    if (Math.abs(j - toBarline) <= 1) from(0, 0, toBarline)
+    for (const count of [perMeasure, perMeasure - 1, perMeasure + 1]) {
+      const i = j - count
+      if (count > 0 && i > 0 && best[i] > -Infinity) from(i, best[i], perMeasure)
+    }
+  }
+  // The last barline: less than a measure before the end.
+  let end = -1
+  for (let j = Math.max(1, pulse.length - perMeasure); j < pulse.length; j++)
+    if (best[j] > -Infinity && (end < 0 || best[j] > best[end])) end = j
+  if (end < 0) return pulse
+  const barlines: number[] = []
+  for (let j = end; j > 0; j = back[j]) barlines.unshift(j)
+  const beats = [pulse[0]]
+  let previous = 0
+  barlines.forEach((barline, k) => {
+    const count = k === 0 ? toBarline : perMeasure
+    if (barline - previous === count) beats.push(...pulse.slice(previous + 1, barline + 1))
+    else beats.push(...subdivide(curve, pulse[previous], pulse[barline], count), pulse[barline])
+    previous = barline
+  })
+  return [...beats, ...pulse.slice(previous + 1)]
 }

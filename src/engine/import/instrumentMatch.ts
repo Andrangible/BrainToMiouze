@@ -90,6 +90,9 @@ function byName(names: string[]): InstrumentKey | undefined {
   return NAME_WORDS.find(([, words]) => words.test(text))?.[0]
 }
 
+/** The instrument a name says ("Violons 1", a MIDI track's name); undefined when it names none of the table. */
+export const knownInstrument = (name: string): InstrumentKey | undefined => byName([name])
+
 /** Sound ids of families the table does not have (voices, brass, clarinets…): the name is not trusted then. */
 const otherFamily = (sound?: string): boolean =>
   !!sound && /^(voice|brass|pluck|drum|metal|wood|pitched-percussion|synth|effect)\b|clarinet|saxophone/.test(sound)

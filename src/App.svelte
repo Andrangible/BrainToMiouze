@@ -79,7 +79,8 @@
     selectionDurationInfo,
   } from './session/manual'
   import type { ChordAction } from './session/chords'
-  import { previousCommands, suggestedCommands } from './session/suggest'
+  import { previousCommands, suggestedCommands, type Suggestion } from './session/suggest'
+  import { RULES_LABEL, runDirect } from './session/transcribe'
   import { differingMeasures, keptAside, sharedTakes, versionChanges } from './session/versions'
   import CommandBar from './ui/CommandBar.svelte'
   import ConflictDialog, { type ConflictChoice, type ConflictView } from './ui/ConflictDialog.svelte'
@@ -1137,6 +1138,43 @@
     if (voice.speakReplies && last) speechOutput?.speak(last.summary)
   }
 
+  /** A suggestion, in one tap: by fixed rules when it has them, else by the model. */
+  async function suggest({ command, direct }: Suggestion): Promise<void> {
+    if (!direct) return submit(command)
+    if (pending) return
+    controller = new AbortController()
+    pending = { command, startedAt: Date.now(), calls: [], direct: true }
+    recordNotice = undefined
+    const before = session.entries.length
+    const used = $state.snapshot(selection)
+    const commandProject = projectId
+    void logEvent('command', { command, selection: used, provider: RULES_LABEL }, commandProject)
+    // The page shows « Transcription… » first: a long take holds it a second or more.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const outcome = await runDirect(session, command, direct, {
+      selection: used,
+      askUser,
+      signal: controller.signal,
+    }).finally(() => {
+      pending = undefined
+      controller = undefined
+    })
+    if ('model' in outcome) return submit(outcome.model)
+    const next = outcome.state
+    void logEvent(
+      'command-end',
+      { entries: next.entries.slice(before), score: next.score.title, measures: next.score.measures.length },
+      commandProject,
+    )
+    const last = next.entries.at(-1)
+    if (used && last?.status === 'done') {
+      usedSelections.set(last.id, used)
+      selection = undefined
+    }
+    update(next)
+    if (voice.speakReplies && last) speechOutput?.speak(last.summary)
+  }
+
   /**
    * A command of the radial menu or of the keyboard, on the selection, without the model: one step of
    * the history and of undo. The selection follows (the inserted note, the same notes moved).
@@ -1802,6 +1840,7 @@
     <CommandBar
       bind:this={commandBar}
       {suggestions}
+      onSuggest={suggest}
       {previous}
       busy={!!pending}
       selection={selectionLabel}

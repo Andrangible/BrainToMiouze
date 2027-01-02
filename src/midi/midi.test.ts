@@ -390,7 +390,7 @@ describe("André's first takes on the FP-7", () => {
     expect(warnings).not.toMatch(/dropped/)
     expect(result.summary).toContain('nothing for the left hand')
     const right = staffLine(sc, 0)
-    expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5q~/)
+    expect(right).toMatch(/^m1: F4q G4q~ G4e Ab4e C5e\. Eb5s \| m2: D5q Bb4q Bb5h \| m3: Ab5q\+mordent/)
     expect(right).toContain('+mordent')
     expect(right).toMatch(/Eb5[a-z.]*~?tr/)
   })

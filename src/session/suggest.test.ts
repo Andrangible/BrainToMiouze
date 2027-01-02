@@ -39,7 +39,13 @@ describe('suggested commands', () => {
   it('offers to write a take, then to tidy it, and to write it again once undone', () => {
     expect(labels(newSession())).toEqual([])
     const recorded = recordCapture(newSession(), take(60))
-    expect(suggestedCommands(recorded)).toEqual([{ label: 'Transcrire', command: 'Transcris la prise c1' }])
+    expect(suggestedCommands(recorded)).toEqual([
+      {
+        label: 'Transcrire',
+        command: 'Transcris la prise c1',
+        direct: { kind: 'transcribe', captures: ['c1'] },
+      },
+    ])
     expect(labels(recorded, true)).toEqual(['Transcrire', 'Appliquer le rythme à la sélection'])
     const written = agent(recorded, 'Transcris la prise c1', wrote('c1'))
     expect(labels(written)).toEqual(['Corriger le rythme', 'Trouver les accords'])
@@ -53,7 +59,10 @@ describe('suggested commands', () => {
     expect(labels(tapped)).toEqual(['Écrire le rythme'])
     expect(labels(tapped, true)).toEqual(['Appliquer le rythme à la sélection'])
     const tracks = recordCapture(newSession(), [take(60), take(62), take(64)])
-    expect(suggestedCommands(tracks)[0].command).toBe('Transcris les prises c1, c2 et c3, chacune sur sa portée')
+    expect(suggestedCommands(tracks)[0]).toMatchObject({
+      command: 'Transcris les prises c1, c2 et c3, chacune sur sa portée',
+      direct: { kind: 'transcribe', captures: ['c1', 'c2', 'c3'] },
+    })
   })
 
   it('offers to try a failed command again, unless its music was played in the middle', () => {

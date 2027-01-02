@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- « Transcrire » sans le modèle (2 janv. 2027) : une prise au FP-7 et une au micro, sur une partition vide et sur une partition à plusieurs portées ; les questions posées (portée, mesure) conviennent-elles ? Chanter trop bas ou trop haut pour un instrument : l'octave est-elle bien choisie ?
 - **Flèches autour du menu radial** (2 janv. 2027) : ouvrir le menu sur une note, passer de note en note avec ← et →, aussi dans le sous-menu Durée ; ↑ et ↓ dans un accord ou entre deux voix. Le menu rejoint la note 0,6 s après le dernier toucher : trop tôt, trop tard ? Les flèches sont-elles assez grandes sur le Pixel, et la note assez visible sous un bouton translucide ? Des raccourcis clavier (←/→, Alt+↑/↓ comme dans MuseScore) seraient-ils utiles ?
 - **Écoute au tempo du bouton ♩** (1er janv. 2027) : appui long sur ♩, changer le tempo, puis Écouter ; le changer aussi pendant l'écoute, au curseur. La reprise au nouveau tempo est-elle assez nette (les notes tenues sont réattaquées) ?
 - **Contrebasse jazz** (1er janv. 2027) : « passe la contrebasse en contrebasse jazz » sur la piste déjà écrite, puis Écouter (avec le réseau la première fois). Le son pincé convient-il, assez fort à côté du piano ? Et dans MuseScore, l'export est-il joué en pizzicato ?
@@ -130,7 +131,7 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 ## Agent et modèles
 
 - Prises en mesure composée : quartolets de la main gauche (4:3 dans un temps, m. 1, 27 et 29 de la prise du 23 déc.).
-- Essayer les commandes proposées (« Transcrire », « Corriger le rythme »… au-dessus de la barre, 31 déc.) avec le vrai modèle : leurs textes sont dans `src/session/suggest.ts` ; en ajouter ou en retirer selon l'usage.
+- Essayer les commandes proposées (« Corriger le rythme », « Trouver les accords »… au-dessus de la barre, 31 déc.) avec le vrai modèle : leurs textes sont dans `src/session/suggest.ts` ; en ajouter ou en retirer selon l'usage.
 - Essayer « Se reconnecter à OneDrive » avec le vrai compte (31 déc.) : la page de Microsoft devrait reprendre le même compte sans redemander lequel.
 - Reprendre une commande avec un autre modèle quand le résultat ne convient pas : bouton sur l'entrée de l'historique (« Refaire avec Opus »…) qui annule la commande puis la renvoie telle quelle (dictée, sélection et prise comprises) au modèle choisi ; la nouvelle entrée garde le lien avec l'ancienne pour comparer. Mesuré le 7 déc. (`npm run replay`, journal) : sur une correction de rythme dictée, Haiku réussit 1 à 2 fois sur 6 même avec la nouvelle règle du prompt, Sonnet 6 sur 6 (règle généralisée comprise, 0,03 à 0,07 $ la commande) et Opus 6 sur 6 : « Refaire avec Sonnet » serait le premier choix (moitié du prix d'Opus).
 - Latence : en ligne, une commande a pris environ 20 s avec Haiku (28 nov.), contre 2 s par requête dans le corpus ; 4 à 15 s pour le premier échange lors de la séance du 7 déc. (1 à 2 000 jetons de réflexion au premier tour). Mesurer avec l'historique (« 2 requêtes · 3,4 s ») et le journal de débogage, puis comparer l'effort `low` et `medium`.
@@ -163,6 +164,8 @@ Principes dans `CLAUDE.md` (« Entrée MIDI »), projets open source étudiés d
 
 ## Entrée audio
 
+- Ralenti libre à la fin d'une prise avec décompte : le suivi reste près du décompte, et la fin de c2 du 10 déc. (après 18 s) s'écrit avec des liaisons et un triolet là où l'on entend des noires ralenties. Piste : laisser le pouls ralentir davantage sur les dernières mesures.
+- Essayer (André) une longue prise avec décompte, au FP-7 et au micro : les barres tombent-elles sur les basses ?
 - **Transcription du piano au micro, suite** (référence exacte depuis le 13 déc. : prise double et `scripts/compare-take.ts`, `docs/journal.md`). Sur la prise du 13 déc., restent : basses jouées doucement pas entendues (20 sur 82 sous do3), octaves fausses (21), harmoniques gardés (21), octaves inférieures fantômes (15). Refaire la comparaison sur d'autres prises doubles avant de toucher aux seuils (risque de régler sur une seule prise) ; Onsets & Frames, essayé sur la même prise, fait mieux sans nettoyage (ci-dessous).
 - **Mesure d'une prise** : estimée depuis le 13 déc. (`capture/time.ts`, question si incertaine ; `docs/journal.md`). Reste : l'essayer sur d'autres vraies prises (seuils réglés sur des exemples synthétiques, la ballade et le prélude) ; 2/4, 2/2, 9/8 et 12/8 pas proposés ; une levée lue comme premier temps (pas encore de prise d'essai qui en ait une : le prélude commence sur le premier temps) ; changements de mesure dans une prise.
 - **Modèle de piano** : Onsets & Frames (ci-dessous) prend tout son intérêt avec les prises au micro de pièces polyphoniques (pédale, accords répétés).

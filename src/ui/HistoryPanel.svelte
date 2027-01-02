@@ -195,7 +195,7 @@
             {item.command}
             {#if item.status === 'undone'}<span class="badge">annulée</span>{/if}
             {#if item.kind === 'import'}<span class="badge">fichier</span>{/if}
-            {#if item.kind === 'manual'}<span class="badge">menu</span>{/if}
+            {#if item.kind === 'manual'}<span class="badge">{item.calls.length > 0 ? 'direct' : 'menu'}</span>{/if}
           </p>
           {#if item.selection}<p class="meta">Sélection : {item.selection}</p>{/if}
           <p class="summary">{item.status === 'failed' ? '✗ ' : ''}{item.summary}</p>
@@ -259,7 +259,11 @@
       {#if pending}
         <li class="pending" data-testid="history-pending">
           <p class="command">{pending.command}</p>
-          <p class="summary"><span class="spinner" aria-hidden="true"></span> L’agent travaille… {elapsed} s</p>
+          <p class="summary">
+            <span class="spinner" aria-hidden="true"></span>
+            {pending.direct ? 'Transcription…' : 'L’agent travaille…'}
+            {elapsed} s
+          </p>
           {#if pending.notice}<p class="warning">{pending.notice}</p>{/if}
           {#if pending.question}
             <div class="question" data-testid="ask-user">
