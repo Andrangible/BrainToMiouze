@@ -4,7 +4,7 @@ import { defineConfig, type Plugin, type Rollup } from 'vite'
 
 /**
  * Writes precache.json: the files the service worker (public/sw.js) keeps for offline use. Only what
- * the app (index.html) reaches: not the Whisper test page, nor Whisper itself (its module and ONNX
+ * the app (index.html) reaches: not the test pages (Whisper, pen), nor Whisper itself (its module and ONNX
  * Runtime's 27 MB of WebAssembly), which the app loads only when « Whisper en renfort » is on.
  */
 function precacheList(): Plugin {
@@ -99,8 +99,8 @@ export default defineConfig({
     // Verovio's WebAssembly module (~8 MB, loaded lazily on first render) is the only large chunk.
     chunkSizeWarningLimit: 9000,
     rollupOptions: {
-      // The app, and the page that measures Whisper on the person's devices (not linked from the app).
-      input: { main: 'index.html', 'whisper-test': 'whisper-test.html' },
+      // The app, and the pages that try Whisper and the pen on the person's devices (not linked from the app).
+      input: { main: 'index.html', 'whisper-test': 'whisper-test.html', 'ink-test': 'ink-test.html' },
     },
   },
   test: {
