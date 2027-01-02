@@ -40,6 +40,7 @@
     runSessionCommand,
     selectionFocus,
     selectionFromIds,
+    selectionStart,
     selectionLabel as labelOfSelection,
     type SessionState,
     type UISelection,
@@ -85,6 +86,8 @@
   import CommandBar from './ui/CommandBar.svelte'
   import ConflictDialog, { type ConflictChoice, type ConflictView } from './ui/ConflictDialog.svelte'
   import HistoryPanel from './ui/HistoryPanel.svelte'
+  import InkStrip from './ui/InkStrip.svelte'
+  import type { InkBook } from './ink/book'
   import type { PendingCommand, RecordingView } from './ui/pending'
   import ScoreView from './ui/ScoreView.svelte'
   import { voiceIds } from './ui/voiceColors'
@@ -1217,6 +1220,25 @@
     }
   }
 
+  /** The handwriting strip: open on a staff, at a measure (0-based). It follows the selection. */
+  let writing = $state.raw<{ staffId?: string; measure?: number } | undefined>()
+  const writingStaff = $derived(
+    writing && (score.staves.find((staff) => staff.id === writing?.staffId) ?? score.staves[0])?.id,
+  )
+  /** The ink of each staff, by project and staff: kept for the page only, until it can be recognized. */
+  let ink = $state.raw<Record<string, InkBook>>({})
+  const inkKey = $derived(`${projectId} ${writingStaff}`)
+  const selectionPlace = $derived(selectionStart(score, selection))
+
+  function toggleWriting(): void {
+    writing = writing ? undefined : (selectionPlace ?? {})
+  }
+
+  $effect(() => {
+    const place = selectionPlace
+    if (place && untrack(() => writing)) writing = place
+  })
+
   /** Where the arrows of the radial menu lead from the selection. */
   const radialMoves = $derived(radial ? selectionMoves(score, selection) : {})
 
@@ -1806,6 +1828,8 @@
           {staffIds}
           fromStroke={(ids, previous) => selectionFromIds(score, ids, previous)}
           onMenu={(point) => (radial = point)}
+          onWrite={toggleWriting}
+          writing={!!writing}
         />
       {:else}
         <div class="empty-score" data-testid="empty-score">
@@ -1837,6 +1861,18 @@
     />
   </main>
   <div class="bottom" bind:clientHeight={bottomHeight} onfocusin={onBottomFocus}>
+    {#if writing && writingStaff}
+      {#key inkKey}
+        <InkStrip
+          {score}
+          staffId={writingStaff}
+          measure={writing.measure}
+          book={ink[inkKey]}
+          onBook={(book) => (ink = { ...ink, [inkKey]: book })}
+          onClose={() => (writing = undefined)}
+        />
+      {/key}
+    {/if}
     <CommandBar
       bind:this={commandBar}
       {suggestions}

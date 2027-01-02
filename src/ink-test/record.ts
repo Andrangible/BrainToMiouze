@@ -1,12 +1,6 @@
 /** What the handwriting test page records: strokes in staff units, pages, and how the pen behaves. */
+import type { InkPoint } from '../ink/pen'
 import type { Cell, SessionNumber } from './plan'
-
-/**
- * A point of a stroke: x and y in staff spaces (x from the start of the strip, y down from the top
- * line, so that the lines are at 0 to 4), time in ms since the page was shown, pressure (0 to 1),
- * tilt in degrees.
- */
-export type InkPoint = [x: number, y: number, t: number, pressure: number, tiltX: number, tiltY: number]
 
 export interface InkStroke {
   pointer: string
@@ -31,10 +25,6 @@ export interface InkPage {
 }
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
-
-export function inkPoint(x: number, y: number, t: number, event: PointerEvent): InkPoint {
-  return [round(x, 3), round(y, 3), round(t, 1), round(event.pressure, 3), event.tiltX, event.tiltY]
-}
 
 /** The strokes of each cell, in order: a stroke belongs to the cell its middle is in. */
 export function strokesByCell(cells: Pick<Cell, 'width'>[], strokes: InkStroke[]): InkStroke[][] {

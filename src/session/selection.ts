@@ -256,3 +256,14 @@ export function selectionFocus(
   const measures = located(score, selection.ids).map((item) => item.location.measureIndex + 1)
   return measures.length > 0 ? { from: Math.min(...measures), to: Math.max(...measures) } : undefined
 }
+
+/** The staff and the measure (0-based) where a selection starts. */
+export function selectionStart(
+  score: Score,
+  selection: UISelection | undefined,
+): { staffId: string; measure: number } | undefined {
+  if (!selection) return undefined
+  if (selection.kind === 'range') return { staffId: selection.staffId, measure: selection.from - 1 }
+  const first = located(score, selection.ids)[0]?.location
+  return first && { staffId: first.staff.id, measure: first.measureIndex }
+}

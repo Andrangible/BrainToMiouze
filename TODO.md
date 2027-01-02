@@ -71,7 +71,7 @@ Décisions dans `CLAUDE.md` (« Plus tard : stylet »), comparaison des approche
 
 1. **Page d'essai** (`ink-test.html`) : faite, à essayer par André (ci-dessus).
 2. **Banc d'essai** : règles sur les traits écrites et réglées sur la séance 1 (`src/ink/`, `scripts/ink-bench.ts`). Ne plus les régler avant d'avoir mesuré la séance 2. Ajouter le petit réseau seulement s'il enlève au moins la moitié des erreurs restantes. Compter à part les erreurs silencieuses, les hauteurs fausses et les symboles laissés en attente.
-3. **Bande d'écriture dans l'application**, sans reconnaissance : portée, clé, armure et notes des mesures choisies, défilement, annulation trait par trait.
+3. **Bande d'écriture dans l'application**, sans reconnaissance : faite (2 janv. 2027), **à essayer par André** au vrai stylet (Surface, Tab S9) : taille, hauteur prise à la partition, largeur des mesures, paume. L'encre se perd au rechargement : à enregistrer avec le projet si l'usage le demande.
 4. **Opération du moteur** qui écrit les symboles reconnus (`writeEvents`) : refuser une mesure trop pleine (elle écraserait la suivante sans erreur), garder les ids, liaisons et articulations des notes présentes. Une étape d'annulation par reconnaissance.
 5. **Reconnaissance** par le bouton de la bande. Première version, une voix : ronde à croche (crochet ou ligature simple), point, silences correspondants, ♯ ♭ ♮, effacement.
 6. **Correction** : encre gardée et colorée en cas de doute, autres lectures au toucher.

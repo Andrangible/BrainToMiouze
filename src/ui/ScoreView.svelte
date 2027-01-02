@@ -38,6 +38,9 @@
      * selection (the first one only selects), a right click or a long press (which select first).
      */
     onMenu?: (point: { x: number; y: number }) => void
+    /** Opens or closes the handwriting strip, and whether it is open. */
+    onWrite?: () => void
+    writing?: boolean
   }
 
   let {
@@ -54,6 +57,8 @@
       ids: [...new Set([...(previous?.kind === 'notes' ? previous.ids : []), ...ids])],
     }),
     onMenu,
+    onWrite,
+    writing = false,
   }: Props = $props()
 
   let container: HTMLDivElement
@@ -669,6 +674,21 @@
 <div class="score-frame">
   <!-- Zoom buttons: above the score, then at the top of the screen while the page scrolls. -->
   <div class="zoom-bar">
+    {#if onWrite}
+      <button
+        type="button"
+        class="marker"
+        class:active={writing}
+        aria-pressed={writing}
+        aria-label="Écrire au stylet"
+        title="Écrire au stylet : une bande agrandie de la portée choisie"
+        onclick={onWrite}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M20.7 3.3a2.4 2.4 0 0 0-3.4 0L6 14.6 3.5 20.5 9.4 18 20.7 6.7a2.4 2.4 0 0 0 0-3.4z" />
+        </svg>
+      </button>
+    {/if}
     <button
       type="button"
       class="marker"

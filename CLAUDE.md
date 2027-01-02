@@ -469,6 +469,7 @@ Tests Playwright (`e2e/`) : jamais de vrai micro ni de vrai modèle, les API du 
 
 - `agent.spec.ts` : tout le corpus rejoué dans l'application avec les appels de référence (une seconde série d'appels peut se calculer sur les résultats de la première, `then` de `ReferenceAnswer` : ids lus par `get_score_view`) (sélection de mesure, « Annule », question `ask_user`, annuler/rétablir).
 - `voice.spec.ts` : reconnaissance et synthèse vocales simulées (commande dictée puis envoyée, corrigée avant l'envoi, « Annule » dicté, réponse parlée à une question, résumé lu, phrases ajoutées en mode manuel, tournures listées dans les réglages) ; `whisper-boost.spec.ts` : faux Whisper (`?whisper=fake`, `window.__whisperText`) ; `whisper-test.spec.ts` : page d'essai de Whisper (chargement raté expliqué, `?models=`, isolée par le service worker et hors de son cache).
+- `ink-strip.spec.ts` : bande d'écriture (traits, gomme, annulation sans toucher à la partition, défilement au doigt, paume, suit la sélection).
 - `ink-test.spec.ts` : page d'essai du stylet (traits au stylet gardés, exportés en interlignes, défilement au doigt, paume pendant un trait, essai de l'appareil, hors des fichiers hors ligne).
 - `cost.spec.ts` : API de Claude simulée (`page.route`) : coût d'une commande et total, liste des modèles du compte, prix dans les réglages.
 - `voice-colors.spec.ts` : bouton des couleurs à trois états (note changée au menu en bleu, puis en vert dans sa voix, puis en noir ; choix gardé).
@@ -526,7 +527,9 @@ src/speech/            voix : input.ts (SpeechInput, Web Speech API), output.ts 
                        de l'application, modèle du renfort ; chargé à la demande), decode.ts (son d'une phrase décodé à 16 kHz),
                        whisperWorker.ts / whisperClient.ts (Whisper en renfort dans un worker, et son côté page), boost.ts
                        (Whisper en renfort : son enregistré pendant la dictée, lecture de Whisper qui suit la phrase)
-src/ink/               écriture manuscrite lue par des règles, pas encore dans l'application : geometry.ts (traits coupés à leurs
+src/ink/               écriture manuscrite. Bande de l'application (ui/InkStrip.svelte) : pen.ts (stylet, doigt, paume,
+                       gomme ; aussi pour la page d'essai), book.ts (encre par mesure, annulation), stripScore.ts
+                       (portée seule à graver, mesures vides élargies). Règles, pas encore dans l'application : geometry.ts (traits coupés à leurs
                        angles), recognize.ts (têtes, hampes, crochets, ligatures, silences, altérations, gestes)
 src/ink-test/          page d'essai du stylet (ink-test.html), rien n'y est reconnu : plan.ts (symboles et mesures à recopier,
                        notation compacte, modèles MEI), strip.ts (bande agrandie : le stylet écrit, le doigt fait

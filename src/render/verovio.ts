@@ -4,18 +4,28 @@
  */
 import type { VerovioToolkit } from 'verovio/esm'
 
+let verovio: Promise<() => VerovioToolkit> | undefined
 let toolkit: Promise<VerovioToolkit> | undefined
 /** The MusicXML the toolkit holds: a new scale or width only redoes the layout. */
 let loaded: string | undefined
+/** The writing strip has its own toolkit: options and music of its own, the score keeps what it loaded. */
+let stripToolkit: Promise<VerovioToolkit> | undefined
 
-export function loadToolkit(): Promise<VerovioToolkit> {
-  toolkit ??= (async () => {
+/** Loads the WebAssembly module once; each call of the result makes a toolkit. */
+function loadVerovio(): Promise<() => VerovioToolkit> {
+  verovio ??= (async () => {
     const [{ default: createVerovioModule }, { VerovioToolkit }] = await Promise.all([
       import('verovio/wasm'),
       import('verovio/esm'),
     ])
-    return new VerovioToolkit(await createVerovioModule())
+    const module = await createVerovioModule()
+    return () => new VerovioToolkit(module)
   })()
+  return verovio
+}
+
+export function loadToolkit(): Promise<VerovioToolkit> {
+  toolkit ??= loadVerovio().then((create) => create())
   return toolkit
 }
 
@@ -78,4 +88,37 @@ export async function renderMusicXml(musicXml: string, options: RenderOptions): 
   const pages: string[] = []
   for (let page = 1; page <= tk.getPageCount(); page++) pages.push(tk.renderToSVG(page))
   return pages
+}
+
+/** Size of a staff space in the units of renderStrip's SVG (its outer viewBox). */
+export const STRIP_SPACE = 18
+
+/**
+ * Renders a one-staff MusicXML on a single endless line, with wide spacing (room for the pen). The SVG
+ * has a viewBox and no size: a staff space is STRIP_SPACE of its units.
+ */
+export async function renderStrip(musicXml: string): Promise<string> {
+  stripToolkit ??= loadVerovio().then((create) => {
+    const tk = create()
+    tk.setOptions({
+      scale: 100,
+      breaks: 'none',
+      adjustPageHeight: true,
+      adjustPageWidth: true,
+      pageWidth: 100000,
+      pageHeight: 60000,
+      header: 'none',
+      footer: 'none',
+      svgViewBox: true,
+      spacingLinear: 0.4,
+      pageMarginLeft: 0,
+      pageMarginRight: 0,
+      pageMarginTop: 0,
+      pageMarginBottom: 0,
+    })
+    return tk
+  })
+  const tk = await stripToolkit
+  if (!tk.loadData(musicXml)) throw new Error('Verovio could not load the MusicXML')
+  return tk.renderToSVG(1)
 }

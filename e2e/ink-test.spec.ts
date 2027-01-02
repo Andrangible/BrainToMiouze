@@ -1,36 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { expect, type Page, test } from '@playwright/test'
 import { PREVIEW_URL } from '../playwright.config'
+import { fingers, penStroke } from './helpers'
 
 // The handwriting test page (ink-test.html), with Chromium's simulated pen and fingers.
-
-interface Point {
-  x: number
-  y: number
-}
-
-/** Draws with a pen; `during` runs in the middle of the stroke. */
-async function penStroke(page: Page, points: Point[], during?: () => Promise<void>, button = 'left'): Promise<void> {
-  const cdp = await page.context().newCDPSession(page)
-  const send = (type: string, point: Point, buttons: number, extra = {}) =>
-    cdp.send('Input.dispatchMouseEvent', { type, ...point, pointerType: 'pen', buttons, ...extra } as never)
-  const held = button === 'left' ? 1 : 2
-  await send('mouseMoved', points[0], 0)
-  await send('mousePressed', points[0], held, { button, clickCount: 1, force: 0.5 })
-  for (const [index, point] of points.slice(1).entries()) {
-    if (index === 1) await during?.()
-    await send('mouseMoved', point, held, { force: 0.5 })
-  }
-  await send('mouseReleased', points.at(-1)!, 0, { button, clickCount: 1 })
-  await cdp.detach()
-}
-
-/** One finger or several: a single session, as Chromium follows the contacts of each session apart. */
-async function fingers(page: Page) {
-  const cdp = await page.context().newCDPSession(page)
-  return (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((point, id) => ({ ...point, id })) })
-}
 
 async function startSession(page: Page): Promise<{ x: number; y: number; width: number }> {
   await page.goto('/ink-test.html')

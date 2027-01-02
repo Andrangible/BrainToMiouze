@@ -1,18 +1,15 @@
 /**
  * The writing strip: an enlarged staff of several cells (symbols or measures) that scrolls sideways.
- * The pen (or the mouse) writes, a finger scrolls. The strip does all of the scrolling itself
- * (touch-action: none): left to the browser, a pen would scroll too, and a palm would cancel strokes.
+ * The pen (or the mouse) writes, a finger scrolls (src/ink/pen.ts, shared with the app).
  */
+import { inkPoint, PenInput } from '../ink/pen'
 import type { Cell } from './plan'
-import { inkPoint, type InkStroke } from './record'
+import type { InkStroke } from './record'
 
 /** Room above and below the staff, in staff spaces. */
 const ABOVE = 5
 const BELOW = 5
 const HEIGHT = ABOVE + 4 + BELOW
-/** A touch this soon after the pen was seen is the hand that holds it. */
-const PALM_MS = 500
-const ERASER_BUTTON = 5
 /** Reach of the pen's eraser, in staff spaces. */
 const ERASER_RADIUS = 0.5
 
@@ -33,10 +30,8 @@ export class WritingStrip {
   private cells: Cell[] = []
   private offset = 0
   private startedAt = 0
-  private stroke: { id: number; ink: InkStroke } | undefined
-  private erasing: number | undefined
-  private pan: { id: number; x: number; offset: number } | undefined
-  private penSeen = -Infinity
+  private stroke: InkStroke | undefined
+  private readonly input: PenInput
   private frame = 0
 
   constructor(
@@ -46,21 +41,27 @@ export class WritingStrip {
     private size: number,
     private readonly onChange: () => void,
   ) {
-    canvas.style.touchAction = 'none'
-    canvas.addEventListener('pointerdown', this.down)
-    canvas.addEventListener('pointermove', this.move)
-    canvas.addEventListener('pointerup', this.up)
-    canvas.addEventListener('pointercancel', this.cancel)
-    // A pen held still, or its button, asks for a menu.
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault())
-    canvas.addEventListener(
-      'wheel',
-      (event) => {
-        event.preventDefault()
-        this.scrollBy(event.deltaX || event.deltaY)
+    this.input = new PenInput(canvas, {
+      write: (points, first) => {
+        if (first) this.stroke = { pointer: points[0].pointerType, points: [] }
+        this.addPoints(points)
+        this.draw()
       },
-      { passive: false },
-    )
+      lift: () => {
+        if (this.stroke) this.strokes.push(this.stroke)
+        this.stroke = undefined
+        this.changed()
+      },
+      cancel: () => {
+        this.stroke = undefined
+        this.counts.cancelled++
+        this.changed()
+      },
+      erase: (event) => this.erase(event),
+      offset: () => this.offset,
+      scrollTo: (offset) => this.scrollTo(offset),
+      ignored: () => this.counts.ignoredTouches++,
+    })
     new ResizeObserver(() => this.layout()).observe(canvas.parentElement!)
   }
 
@@ -79,7 +80,8 @@ export class WritingStrip {
     this.cells = cells
     this.strokes = []
     this.counts = { ignoredTouches: 0, cancelled: 0, undone: 0 }
-    this.stroke = this.pan = this.erasing = undefined
+    this.stroke = undefined
+    this.input.reset()
     this.offset = 0
     this.startedAt = performance.now()
     this.layout()
@@ -106,8 +108,7 @@ export class WritingStrip {
   }
 
   scrollBy(pixels: number): void {
-    // Not under the pen: the stroke would jump.
-    if (!this.stroke) this.scrollTo(this.offset + pixels)
+    this.input.scrollBy(pixels)
   }
 
   /** Brings a cell to the left of the strip. */
@@ -147,77 +148,14 @@ export class WritingStrip {
     this.onChange()
   }
 
-  private addPoints(event: PointerEvent): void {
+  private addPoints(points: PointerEvent[]): void {
     if (!this.stroke) return
     const box = this.canvas.getBoundingClientRect()
-    const grouped = event.getCoalescedEvents?.() ?? []
-    for (const point of grouped.length ? grouped : [event]) {
+    for (const point of points) {
       const x = (point.clientX - box.left + this.offset) / this.size
       const y = (point.clientY - box.top) / this.size - ABOVE
-      this.stroke.ink.points.push(inkPoint(x, y, point.timeStamp - this.startedAt, point))
+      this.stroke.points.push(inkPoint(x, y, point.timeStamp - this.startedAt, point))
     }
-  }
-
-  private readonly down = (event: PointerEvent): void => {
-    event.preventDefault()
-    if (event.pointerType === 'touch') {
-      if (this.stroke || performance.now() - this.penSeen < PALM_MS) this.counts.ignoredTouches++
-      else if (!this.pan) {
-        this.pan = { id: event.pointerId, x: event.clientX, offset: this.offset }
-        this.canvas.setPointerCapture(event.pointerId)
-      }
-      return
-    }
-    this.penSeen = performance.now()
-    // The hand landed just before the pen: what it scrolled comes back.
-    if (this.pan) {
-      this.counts.ignoredTouches++
-      this.scrollTo(this.pan.offset)
-      this.pan = undefined
-    }
-    if (this.stroke) return
-    if (event.button === ERASER_BUTTON) {
-      this.erasing = event.pointerId
-      this.canvas.setPointerCapture(event.pointerId)
-      this.erase(event)
-    } else if (event.button === 0) {
-      this.canvas.setPointerCapture(event.pointerId)
-      this.stroke = { id: event.pointerId, ink: { pointer: event.pointerType, points: [] } }
-      this.addPoints(event)
-      this.draw()
-    }
-  }
-
-  private readonly move = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch') {
-      if (event.pointerId === this.pan?.id) this.scrollTo(this.pan.offset + this.pan.x - event.clientX)
-      return
-    }
-    this.penSeen = performance.now()
-    if (event.pointerId === this.erasing) this.erase(event)
-    else if (event.pointerId === this.stroke?.id) {
-      this.addPoints(event)
-      this.draw()
-    }
-  }
-
-  private readonly up = (event: PointerEvent): void => {
-    if (event.pointerId === this.pan?.id) this.pan = undefined
-    if (event.pointerId === this.erasing) this.erasing = undefined
-    if (event.pointerId !== this.stroke?.id) return
-    this.penSeen = performance.now()
-    this.strokes.push(this.stroke.ink)
-    this.stroke = undefined
-    this.changed()
-  }
-
-  private readonly cancel = (event: PointerEvent): void => {
-    if (event.pointerId === this.pan?.id) this.pan = undefined
-    if (event.pointerId === this.erasing) this.erasing = undefined
-    if (event.pointerId !== this.stroke?.id) return
-    this.stroke = undefined
-    this.counts.cancelled++
-    this.changed()
   }
 
   /** Removes the strokes under the pen's eraser. */
@@ -272,7 +210,7 @@ export class WritingStrip {
       else line(left, -ABOVE, left, 4 + BELOW)
     }
     context.strokeStyle = context.fillStyle = INK
-    for (const stroke of this.stroke ? [...this.strokes, this.stroke.ink] : this.strokes) {
+    for (const stroke of this.stroke ? [...this.strokes, this.stroke] : this.strokes) {
       const [first, ...rest] = stroke.points
       context.lineWidth = 0.16
       context.beginPath()

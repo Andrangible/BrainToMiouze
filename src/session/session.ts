@@ -26,6 +26,7 @@ export {
   rangeStaves,
   selectionFocus,
   selectionFromIds,
+  selectionStart,
   selectionLabel,
   type UISelection,
 } from './selection'
