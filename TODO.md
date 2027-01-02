@@ -8,6 +8,7 @@ Idées d'améliorations, ajouts et essais à faire. Une ligne suffit pour noter 
 
 ## À essayer (André)
 
+- **Flèches autour du menu radial** (2 janv. 2027) : ouvrir le menu sur une note, passer de note en note avec ← et →, aussi dans le sous-menu Durée ; ↑ et ↓ dans un accord ou entre deux voix. Le menu rejoint la note 0,6 s après le dernier toucher : trop tôt, trop tard ? Les flèches sont-elles assez grandes sur le Pixel, et la note assez visible sous un bouton translucide ? Des raccourcis clavier (←/→, Alt+↑/↓ comme dans MuseScore) seraient-ils utiles ?
 - **Écoute au tempo du bouton ♩** (1er janv. 2027) : appui long sur ♩, changer le tempo, puis Écouter ; le changer aussi pendant l'écoute, au curseur. La reprise au nouveau tempo est-elle assez nette (les notes tenues sont réattaquées) ?
 - **Contrebasse jazz** (1er janv. 2027) : « passe la contrebasse en contrebasse jazz » sur la piste déjà écrite, puis Écouter (avec le réseau la première fois). Le son pincé convient-il, assez fort à côté du piano ? Et dans MuseScore, l'export est-il joué en pizzicato ?
 - **Une partition sur deux appareils** (1er janv. 2027) : mettre à jour l'application sur la Surface et sur le téléphone d'abord, et donner un nom à chacun (⚙ → Sauvegarde en ligne → « Nom de cet appareil »). Puis : ouvrir la même partition sur les deux, la changer sur l'un, revenir à l'autre : la version récente se charge-t-elle seule, en combien de temps ? La changer sur les deux (un des deux hors ligne) : la fenêtre de choix est-elle claire ? Vérifier que plus aucune copie « (conflit …) » n'apparaît.

@@ -823,6 +823,16 @@ Premier essai d'André avec son vrai compte : des fichiers en double, « comme s
 
 ~~Les copies « (conflit …) » déjà écrites sont à effacer à la main dans OneDrive.~~ **Corrigé le 1er janv. 2027 : ne pas les effacer sans regarder.** Dans un faux conflit, la copie contient le travail le plus récent, et le fichier principal est le plus ancien (marche à suivre dans l'entrée du 1er janv. 2027).
 
+### Flèches autour du menu radial (2 janv. 2027)
+
+Demandé par André : passer à la figure précédente ou suivante sans fermer le menu, et naviguer dans un accord.
+
+- `selectionMoves` (`src/session/navigate.ts`) donne ce que choisit chaque flèche. Gauche et droite : la figure voisine dans la même voix (note, accord entier ou silence), par-dessus les barres ; les silences cachés sont sautés. Haut et bas : les notes frappées ensemble sur la portée, toutes voix ; depuis un accord entier, sa note du haut ou du bas ; au-delà de la dernière note, retour à l'accord entier. Avec des mesures choisies : la mesure d'avant ou d'après.
+- Les flèches entourent l'anneau ouvert, sous-menus compris : on peut changer une durée, passer à la note suivante, recommencer. Haut et bas sont dans les coins de droite : au-dessus et au-dessous, elles auraient demandé plus de hauteur que l'anneau.
+- Le menu reste en place pendant une suite de touchers (sinon la flèche fuyait sous le doigt), puis rejoint la note après 0,6 s si elle a quitté le trou central ; la page défile si la note sort de l'écran. Pendant ce glissement (0,25 s), un bouton de commande ne fait rien.
+- Sur un téléphone, l'anneau et ses flèches prennent presque toute la largeur (344 px sur 360) : il ne peut plus guère se décaler vers la note. Les boutons qui couvrent la sélection sont donc translucides, dès l'ouverture du menu. Essayé d'abord avec tout l'anneau pâle : les symboles devenaient difficiles à lire.
+- Essayé seulement dans Chromium (Pixel 7, 360 px, ordinateur) : reste à essayer par André.
+
 ## Essais déjà faits par André
 
 - J5 planifié avec André (28 nov. 2026) : tout le jalon par étapes, enregistrements synthétiques en attendant ses prises, et surtout la commande d'abord, puis la musique.

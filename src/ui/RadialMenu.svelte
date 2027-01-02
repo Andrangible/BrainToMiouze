@@ -4,6 +4,7 @@
   import type { NoteValue } from '../engine/model/types'
   import type { ChordAction } from '../session/chords'
   import type { ManualAction } from '../session/manual'
+  import type { MoveDirection, SelectionMoves } from '../session/navigate'
   import { glyph, type GlyphName } from './glyphs'
   import {
     BUTTON_SIZE,
@@ -12,8 +13,11 @@
     placeChordForm,
     clampCenter,
     initialNudgeValue,
+    MOVE_SIZE,
+    movePosition,
     radialItems,
     ringPositions,
+    ringRadius,
     type RadialItem,
     type RadialLevel,
     type RadialPrefs,
@@ -22,6 +26,7 @@
     TUPLET_PRESETS,
     validRatio,
   } from './radial'
+  import { revealDelta } from './reveal'
 
   interface Props {
     /** Where the menu opens, in client coordinates (the tap on the selection, the right click). */
@@ -34,6 +39,11 @@
     durations?: SelectionDurations
     /** Heights of the bars at the top and the bottom of the screen: the ring stays between them. */
     margins?: { top: number; bottom: number }
+    /** What the arrows around the ring select (the figure before or after, the other notes of a chord). */
+    moves?: SelectionMoves
+    /** The selection is made of measures: the names of the arrows. */
+    measures?: boolean
+    onMove?: (direction: MoveDirection) => void
     onPrefs: (prefs: RadialPrefs) => void
     onAction: (action: ManualAction) => void
     /**
@@ -59,6 +69,9 @@
     prefs,
     durations,
     margins = { top: 0, bottom: 0 },
+    moves = {},
+    measures = false,
+    onMove,
     onPrefs,
     onAction,
     onPreview,
@@ -222,7 +235,7 @@
    * in the zone of the score on the screen (between the bars, off the history): scrolled away from its
    * place, it waits at the edge of the zone, still visible.
    */
-  const anchor = untrack(() => ({ x: x + scrollX, y: y + scrollY }))
+  let anchor = $state.raw(untrack(() => ({ x: x + scrollX, y: y + scrollY })))
   let scroll = $state({ x: scrollX, y: scrollY })
   const zone = scoreZone(bars)
   const rootCenter = $derived(clampCenter({ x: anchor.x - scroll.x, y: anchor.y - scroll.y }, zone, rootItems.length))
@@ -231,6 +244,93 @@
     const offset = rootPositions[parent.index]
     return clampCenter({ x: rootCenter.x + offset.x, y: rootCenter.y + offset.y }, zone, items.length)
   })
+
+  /**
+   * The arrows: previous and next always there (pale when they lead nowhere, so that the others do not
+   * move), up and down only where notes are struck together.
+   */
+  const arrows = $derived(
+    (
+      [
+        ['previous', 'left', measures ? 'Mesure précédente' : 'Note ou silence précédent'],
+        ['next', 'right', measures ? 'Mesure suivante' : 'Note ou silence suivant'],
+        ['up', 'up', 'Note du dessus, au même temps'],
+        ['down', 'down', 'Note du dessous, au même temps'],
+      ] as const
+    ).filter(([direction]) => direction === 'previous' || direction === 'next' || moves.up || moves.down),
+  )
+  const arrowCount = $derived(level === 'root' ? rootItems.length : items.length)
+  const arrowCenter = $derived(level === 'root' ? rootCenter : subCenter)
+
+  /** The ring stays still this long after an arrow, so that the next tap falls on the same arrow. */
+  const FOLLOW_MS = 600
+  const GLIDE_MS = 200
+  /** The buttons over the selection, by key: translucent, to show it. */
+  let covering = $state.raw<ReadonlySet<string>>(new Set())
+  /** The ring is joining the selection: a tap meant for an arrow must not run a command that slides under it. */
+  let gliding = $state(false)
+  let followTimer: ReturnType<typeof setTimeout> | undefined
+
+  const centerOf = (box: Box) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 })
+
+  function findCovering(): void {
+    const box = selectionBox()
+    const over = [...(menu?.querySelectorAll<HTMLElement>('.ring button:not(.behind)') ?? [])].filter((button) => {
+      if (!box) return false
+      const center = centerOf(button.getBoundingClientRect())
+      const dx = Math.max(box.left - center.x, 0, center.x - box.right)
+      const dy = Math.max(box.top - center.y, 0, center.y - box.bottom)
+      return Math.hypot(dx, dy) < button.offsetWidth / 2
+    })
+    covering = new Set(over.map((button) => button.dataset.key!))
+  }
+
+  // Looked for again when the ring or the selection moves, and once the score is drawn again after a command.
+  $effect(() => {
+    void [rootCenter, subCenter, level, moves, gliding]
+    const frame = requestAnimationFrame(findCovering)
+    const timer = setTimeout(findCovering, 300)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  })
+
+  /** Selects the neighbour, brings it on the screen, and has the ring join it once the taps stop. */
+  async function move(direction: MoveDirection): Promise<void> {
+    clearTimeout(followTimer)
+    onMove?.(direction)
+    await tick()
+    let box = selectionBox()
+    if (!box || !menu) return
+    const inHole = (at: Box) => {
+      const center = centerOf(at)
+      return (
+        Math.hypot(center.x - rootCenter.x, center.y - rootCenter.y) < ringRadius(rootItems.length) - BUTTON_SIZE / 2
+      )
+    }
+    if (!inHole(box)) {
+      // The score scrolls under the ring, which stays where it is on the screen.
+      const before = { x: scrollX, y: scrollY }
+      const sheet = document.querySelector('[data-testid="score"]')
+      sheet?.scrollBy(revealDelta({ top: box.left, bottom: box.right }, { top: zone.left, bottom: zone.right }, 40), 0)
+      window.scrollBy(0, revealDelta(box, zone, ringRadius(rootItems.length) + BUTTON_SIZE / 2))
+      scroll = { x: scrollX, y: scrollY }
+      anchor = { x: anchor.x + scroll.x - before.x, y: anchor.y + scroll.y - before.y }
+      await tick()
+      box = selectionBox() ?? box
+      if (!inHole(box)) followTimer = setTimeout(follow, FOLLOW_MS)
+    }
+  }
+
+  function follow(): void {
+    const box = selectionBox()
+    if (!box) return
+    const center = centerOf(box)
+    gliding = true
+    anchor = { x: center.x + scrollX, y: center.y + scrollY }
+    followTimer = setTimeout(() => (gliding = false), GLIDE_MS + 50)
+  }
 
   /** A finger or a pen held this long on a button shows its name, without its action (no hover on a touch screen). */
   const LONG_PRESS_MS = 500
@@ -332,6 +432,8 @@
   }
 
   function choose(item: RadialItem, index: number): void {
+    if (gliding) return
+    clearTimeout(followTimer)
     if (item.form === 'chords') {
       const grid = item.detect
       const style = prefs.chordStyle
@@ -512,6 +614,7 @@
       window.removeEventListener('scroll', scrolled)
       cancelPress()
       clearTimeout(tipTimer)
+      clearTimeout(followTimer)
     }
   })
 </script>
@@ -526,6 +629,7 @@
       class:current={item.current}
       class:danger={item.action?.kind === 'delete'}
       class:behind
+      class:covering={!behind && covering.has(item.key)}
       disabled={!behind && !!item.action && busy}
       aria-label={behind ? `${item.title} (toucher pour fermer le sous-menu)` : item.title}
       title={behind ? `${item.title} (toucher : fermer le sous-menu)` : item.title}
@@ -548,7 +652,7 @@
   style:--size="{BUTTON_SIZE}px"
 >
   <!-- The root ring stays, faded, behind a sub-menu: it shows where one is; a tap on it closes the sub-menu. -->
-  <div class="ring" style:left="{rootCenter.x}px" style:top="{rootCenter.y}px">
+  <div class="ring" class:gliding style:left="{rootCenter.x}px" style:top="{rootCenter.y}px">
     {@render ring(rootItems, rootPositions, level !== 'root')}
   </div>
   {#if level !== 'root' && parent && form === 'chords'}
@@ -688,13 +792,14 @@
       </div>
     </form>
   {:else if level !== 'root' && parent}
-    <div class="ring" style:left="{subCenter.x}px" style:top="{subCenter.y}px">
+    <div class="ring" class:gliding style:left="{subCenter.x}px" style:top="{subCenter.y}px">
       {@render ring(items, positions, false)}
       <!-- The center of a sub-menu: the button that opened it, which leads back. -->
       <button
         type="button"
         role="menuitem"
         class="back"
+        class:covering={covering.has('back')}
         aria-label="Retour"
         title="Retour ({parent.title})"
         data-key="back"
@@ -702,6 +807,33 @@
       >
         {@html glyph(parent.glyph)}
       </button>
+    </div>
+  {/if}
+  {#if onMove && !(level !== 'root' && form)}
+    <!-- Around the open ring: the selection moves on without closing the menu. -->
+    <div
+      class="ring arrows"
+      class:gliding
+      style:left="{arrowCenter.x}px"
+      style:top="{arrowCenter.y}px"
+      style:--size="{MOVE_SIZE}px"
+    >
+      {#each arrows as [direction, symbol, title] (direction)}
+        {@const place = movePosition(direction, arrowCount)}
+        <button
+          type="button"
+          role="menuitem"
+          class:covering={covering.has(`move-${direction}`)}
+          disabled={!moves[direction]}
+          aria-label={title}
+          {title}
+          data-key="move-{direction}"
+          style:transform="translate({place.x}px, {place.y}px)"
+          {...pressHandlers(() => void move(direction))}
+        >
+          {@html glyph(symbol)}
+        </button>
+      {/each}
     </div>
   {/if}
   {#if tip}
@@ -757,6 +889,23 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     animation: appear 0.12s ease-out;
+  }
+
+  /* The selection is under this button: it shows through. */
+  .ring button.covering:not(:hover, :focus-visible) {
+    opacity: 0.5;
+  }
+
+  .ring.gliding {
+    transition:
+      left 0.2s ease-out,
+      top 0.2s ease-out;
+  }
+
+  /* The arrows: outlined, to tell them from the commands. */
+  .arrows button {
+    background: rgb(74 74 82 / 0.84);
+    border-color: rgb(255 255 255 / 0.55);
   }
 
   .ring button :global(svg) {

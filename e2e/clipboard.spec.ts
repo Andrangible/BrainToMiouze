@@ -61,7 +61,9 @@ async function expectRingUsable(page: Page): Promise<void> {
     expect(box.y).toBeGreaterThanOrEqual(top.y + top.height)
     expect(box.y + box.height).toBeLessThanOrEqual(bottom.y)
     for (const other of boxes.slice(i + 1)) {
-      expect(Math.hypot(box.x - other.x, box.y - other.y)).toBeGreaterThanOrEqual(box.width)
+      const dx = box.x + box.width / 2 - (other.x + other.width / 2)
+      const dy = box.y + box.height / 2 - (other.y + other.height / 2)
+      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual((box.width + other.width) / 2)
     }
   }
 }

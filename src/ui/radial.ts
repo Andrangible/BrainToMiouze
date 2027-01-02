@@ -16,6 +16,7 @@ import {
   valueName,
   type WriteMode,
 } from '../session/manual'
+import type { MoveDirection } from '../session/navigate'
 import type { GlyphName } from './glyphs'
 
 export type RadialLevel =
@@ -397,16 +398,43 @@ export function ringPositions(count: number): { x: number; y: number }[] {
   })
 }
 
-/** Keeps the ring inside the visible part of the screen (client coordinates), between the bars. */
+/** Size of the arrows around the ring, which move the selection: smaller, outside the commands. */
+export const MOVE_SIZE = 44
+
+const MOVE_UNITS: Record<MoveDirection, { x: number; y: number }> = {
+  previous: { x: -1, y: 0 },
+  next: { x: 1, y: 0 },
+  // In the corners of the ring, beside the arrow to the next figure: they take no more height than the ring.
+  up: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+  down: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+}
+
+/** Center of an arrow around a ring of `count` buttons centered on (0, 0): as close as it fits without touching them. */
+export function movePosition(direction: MoveDirection, count: number): { x: number; y: number } {
+  const unit = MOVE_UNITS[direction]
+  const apart = (BUTTON_SIZE + MOVE_SIZE) / 2 + 3
+  const distance = ringPositions(count).reduce(
+    (far, button) => {
+      const along = button.x * unit.x + button.y * unit.y
+      const across = Math.abs(button.x * unit.y - button.y * unit.x)
+      return across < apart ? Math.max(far, along + Math.sqrt(apart ** 2 - across ** 2)) : far
+    },
+    ringRadius(count) + BUTTON_SIZE / 2,
+  )
+  return { x: Math.round(distance * unit.x), y: Math.round(distance * unit.y) }
+}
+
+/** Keeps the ring and its arrows inside the visible part of the screen (client coordinates), between the bars. */
 export function clampCenter(
   point: { x: number; y: number },
   area: { left: number; top: number; right: number; bottom: number },
   count: number,
 ): { x: number; y: number } {
   const reach = ringRadius(count) + BUTTON_SIZE / 2 + 6
-  const clamp = (value: number, min: number, max: number) =>
+  const across = movePosition('next', count).x + MOVE_SIZE / 2 + 4
+  const clamp = (value: number, min: number, max: number, reach: number) =>
     max - min < 2 * reach ? (min + max) / 2 : Math.min(Math.max(value, min + reach), max - reach)
-  return { x: clamp(point.x, area.left, area.right), y: clamp(point.y, area.top, area.bottom) }
+  return { x: clamp(point.x, area.left, area.right, across), y: clamp(point.y, area.top, area.bottom, reach) }
 }
 
 /**

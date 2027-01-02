@@ -214,7 +214,9 @@ function rangeIds(score: Score, selection: Extract<UISelection, { kind: 'range' 
   )
 }
 
-const eventIds = (event: Event): string[] => (event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id])
+/** What a click on each part of the event selects: its note heads, or the rest itself. */
+export const eventIds = (event: Event): string[] =>
+  event.kind === 'note' ? event.heads.map((head) => head.id) : [event.id]
 
 /**
  * The selection made by drawing over notes and rests (marker, lasso), added to `previous` if given.
