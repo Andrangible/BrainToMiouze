@@ -136,7 +136,7 @@ test.describe('radial menu on a touch screen', () => {
     await expect(menu(page)).toHaveAttribute('data-level', 'nudge')
     await settled(page)
     const back = await middle(item(page, 'back'))
-    expect(Math.hypot(back.x - nudgeButton.x, back.y - nudgeButton.y)).toBeLessThan(80)
+    expect(Math.hypot(back.x - nudgeButton.x, back.y - nudgeButton.y)).toBeLessThan(100)
 
     // The root ring stays behind, faded.
     await expect(item(page, 'pitch')).toHaveClass(/behind/)
@@ -195,6 +195,50 @@ test.describe('radial menu on a touch screen', () => {
     const value = /G5, ([a-z]+)/.exec((await chip(page).textContent()) ?? '')![1]
     await expect(item(page, 'nudge-value')).toHaveAttribute('aria-label', new RegExp(`^Décaler d’une ${value} `))
     await expect(item(page, 'mode')).toHaveAttribute('aria-label', /insérer/)
+  })
+
+  test('the arrows move the selection with the menu open, in a sub-menu too', async ({ page }) => {
+    await showTestScore(page)
+    const score = buildTestScore()
+    const left = score.staves.find((staff) => staff.name === 'Piano main gauche')!
+    const [first, second] = left.measures[0].events.filter((event) => event.kind === 'note')
+    const head = page.getByTestId('score').locator(`[id="${first.heads[0].id}"] .notehead`).first()
+    await tap(page, head)
+    await tap(page, head)
+    await expect(menu(page).locator('button').first()).toBeVisible()
+    await settled(page)
+    await expect(item(page, 'move-previous')).toBeDisabled()
+
+    // From a note of a chord: up through the chord, then the whole chord.
+    for (const note of first.heads.slice(1)) {
+      await item(page, 'move-up').tap()
+      await expect(page.getByTestId('score').locator('g.note.selected')).toHaveCount(1)
+      await expect(page.getByTestId('score').locator(`[id="${note.id}"]`)).toHaveClass(/selected/)
+    }
+    await item(page, 'move-up').tap()
+    await expect(page.getByTestId('score').locator('g.note.selected')).toHaveCount(first.heads.length)
+
+    // In a sub-menu: the next chord, whole, then a command on it, the menu still open.
+    await item(page, 'duration').tap()
+    await item(page, 'move-next').tap()
+    await expect(page.getByTestId('score').locator('g.note.selected')).toHaveCount(second.heads.length)
+    await expect(page.getByTestId('score').locator(`[id="${second.heads[0].id}"]`)).toHaveClass(/selected/)
+    await expect(menu(page)).toHaveAttribute('data-level', 'duration')
+    // The ring joins the selection once the taps stop.
+    await page.waitForTimeout(900)
+    const count = await items(page).count()
+    await item(page, 'duration-quarter').tap()
+    await expect(items(page)).toHaveCount(count + 1)
+    await expect(items(page).last()).toContainText('Durée : noire (Piano main gauche')
+
+    // Through the whole staff: the selection stays on the screen, and so do the arrows.
+    await item(page, 'back').tap()
+    while (await item(page, 'move-next').isEnabled()) await item(page, 'move-next').tap()
+    await expect(menu(page)).toHaveAttribute('data-level', 'root')
+    await expect(page.getByTestId('score').locator('g.selected').first()).toBeInViewport()
+    await expect(item(page, 'move-previous')).toBeInViewport({ ratio: 1 })
+    await expect(item(page, 'move-previous')).toBeEnabled()
+    expect(await items(page).count()).toBe(count + 1)
   })
 
   test('a tap elsewhere on the score closes it and clears the selection; a failure is explained', async ({ page }) => {
@@ -359,8 +403,8 @@ test.describe('radial menu with a mouse and a keyboard', () => {
     await expect(menu(page).locator('button').first()).toBeVisible()
     // A sub-menu is centred on its button, which leads back; near the toolbar (the buttons above
     // the selection here), it moves down to stay on screen,
-    // and a little to the right near the left edge (the rests), a few pixels down for the side buttons.
-    const moved: Record<string, number> = { nudge: 6, rest: 24 }
+    // and to the right near the left edge (the rests: room for the arrows around the ring), a few pixels down for the side buttons.
+    const moved: Record<string, number> = { nudge: 6, rest: 64 }
     for (const key of ['pitch', 'duration', 'nudge', 'rest', 'note']) {
       await settled(page)
       const parent = (await item(page, key).boundingBox())!

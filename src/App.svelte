@@ -1,5 +1,6 @@
 <script lang="ts">
   import { keepSelectionVisible } from './ui/reveal'
+  import { selectionMoves } from './session/navigate'
   import { onMount, untrack } from 'svelte'
   import type { LLMProvider } from './agent/provider'
   import { createProvider, PROVIDER_LABELS, settingsProblem } from './agent/providers/index'
@@ -1178,6 +1179,9 @@
     }
   }
 
+  /** Where the arrows of the radial menu lead from the selection. */
+  const radialMoves = $derived(radial ? selectionMoves(score, selection) : {})
+
   // The menu goes with its selection, and waits while the agent works.
   $effect(() => {
     if ((!selection || pending) && untrack(() => radial)) radial = undefined
@@ -1858,6 +1862,9 @@
         ...(clipboard ? { clipboard: fragmentText(clipboard) } : {}),
       }}
       margins={{ top: topHeight, bottom: bottomHeight }}
+      moves={radialMoves}
+      measures={selection.kind === 'range'}
+      onMove={(direction) => (selection = radialMoves[direction] ?? selection)}
       onPrefs={(next) => saveRadialPrefs((radialPrefs = next))}
       onAction={manualCommand}
       onPreview={previewChordAction}

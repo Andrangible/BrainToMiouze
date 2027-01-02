@@ -7,7 +7,10 @@ import {
   DEFAULT_PREFS,
   initialNudgeValue,
   loadRadialPrefs,
+  MOVE_SIZE,
+  movePosition,
   radialItems,
+  ringPositions,
   ringRadius,
   shortcutAction,
   validRatio,
@@ -16,6 +19,24 @@ import {
 const storage = (value: unknown) => ({ getItem: () => JSON.stringify(value) })
 
 describe('radial menu', () => {
+  it('places the arrows around every ring without touching a button, on a 360 px screen', () => {
+    for (let count = 2; count <= 10; count++) {
+      const places = (['previous', 'next', 'up', 'down'] as const).map((direction) => movePosition(direction, count))
+      for (const [i, place] of places.entries()) {
+        for (const button of ringPositions(count)) {
+          const apart = Math.hypot(place.x - button.x, place.y - button.y)
+          expect(apart).toBeGreaterThan((BUTTON_SIZE + MOVE_SIZE) / 2)
+        }
+        for (const other of places.slice(i + 1)) {
+          expect(Math.hypot(place.x - other.x, place.y - other.y)).toBeGreaterThan(MOVE_SIZE)
+        }
+        expect(Math.abs(place.x) + MOVE_SIZE / 2).toBeLessThanOrEqual(352 / 2)
+        // No higher than the ring.
+        expect(Math.abs(place.y) + MOVE_SIZE / 2).toBeLessThanOrEqual(ringRadius(count) + BUTTON_SIZE / 2 + 8)
+      }
+    }
+  })
+
   it('offers insert or overwrite in every sub-menu that changes a length', () => {
     for (const level of ['note', 'rest', 'duration', 'nudge', 'tuplet'] as const) {
       const mode = radialItems(level, DEFAULT_PREFS).find((item) => item.key === 'mode')
